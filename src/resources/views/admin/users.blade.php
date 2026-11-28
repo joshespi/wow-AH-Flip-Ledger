@@ -33,7 +33,7 @@
                         @foreach ($users as $u)
                             <tr>
                                 <td>
-                                    {{ $u->name }} <span class="text-gray-500 dark:text-gray-400">{{ $u->email }}</span>
+                                    {{ $u->name }} <span class="text-ink-secondary">{{ $u->email }}</span>
                                     @if ($u->is_admin)<x-chip type="Admin" tone="indigo" class="ms-1" />@endif
                                     @if ($u->is_demo)<x-chip type="Demo" class="ms-1" />@endif
                                 </td>

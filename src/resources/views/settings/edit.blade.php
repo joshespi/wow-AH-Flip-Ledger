@@ -40,10 +40,10 @@
             </div>
 
             <fieldset>
-                <legend class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Games I play') }}</legend>
-                <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">{{ __('Only these show up in the game switcher, the upload form and the combined view. Turning one off hides it; nothing is deleted, and an upload from a game turns it back on.') }}</p>
+                <legend class="text-sm font-medium text-ink-label">{{ __('Games I play') }}</legend>
+                <p class="mt-1 text-sm text-ink-secondary">{{ __('Only these show up in the game switcher, the upload form and the combined view. Turning one off hides it; nothing is deleted, and an upload from a game turns it back on.') }}</p>
                 <input type="hidden" name="games_form" value="1">
-                <div class="mt-2 flex flex-wrap gap-x-6 gap-y-2 text-sm text-gray-700 dark:text-gray-300">
+                <div class="mt-2 flex flex-wrap gap-x-6 gap-y-2 text-sm text-ink-label">
                     @foreach (\App\Support\Game::GAMES as $game)
                         <label class="inline-flex items-center gap-2">
                             <input type="checkbox" name="games[]" value="{{ $game }}" @checked(in_array($game, old('games', $user->enabledGames()), true))>
@@ -84,7 +84,7 @@
             @endforeach
 
             <fieldset class="space-y-3">
-                <legend class="text-sm font-medium text-gray-900 dark:text-gray-100">{{ __('Price alert emails') }}</legend>
+                <legend class="text-sm font-medium text-ink">{{ __('Price alert emails') }}</legend>
                 <p class="note">{{ __('Off by default. When on, you get one email after a price refresh listing what changed, and never more than one email per item and rule in :h hours.', ['h' => config('ledger.alerts.cooldown_hours')]) }}</p>
                 @foreach ([
                     'alerts_enabled' => [__('Send me price alerts'), null],
@@ -94,8 +94,8 @@
                 ] as $field => [$label, $hint])
                     <div @class(['ms-6' => $field !== 'alerts_enabled'])>
                         <input type="hidden" name="{{ $field }}" value="0">
-                        <label class="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-                            <input type="checkbox" name="{{ $field }}" value="1" @checked(old($field, $user->{$field})) class="rounded border-gray-300 dark:border-gray-600 text-indigo-600 focus:ring-indigo-500">
+                        <label class="inline-flex items-center gap-2 text-sm text-ink-label">
+                            <input type="checkbox" name="{{ $field }}" value="1" @checked(old($field, $user->{$field})) class="rounded border-line-control text-indigo-600 focus:ring-indigo-500">
                             {{ $label }}
                         </label>
                         @if ($hint)<p class="ms-6 note">{{ $hint }}</p>@endif
@@ -111,60 +111,10 @@
     </x-section>
 
     <x-section :title="__('Your data')"
-               :description="__('Download everything this site holds about you as a zip of CSV files: trades, sales, expirations, cancellations, watchlist, uploads and account settings. Passwords and tokens are not included.')">
+               :description="__('Download everything this site holds about you as a zip of CSV files: trades, sales, expirations, cancellations, watchlist, uploads and account settings. Passwords are not included.')">
         <div class="mt-4 flex flex-wrap items-center gap-4">
             <x-primary-button :href="route('settings.export')">{{ __('Download my data') }}</x-primary-button>
             <a href="{{ route('profile.edit') }}" class="link-danger text-sm">{{ __('Delete my account') }}</a>
         </div>
-    </x-section>
-
-    <x-section :title="__('API tokens')"
-               :description="__('Use a token to send addon or TradeSkillMaster files through the upload API. Create a separate token for each client so you can revoke them individually.')">
-        @if ($newToken)
-            <x-success class="mt-4">
-                {{ __('Copy your new token now. It is shown only once.') }}
-                <code class="mt-2 block break-all font-normal text-gray-900 dark:text-gray-100 select-all">{{ $newToken }}</code>
-            </x-success>
-        @endif
-
-        <form method="post" action="{{ route('settings.tokens.store') }}" class="mt-6 flex items-start gap-3">
-            @csrf
-            <div class="grow">
-                <x-input-label for="token_name" :value="__('Name')" class="sr-only" />
-                <x-text-input id="token_name" name="name" type="text" class="block w-full" maxlength="60"
-                              placeholder="{{ __('e.g. Gaming PC') }}" required />
-                <x-input-error class="mt-2" :messages="$errors->get('name')" />
-            </div>
-            <x-primary-button>{{ __('Create token') }}</x-primary-button>
-        </form>
-
-        @if (session('status') === 'token-revoked')
-            <p class="mt-4 text-sm text-gray-600 dark:text-gray-400">{{ __('Token revoked.') }}</p>
-        @endif
-
-        @if ($tokens->isNotEmpty())
-            <ul class="mt-6 divide-y divide-gray-100 dark:divide-gray-700">
-                @foreach ($tokens as $token)
-                    <li class="py-3 flex items-center justify-between gap-4">
-                        <div class="text-sm">
-                            <p class="font-medium text-gray-900 dark:text-gray-100">{{ $token->name }}</p>
-                            <p class="text-gray-500 dark:text-gray-400">
-                                {{ __('Created :date', ['date' => $user->local($token->created_at)->format('Y-m-d')]) }}
-                                ·
-                                {{ $token->last_used_at
-                                    ? __('last used :date', ['date' => $user->local($token->last_used_at)->format('Y-m-d H:i')])
-                                    : __('never used') }}
-                            </p>
-                        </div>
-                        <form method="post" action="{{ route('settings.tokens.destroy', $token->id) }}"
-                              x-data @submit="confirm(@js(__('Revoke this token? A client using it will stop working.'))) || $event.preventDefault()">
-                            @csrf
-                            @method('delete')
-                            <x-danger-button>{{ __('Revoke') }}</x-danger-button>
-                        </form>
-                    </li>
-                @endforeach
-            </ul>
-        @endif
     </x-section>
 </x-app-layout>

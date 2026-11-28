@@ -1,14 +1,13 @@
 <x-public-layout :title="__('Privacy')">
     <article class="legal">
         <h1 class="page-title">{{ __('Privacy') }}</h1>
-        <p class="text-sm text-gray-500 dark:text-gray-400">Last updated 22 November 2026</p>
+        <p class="text-sm text-ink-secondary">Last updated 28 November 2026</p>
 
         <p>This explains what {{ config('app.name') }} stores about you, why, and how to get it out or have it deleted.</p>
 
         <h2>What we store</h2>
         <ul class="list-disc ps-5 space-y-2">
             <li><strong>Account:</strong> your name, email address and a hash of your password (never the password), plus your settings: timezone, region, target margin, market share and the stale-data warning time.</li>
-            <li><strong>API tokens:</strong> a hash of each token, its name, and when it was last used. Tokens can only upload.</li>
             <li><strong>From the addon's record or your TradeSkillMaster data:</strong> your auction sales, expired and cancelled auctions (with the deposit lost on each, when the addon recorded it), your auction buys (kept only as suggestions) and your inventory counts: item, quantity, price, time and realm. <strong>Buyer and seller names are not stored.</strong> The addon's file also holds a hashed label per character and the item names it has learned. The label is not stored. See below for how we use item names. The site reads the uploaded file in memory and then discards it; the file is not kept.</li>
             <li><strong>Price scans (Forever, Classic):</strong> the auction house prices the addon saw when you opened the auction house: item, lowest price, quantity, number of listings and the hour, with your region and game. They price your own positions only and are never shown to anyone else. Kept {{ config('ledger.prices.scan_days') }} days.</li>
             <li><strong>Item names (Forever, Classic):</strong> we keep the names your addon learned, including names for items from earlier uploads. We keep TradeSkillMaster names for items recorded in the current upload. These names are kept for your account only.</li>
@@ -34,8 +33,7 @@
         <h2>Your choices</h2>
         <ul class="list-disc ps-5 space-y-2">
             <li><strong>Export:</strong> Settings, then Download my data, gives you everything above as CSV files.</li>
-            <li><strong>Delete:</strong> deleting your account on the Profile page removes your account, tokens, trades, recipes, sales, watchlist and upload history immediately. Copies in backups disappear when those backups expire.</li>
-            <li><strong>Revoke:</strong> you can revoke any API token in Settings at any time.</li>
+            <li><strong>Delete:</strong> deleting your account on the Profile page removes your account, trades, recipes, sales, watchlist and upload history immediately. Copies in backups disappear when those backups expire.</li>
         </ul>
 
         <h2>The demo</h2>

@@ -60,6 +60,7 @@ class AddonParserTest extends TestCase
         $this->assertCount(1, $data->rows('csvSales'));
         $this->assertCount(1, $data->rows('csvBuys'));
         $this->assertSame(['i:238371' => 5], $data->inventory);
+        $this->assertSame([], $data->rows('csvPrices'), 'ahSeen is not a price scan');
     }
 
     public function test_it_skips_learned_names_with_escapes_or_control_characters(): void

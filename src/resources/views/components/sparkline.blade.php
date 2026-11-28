@@ -9,9 +9,9 @@
         $points = collect($values)->map(fn ($v, $i) => round($i / $n * 80, 1).','.round(22 - ($v - $min) / $span * 20, 1))->implode(' ');
         $up = end($values) >= $values[0];
     @endphp
-    <svg viewBox="0 0 80 24" class="h-6 w-20 text-gray-400 dark:text-gray-500" role="img" aria-label="{{ $up ? __('Trending up') : __('Trending down') }}">
+    <svg viewBox="0 0 80 24" class="h-6 w-20 text-ink-muted" role="img" aria-label="{{ $up ? __('Trending up') : __('Trending down') }}">
         <polyline points="{{ $points }}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" />
     </svg>
 @else
-    <span class="text-gray-400 dark:text-gray-500">—</span>
+    <span class="text-ink-muted">—</span>
 @endif

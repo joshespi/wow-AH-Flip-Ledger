@@ -5,11 +5,13 @@ namespace App\Services;
 use App\Models\User;
 use App\Support\Bounds;
 use App\Support\Bulk;
+use App\Support\MarketStats;
 use App\Support\Rows;
 use App\Support\Stats;
 use App\Support\Utc;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\LazyCollection;
 
 /**
  * Prices for games with no Blizzard feed (Forever, Classic): the user's own addon scans, stored
@@ -74,44 +76,28 @@ class ScanStatsService
      */
     public function recompute(User $user, string $game): int
     {
-        $scans = fn (): Builder => DB::table('scan_prices')->ownedBy($user)->where('region', $user->region)->where('game', $game);
         $stats = fn (): Builder => DB::table('scan_stats')->ownedBy($user)->where('region', $user->region)->where('game', $game);
+        $window = self::window($user, $game, null, 60, ['item_id', 'taken_at', 'floor', 'quantity', 'num_auctions']);
 
-        $latest = $scans()->max('taken_at');
-
-        if ($latest === null) {
+        if ($window === null) {
             $stats()->delete();
 
             return 0;
         }
 
-        $anchor = Utc::ts($latest);
-        $from60 = Utc::day(Utc::daysAgo(59, $anchor));
+        [$anchor, $rows] = $window;
         $from30 = Utc::day(Utc::daysAgo(29, $anchor));
         $dayAgo = Utc::sql(Utc::daysAgo(1, $anchor));
-
-        $rows = $scans()->where('taken_at', '>=', $from60.' 00:00:00')->orderBy('item_id')->orderBy('taken_at')
-            ->select('item_id', 'taken_at', 'floor', 'quantity', 'num_auctions')->cursor();
 
         $now = Utc::sql();
         $out = [];
 
         foreach (Rows::byItem($rows) as $id => $group) {
             $newest = end($group);
-
-            $byDay = [];
-            $recent = [];
-
-            foreach ($group as $r) {
-                $byDay[substr((string) $r->taken_at, 0, 10)][] = (int) $r->floor;
-
-                if ($r->taken_at > $dayAgo) {
-                    $recent[] = (int) $r->floor;
-                }
-            }
+            $recent = Rows::ints(array_filter($group, static fn (object $r): bool => $r->taken_at > $dayAgo), 'floor');
 
             // A daily median per day, like price_daily's, then the same 30 d and 60 d summaries.
-            $medians = array_map(Stats::median(...), $byDay);
+            $medians = array_map(Stats::median(...), self::byDay($group));
             $thirty = array_filter($medians, static fn (int $m, string $day): bool => $day >= $from30, ARRAY_FILTER_USE_BOTH);
 
             $out[] = [
@@ -139,6 +125,47 @@ class ScanStatsService
         });
 
         return count($out);
+    }
+
+    /**
+     * The scan rows of the last $days UTC days, ending at the newest scan of $ids (every item when null),
+     * ordered by item and time. The one window for scans: recompute(), the scan sparklines and the item
+     * chart all read through it and byDay(), so typical and the charts agree. Null when nothing is held.
+     *
+     * @param  list<int>|null  $ids
+     * @param  list<string>  $columns
+     * @return array{int, LazyCollection<int, object>}|null [anchor, rows]
+     */
+    public static function window(User $user, string $game, ?array $ids, int $days, array $columns = ['item_id', 'taken_at', 'floor']): ?array
+    {
+        $scans = fn (): Builder => MarketStats::scans($user, $game)->when($ids !== null, fn (Builder $q) => $q->whereIn('item_id', $ids));
+        $newest = $scans()->max('taken_at');
+
+        if ($newest === null) {
+            return null;
+        }
+
+        $anchor = Utc::ts($newest);
+        $from = Utc::day(Utc::daysAgo($days - 1, $anchor)).' 00:00:00';
+
+        return [$anchor, $scans()->where('taken_at', '>=', $from)->orderBy('item_id')->orderBy('taken_at')->select($columns)->cursor()];
+    }
+
+    /**
+     * One item's floors grouped by UTC day (`Y-m-d`, oldest first).
+     *
+     * @param  iterable<object>  $rows  ordered by taken_at
+     * @return array<string, list<int>>
+     */
+    public static function byDay(iterable $rows): array
+    {
+        $out = [];
+
+        foreach ($rows as $r) {
+            $out[substr((string) $r->taken_at, 0, 10)][] = (int) $r->floor;
+        }
+
+        return $out;
     }
 
     /** Deletes scans older than $days (stats were computed from at most 60 d anyway). */

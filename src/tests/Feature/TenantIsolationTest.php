@@ -30,7 +30,6 @@ class TenantIsolationTest extends TestCase
         'forgot-password',
         'reset-password',
         'reset-password/{token}',
-        'sanctum/csrf-cookie',
         'about',
         'privacy',
         'stats',
@@ -123,7 +122,6 @@ class TenantIsolationTest extends TestCase
 
         // Parameter name => an id that belongs to Alice. Add a line for every new owned resource.
         $owned = [
-            'token' => $alice->createToken('alice pc', ['ingest'])->accessToken->id,
             'id' => $alice->id,
             'upload' => $this->seedUpload($alice)->id,
             'hash' => sha1($alice->email),
@@ -149,6 +147,5 @@ class TenantIsolationTest extends TestCase
         }
 
         $this->assertGreaterThanOrEqual(2, $checked, 'The walker found no routes with ids; is it filtering too much?');
-        $this->assertSame(1, $alice->tokens()->count(), "Bob's requests must not have revoked Alice's token.");
     }
 }

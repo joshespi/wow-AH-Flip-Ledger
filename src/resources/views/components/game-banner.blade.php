@@ -18,7 +18,7 @@
 
 @if ($note || $view !== $user->enabledGames()[0])
     <div class="px-4 pt-4 sm:px-6 lg:px-8">
-        <div class="flex flex-wrap items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
+        <div class="flex flex-wrap items-center gap-2 text-sm text-ink-secondary">
             @if ($view === Game::ALL)
                 @foreach ($user->enabledGames() as $g)<x-game-badge :game="$g" />@endforeach
             @else

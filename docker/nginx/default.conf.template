@@ -11,7 +11,7 @@ map "$from_proxy:$http_x_forwarded_for" $limit_key {
     "~^1:(?:.*[,\s])?(?<client>[^,\s]+)\s*$" $client;
 }
 
-# Bodies of up to 50 MB are accepted on the upload paths before the app can check who is
+# Bodies of up to 50 MB are accepted on the upload path before the app can check who is
 # sending them, so each client address gets a small request budget there. POSTs only: an empty
 # key is not limited, so viewing GET /uploads doesn't spend the upload budget.
 map $request_method $upload_limit_key {
@@ -39,10 +39,10 @@ server {
     # new IP when `app` is recreated on deploy, instead of holding a stale one until restart.
     resolver 127.0.0.11 valid=10s;
 
-    # API ingest endpoint and manual upload page (POST /api/v1/ingest, POST /uploads). Must match
-    # the route paths and ledger.ingest.max_request_bytes. It fastcgi_passes straight to
+    # Manual upload page (POST /uploads). Must match the route path and
+    # ledger.ingest.max_request_bytes. It fastcgi_passes straight to
     # index.php because client_max_body_size follows the final location, not the original URI.
-    location ~ ^/(api/v1/ingest|uploads)$ {
+    location = /uploads {
         client_max_body_size 50m;
         limit_req zone=uploads burst=10 nodelay;
         fastcgi_read_timeout 120s;

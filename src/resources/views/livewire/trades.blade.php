@@ -6,21 +6,8 @@
     <x-section :title="$editing ? __('Edit buy') : __('Add a buy')" width="max-w-none"
                :description="__('Type the lot total, not the per-unit price: 2730.82 or 2,730g 82s.')">
         <form wire:submit="save" class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-7">
-            <div class="relative lg:col-span-2">
-                <x-input-label for="item" :value="__('Item')" />
-                <input id="item" type="text" wire:model.live.debounce.250ms="item" autocomplete="off" spellcheck="false"
-                       placeholder="{{ __('Name or i:ID') }}" class="mt-1 block w-full field text-sm">
-                @if ($this->suggestions)
-                    <ul class="absolute z-10 mt-1 w-full rounded-md border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 shadow-lg text-sm">
-                        @foreach ($this->suggestions as $s)
-                            <li wire:key="s{{ $s['id'] }}">
-                                <button type="button" wire:click="pick({{ $s['id'] }})"
-                                        class="block w-full px-3 py-2 text-start hover:bg-gray-100 dark:hover:bg-gray-700">{{ $s['name'] }} <span class="text-gray-400 dark:text-gray-500">#{{ $s['id'] }}</span></button>
-                            </li>
-                        @endforeach
-                    </ul>
-                @endif
-            </div>
+            <x-item-picker id="item" model="item" :label="__('Item')" :picker="$this->itemPicker($item)" pick="pick"
+                           :hint="__('Search by name or enter its item ID.')" class="lg:col-span-2" />
             <div>
                 <x-input-label for="qty" :value="__('Quantity')" />
                 <input id="qty" type="text" inputmode="numeric" wire:model.live.debounce.250ms="qty"
@@ -73,7 +60,7 @@
                :description="__('Use the date and time you crafted the batch so its cost is available when the ledger matches your sales. Add or reconcile any auction-house ingredient buys first.')">
         <form wire:submit="saveCraft" class="mt-4 space-y-4">
             <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <x-craft-item-picker id="product" model="product" :label="__('Makes')"
+                <x-item-picker id="product" model="product" :label="__('Makes')"
                                     :picker="$this->craftItemPicker($product)" class="lg:col-span-2" />
                 <div>
                     <x-input-label for="made" :value="__('Quantity made')" />
@@ -91,7 +78,7 @@
                 @foreach ($ingredients as $n => $ing)
                     @php($picker = $this->craftItemPicker($ing['item'], (bool) $ing['vendor']))
                     <div class="grid gap-3 rounded-md border border-[var(--border)] p-3 sm:grid-cols-12" wire:key="ing{{ $n }}">
-                        <x-craft-item-picker id="ingredient-{{ $n }}" model="ingredients.{{ $n }}.item"
+                        <x-item-picker id="ingredient-{{ $n }}" model="ingredients.{{ $n }}.item"
                                             :label="__('Ingredient')" :picker="$picker" :row="$n"
                                             :vendor="(bool) $ing['vendor']" class="{{ $ing['vendor'] ? 'sm:col-span-4' : 'sm:col-span-6' }}" />
                         <div class="sm:col-span-2">
@@ -180,7 +167,7 @@
                     </thead>
                     <tbody>
                         @foreach ($rows as $t)
-                            <tr wire:key="t{{ $t->id }}" @class(['bg-indigo-50 dark:bg-indigo-950/30' => $editing === $t->id])>
+                            <tr wire:key="t{{ $t->id }}" @if ($editing === $t->id) data-row="current" @endif>
                                 <td><x-time :at="$t->traded_at" /></td>
                                 <td><x-item-link :id="$t->item_id" :name="$t->name" /></td>
                                 @php($buy = $t->side === \App\Models\Trade::SIDE_BUY)
@@ -198,7 +185,7 @@
                                     @endif
                                     <td @if ($proceeds === null) colspan="2" @endif class="text-end note">{{ \App\Models\Trade::correctionLabel($t->side) }}</td>
                                 @endif
-                                <td class="text-gray-600 dark:text-gray-400">{{ $t->note }}</td>
+                                <td class="text-ink-secondary">{{ $t->note }}</td>
                                 <td class="whitespace-nowrap text-end">
                                     @if ($t->side === \App\Models\Trade::SIDE_CRAFTIN)
                                         <button type="button" wire:click="startRepeatCraft({{ $t->craft_id }})" class="me-3 link text-sm">{{ __('Repeat craft') }}</button>

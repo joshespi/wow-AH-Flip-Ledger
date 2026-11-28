@@ -10,11 +10,7 @@
                 <x-input-label for="name" :value="__('Recipe')" />
                 <input id="name" type="text" wire:model="name" maxlength="100" placeholder="{{ __('Recipe: Deviate Delight') }}" class="mt-1 block w-full field text-sm">
             </div>
-            <div>
-                <x-input-label for="item" :value="__('Makes')" />
-                <input id="item" type="text" wire:model="item" autocomplete="off" spellcheck="false"
-                       placeholder="{{ __('Name or i:ID') }}" class="mt-1 block w-full field text-sm">
-            </div>
+            <x-item-picker id="item" model="item" :label="__('Makes')" :picker="$this->itemPicker($item)" pick="pick" />
             <div>
                 <x-input-label for="cost" :value="__('Cost')" />
                 <input id="cost" type="text" wire:model="cost" placeholder="75s" class="mt-1 block w-full field text-sm">
@@ -64,7 +60,7 @@
                     </thead>
                     <tbody>
                         @foreach ($rows as $r)
-                            <tr wire:key="r{{ $r['id'] }}" @class(['bg-indigo-50 dark:bg-indigo-950/30' => $editing === $r['id']])>
+                            <tr wire:key="r{{ $r['id'] }}" @if ($editing === $r['id']) data-row="current" @endif>
                                 <td>{{ $r['name'] }}</td>
                                 <td><x-item-link :id="$r['item_id']" :name="$r['item_name']" /></td>
                                 <td><x-time :at="$r['bought_at']" /></td>

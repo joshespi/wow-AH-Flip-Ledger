@@ -10,11 +10,11 @@
         @endif
 
         <div class="mt-6 flex items-baseline justify-between gap-4">
-            <h4 class="text-sm font-medium text-gray-900 dark:text-gray-100">{{ __('Format') }}</h4>
+            <h4 class="text-sm font-medium text-ink">{{ __('Format') }}</h4>
             <a href="{{ route('trades.import.template') }}" class="link text-sm">{{ __('Download a template') }}</a>
         </div>
-        <pre class="mt-2 overflow-x-auto code-block text-gray-800 dark:text-gray-200">{{ \App\Services\TradesImportService::TEMPLATE }}</pre>
-        <ul class="mt-3 list-disc ps-5 space-y-1 text-sm text-gray-600 dark:text-gray-400">
+        <pre class="mt-2 overflow-x-auto code-block text-ink-label">{{ \App\Services\TradesImportService::TEMPLATE }}</pre>
+        <ul class="mt-3 list-disc ps-5 space-y-1 text-sm text-ink-secondary">
             <li>{{ __('time: ISO date and time. Without an offset it is read in your timezone (:tz).', ['tz' => auth()->user()->timezone]) }}</li>
             <li>{{ __('item: i:ID, or an exact item name that matches one item (names are known once you have uploaded TSM data or prices have been fetched).') }}</li>
             <li>{{ __('cost: the lot total, not per unit: 2730.82 (gold) or 2,730g 82s.') }}</li>

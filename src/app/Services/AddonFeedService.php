@@ -3,42 +3,36 @@
 namespace App\Services;
 
 use App\Models\User;
+use App\Support\Game;
 use App\Support\Money;
-use Illuminate\Support\Arr;
+use App\Support\Utc;
+use Illuminate\Support\Facades\DB;
 
 /**
- * What the in-game addon shows, for one user: open positions, watchlist, the alerts that are on
- * right now, and how fresh the prices are. Read-only and built from the same services as the
- * screens, so the numbers match; derived fields stay null until an item has enough history.
- *
- * A client can turn this into the addon's Data.lua. Money is copper (per unit for prices).
- * Free text (watchlist notes) is left out on purpose.
+ * What /wfl import carries, for one user and game: open positions, the summary and how fresh the
+ * prices are. Built from PositionsService, so the numbers match the screens; derived fields stay
+ * null until an item has enough history. AddonImportString encodes it. Money is copper (per unit
+ * for prices).
  */
 class AddonFeedService
 {
-    public const SCHEMA = 1;
-
-    public function __construct(
-        private PositionsService $positions,
-        private WatchlistService $watchlist,
-        private AlertService $alerts,
-    ) {}
+    public function __construct(private PositionsService $positions) {}
 
     /**
      * @return array<string, mixed>
      */
-    public function forUser(User $user): array
+    public function forUser(User $user, string $game = Game::RETAIL): array
     {
-        $portfolio = $this->positions->forUser($user);
+        $portfolio = $this->positions->forUser($user, $game);
         $open = $portfolio->open();
         $cap = (int) config('ledger.addon.max_positions');
-        $fresh = Freshness::for($user);
-        $watch = $this->watchlist->rows($user);
+        $fresh = Freshness::for($user, $game);
 
         return [
-            'schema' => self::SCHEMA,
+            'game' => $game,
             'generated_at' => $fresh->now,
-            'region' => $user->region,
+            'through' => $this->through($user, $game),
+            'margin' => (float) $user->target_margin_pct,
             'prices_at' => $fresh->pricesAt,
             'prices_stale' => $fresh->pricesStale(),
             'summary' => [
@@ -48,9 +42,26 @@ class AddonFeedService
             ],
             'truncated' => count($open) > $cap,
             'positions' => array_map($this->position(...), array_slice($open, 0, $cap)),
-            'watchlist' => array_map($this->watched(...), $watch),
-            'alerts' => array_values(array_map($this->alert(...), array_filter($this->alerts->current($user, $watch, $portfolio), fn (array $a) => $a['on']))),
         ];
+    }
+
+    /**
+     * The newest sale, expiry, cancel, buy or lost deposit the site holds for the game (epoch, null
+     * when none). The addon replays only its own records after it, so nothing is counted twice.
+     */
+    private function through(User $user, string $game): ?int
+    {
+        $tables = IngestService::LOG_TABLES + ['ah_deposits' => 'at'];
+        $query = null;
+
+        foreach ($tables as $table => $column) {
+            $part = DB::table($table)->ownedBy($user)->inGame($game)->selectRaw("max($column) as t");
+            $query = $query === null ? $part : $query->unionAll($part);
+        }
+
+        $newest = DB::query()->fromSub($query, 'm')->max('t');
+
+        return $newest === null ? null : Utc::ts($newest);
     }
 
     /**
@@ -60,7 +71,6 @@ class AddonFeedService
     {
         return [
             'item_id' => $p->itemId,
-            'name' => $p->name,
             'held' => $p->held,
             'avg_cost' => $p->avgCost === null ? null : Money::round($p->avgCost),
             'break_even' => $p->breakEven === null ? null : (int) ceil($p->breakEven),
@@ -73,23 +83,5 @@ class AddonFeedService
             'market' => $p->market,
             'stats_ready' => $p->statsReady,
         ];
-    }
-
-    /**
-     * @param  array<string, mixed>  $w
-     * @return array<string, mixed>
-     */
-    private function watched(array $w): array
-    {
-        return Arr::only($w, ['item_id', 'name', 'buy', 'sell', 'floor', 'typical', 'at_buy', 'at_sell', 'knife']);
-    }
-
-    /**
-     * @param  array{kind: string, item_id: int, name: string, floor: ?int, target: ?int}  $a
-     * @return array<string, mixed>
-     */
-    private function alert(array $a): array
-    {
-        return Arr::only($a, ['kind', 'item_id', 'name', 'floor', 'target']);
     }
 }

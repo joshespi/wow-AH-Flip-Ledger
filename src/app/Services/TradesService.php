@@ -22,31 +22,16 @@ class TradesService
     public function __construct(private TradesPasteParser $paste, private PositionsService $positions) {}
 
     /**
-     * "i:242639", "242639" or an exact item name that matches exactly one item.
+     * "i:242639", "242639" or an exact item name that matches exactly one item. With a user, by
+     * the names that user's item boxes show in their active game (ItemName::resolve()); without
+     * one (watchlist, pasted chat lines), by the retail catalog alone.
      *
      * @throws InvalidArgumentException
      */
     public function resolveItem(string $text, ?User $user = null): int
     {
-        $text = trim($text);
-
-        if (($id = ItemName::bareId($text)) === null) {
-            $name = mb_strtolower($text);
-            $ids = $user === null ? [] : DB::table('user_item_names')->ownedBy($user)->inGame($user->activeGame())
-                ->whereRaw('lower(name) = ?', [$name])->limit(2)->pluck('item_id')->all();
-            $ids = $ids ?: (ItemName::idsByName([$text])[$name] ?? []);
-
-            if (count($ids) !== 1) {
-                throw new InvalidArgumentException($ids === []
-                    ? "No item named \"{$text}\" is known yet. Use its item id."
-                    : "\"{$text}\" matches several items. Use its item id.");
-            }
-
-            $id = (int) $ids[0];
-        }
-
         // Range-checked by the write that uses it.
-        return $id;
+        return ItemName::resolve($user, $user?->activeGame() ?? Game::RETAIL, $text);
     }
 
     /** @throws InvalidArgumentException */
@@ -80,8 +65,12 @@ class TradesService
             throw new InvalidArgumentException('Enter what the vendor paid for each, at most '.Bounds::gold(Bounds::MAX_PRICE).' gold.');
         }
 
-        return $this->create($user, Trade::SIDE_VENDOR, (int) $buy->item_id, (int) $buy->qty, $unitProceeds * (int) $buy->qty,
-            Utc::ts($buy->getRawOriginal('traded_at')), null, Trade::SOURCE_MANUAL, $buy->tsm_ref, $buy->game);
+        return DB::transaction(function () use ($user, $buy, $unitProceeds) {
+            $this->lockStock($user);
+
+            return $this->create($user, Trade::SIDE_VENDOR, (int) $buy->item_id, (int) $buy->qty, $unitProceeds * (int) $buy->qty,
+                Utc::ts($buy->getRawOriginal('traded_at')), null, Trade::SOURCE_MANUAL, $buy->tsm_ref, $buy->game);
+        });
     }
 
     /**
@@ -95,17 +84,20 @@ class TradesService
     {
         $this->holdingSide($side);
 
-        $current = $this->positions->held($user, $itemId, $game);
+        return DB::transaction(function () use ($user, $itemId, $held, $side, $note, $game) {
+            $this->lockStock($user);
+            $current = $this->positions->held($user, $itemId, $game);
 
-        if ($current === 0) {
-            throw new InvalidArgumentException('The ledger holds none of this item.');
-        }
+            if ($current === 0) {
+                throw new InvalidArgumentException('The ledger holds none of this item.');
+            }
 
-        if ($held < 0 || $held >= $current) {
-            throw new InvalidArgumentException('Held must be less than '.number_format($current).'. To add stock, add a buy.');
-        }
+            if ($held < 0 || $held >= $current) {
+                throw new InvalidArgumentException('Held must be less than '.number_format($current).'. To add stock, add a buy.');
+            }
 
-        return $this->create($user, $side, $itemId, $current - $held, 0, time(), $note, Trade::SOURCE_MANUAL, null, $game);
+            return $this->create($user, $side, $itemId, $current - $held, 0, time(), $note, Trade::SOURCE_MANUAL, null, $game);
+        });
     }
 
     /**
@@ -149,8 +141,7 @@ class TradesService
         }
 
         return DB::transaction(function () use ($user, $productId, $qtyMade, $ingredients, $ts, $note, $game, $recipeId) {
-            // Two simultaneous batches must not both claim the same remaining stock.
-            User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+            $this->lockStock($user);
             $fromStock = array_column(array_filter($ingredients, fn (array $i): bool => $i['vendor'] === null), 'item');
             $stock = $fromStock === [] ? [] : $this->positions->stockForCraft($user, $ts, $game, $fromStock);
             foreach ($ingredients as $i) {
@@ -159,19 +150,60 @@ class TradesService
                 }
             }
 
-            $made = $this->create($user, Trade::SIDE_CRAFTIN, $productId, $qtyMade, 0, $ts, $note, Trade::SOURCE_MANUAL, null, $game);
-            $made->update(['craft_id' => $made->id, 'recipe_id' => $recipeId]);
+            return $this->keepLaterCrafts($user, $game, $fromStock, function () use ($user, $productId, $qtyMade, $ingredients, $ts, $note, $game, $recipeId): Trade {
+                $made = $this->create($user, Trade::SIDE_CRAFTIN, $productId, $qtyMade, 0, $ts, $note, Trade::SOURCE_MANUAL, null, $game);
+                $made->update(['craft_id' => $made->id, 'recipe_id' => $recipeId]);
 
-            foreach ($ingredients as $i) {
-                if ($i['vendor'] !== null) {
-                    $this->create($user, Trade::SIDE_BUY, $i['item'], $i['qty'], $i['vendor'] * $i['qty'], $ts, null, Trade::SOURCE_CRAFT, null, $game, $made->id);
+                foreach ($ingredients as $i) {
+                    if ($i['vendor'] !== null) {
+                        $this->create($user, Trade::SIDE_BUY, $i['item'], $i['qty'], $i['vendor'] * $i['qty'], $ts, null, Trade::SOURCE_CRAFT, null, $game, $made->id);
+                    }
+
+                    $this->create($user, Trade::SIDE_CRAFTOUT, $i['item'], $i['qty'], 0, $ts, null, Trade::SOURCE_MANUAL, null, $game, $made->id);
                 }
 
-                $this->create($user, Trade::SIDE_CRAFTOUT, $i['item'], $i['qty'], 0, $ts, null, Trade::SOURCE_MANUAL, null, $game, $made->id);
-            }
-
-            return $made;
+                return $made;
+            });
         });
+    }
+
+    /**
+     * Runs $write (inside the caller's transaction, after lockStock()) and refuses it when it
+     * leaves another recorded craft shorter of one of $items than before: a backdated craft
+     * would otherwise take units a later craft already used, and that craft's product would be
+     * costed low. Shortages that were already there don't block it. $write returns the craft row.
+     *
+     * @param  list<int>  $items
+     * @param  callable(): Trade  $write
+     *
+     * @throws InvalidArgumentException
+     */
+    private function keepLaterCrafts(User $user, string $game, array $items, callable $write): Trade
+    {
+        $before = $items === [] ? [] : $this->positions->craftShortages($user, $game, $items);
+        $craft = $write();
+        $worse = [];
+
+        foreach ($items === [] ? [] : $this->positions->craftShortages($user, $game, $items) as $id => $short) {
+            foreach ($short as $item => $units) {
+                if ($id !== (int) $craft->craft_id && $units > ($before[$id][$item] ?? 0)) {
+                    $worse[$id] ??= $item;
+                }
+            }
+        }
+
+        if ($worse !== []) {
+            $made = Trade::ownedBy($user)->where('side', Trade::SIDE_CRAFTIN)->whereIn('craft_id', array_keys($worse))
+                ->orderBy('traded_at')->orderBy('id')->firstOrFail();
+            $item = $worse[(int) $made->craft_id];
+            $names = ItemName::forUser($user, $game, [$item, (int) $made->item_id]);
+
+            throw new InvalidArgumentException('That would leave your craft of '.ItemName::display($names[$made->item_id] ?? null, (int) $made->item_id)
+                .' on '.$user->local($made->traded_at)->format('M j, Y H:i').' short of '.ItemName::display($names[$item] ?? null, $item)
+                .'. Check the craft times, or record more of that ingredient first.');
+        }
+
+        return $craft;
     }
 
     public function repeatCraft(User $user, int $craftId, int $qtyMade, int $ts): Trade
@@ -201,17 +233,21 @@ class TradesService
     /** Takes the whole craft: what it made, what it used and the vendor buys it brought in. */
     public function deleteCraft(User $user, int $craftId): void
     {
-        $rows = Trade::ownedBy($user)->where('craft_id', $craftId);
+        DB::transaction(function () use ($user, $craftId) {
+            $this->lockStock($user);
+            $rows = Trade::ownedBy($user)->where('craft_id', $craftId);
 
-        abort_unless($rows->exists(), 404);
+            abort_unless($rows->exists(), 404);
 
-        $rows->delete();
+            $rows->delete();
+        });
     }
 
     /**
      * Moves a whole craft (product, ingredient use, vendor buys) to $ts. Held ingredients must
-     * still be in stock just before the new time; all or nothing. Later crafts and sales are not
-     * re-checked, so moving a craft earlier can leave one of them short.
+     * still be in stock just before the new time, and no other craft may end up shorter of an
+     * ingredient or of the product (keepLaterCrafts()); all or nothing. Sales are not re-checked:
+     * one the move leaves uncovered counts as own stock.
      *
      * @throws InvalidArgumentException
      */
@@ -222,28 +258,33 @@ class TradesService
         }
 
         DB::transaction(function () use ($user, $craftId, $ts) {
+            $this->lockStock($user);
             $rows = Trade::ownedBy($user)->where('craft_id', $craftId)->get();
 
             abort_if($rows->isEmpty(), 404);
 
-            Trade::ownedBy($user)->where('craft_id', $craftId)->update(['traded_at' => Utc::sql($ts)]);
-
             $game = $rows->first()->game;
             $vendored = $rows->where('side', Trade::SIDE_BUY)->map(fn (Trade $t): int => (int) $t->item_id)->all();
+            $held = $rows->where('side', Trade::SIDE_CRAFTOUT)->reject(fn (Trade $t): bool => in_array((int) $t->item_id, $vendored, true));
+            $product = $rows->firstWhere('side', Trade::SIDE_CRAFTIN);
+            // The product too: a craft moved later can leave one that used its output short.
+            $items = array_values(array_unique([...$held->map(fn (Trade $t): int => (int) $t->item_id)->all(), ...($product ? [(int) $product->item_id] : [])]));
 
-            foreach ($rows->where('side', Trade::SIDE_CRAFTOUT) as $out) {
-                $item = (int) $out->item_id;
+            $this->keepLaterCrafts($user, $game, $items, function () use ($user, $craftId, $ts, $held, $game, $rows): Trade {
+                Trade::ownedBy($user)->where('craft_id', $craftId)->update(['traded_at' => Utc::sql($ts)]);
 
-                if (in_array($item, $vendored, true)) {
-                    continue;
+                foreach ($held as $out) {
+                    $item = (int) $out->item_id;
+
+                    if ($this->positions->heldForCraft($user, $item, $ts - 1, $game) < $out->qty) {
+                        $name = ItemName::display(ItemName::forUser($user, $game, [$item])[$item] ?? null, $item);
+
+                        throw new InvalidArgumentException('The ledger has fewer than '.number_format($out->qty).' of '.$name.' before that time. Check when you recorded the ingredient buy.');
+                    }
                 }
 
-                if ($this->positions->heldForCraft($user, $item, $ts - 1, $game) < $out->qty) {
-                    $name = ItemName::display(DB::table('items')->where('id', $item)->value('name'), $item);
-
-                    throw new InvalidArgumentException('The ledger has fewer than '.number_format($out->qty).' of '.$name.' before that time. Check when you recorded the ingredient buy.');
-                }
-            }
+                return $rows->first();
+            });
         });
     }
 
@@ -263,6 +304,7 @@ class TradesService
         $this->holdingSide($side);
 
         return DB::transaction(function () use ($user, $id, $qty, $side, $note) {
+            $this->lockStock($user);
             $trade = Trade::ownedBy($user)->whereIn('side', Trade::HOLDING_CORRECTIONS)->lockForUpdate()->findOrFail($id);
 
             if ($qty < 1) {
@@ -289,6 +331,19 @@ class TradesService
         });
     }
 
+    /**
+     * Serializes a user's writes that check or remove held stock, so two of them can't both claim
+     * the same units. Call first inside the transaction: the reads after it then see the last
+     * holder's commit. Always the user row, before any other row lock (reconcile locks its
+     * candidate first, but nothing holding this lock then waits on a candidate). Ingest takes no
+     * part: a sale uploaded mid-write is the same as one uploaded just after, which later checks
+     * never revisit either.
+     */
+    private function lockStock(User $user): void
+    {
+        User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+    }
+
     /** @throws InvalidArgumentException */
     private function holdingSide(string $side): void
     {
@@ -308,6 +363,7 @@ class TradesService
         $attributes = $this->attributes($itemId, $qty, $cost, $ts, $note);
 
         return DB::transaction(function () use ($user, $id, $attributes, $itemId, $qty, $ts) {
+            $this->lockStock($user);
             $trade = Trade::ownedBy($user)->findOrFail($id);
 
             if ($trade->side !== Trade::SIDE_BUY) {
@@ -334,6 +390,7 @@ class TradesService
     public function delete(User $user, int $id): void
     {
         DB::transaction(function () use ($user, $id) {
+            $this->lockStock($user);
             $trade = Trade::ownedBy($user)->findOrFail($id);
 
             if ($trade->craft_id !== null) {

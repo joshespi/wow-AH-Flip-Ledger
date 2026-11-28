@@ -15,7 +15,7 @@
     <div class="space-y-6">
         <div>
             <h1 class="page-title">{{ __('Stats') }}</h1>
-            <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">
+            <p class="mt-2 text-sm text-ink-secondary">
                 {{ __('Anonymous totals across all players. No names, items or gold amounts.') }}
                 <a class="underline" href="{{ route('privacy') }}#stats">{{ __('How we count') }}</a>
             </p>
@@ -28,14 +28,14 @@
             <x-stat-tile :label="__('Active, 30 days')">{{ number_format($stats['active_30d']) }}</x-stat-tile>
         </div>
 
-        <div class="card p-4 sm:p-6 text-gray-600 dark:text-gray-300" x-data="statsChart(@js($chart))">
+        <div class="card p-4 sm:p-6 text-ink-label" x-data="statsChart(@js($chart))">
             <h2 class="card-title">{{ __('Last 30 days (UTC)') }}</h2>
             <div class="mt-3 flex flex-wrap gap-2" role="group" aria-label="{{ __('Chart series') }}">
                 @foreach ($chart['series'] as $key => $s)
                     <button type="button" @click="select('{{ $key }}')" :aria-pressed="range === '{{ $key }}'"
                             class="seg py-2">
                         {{ $s['label'] }}
-                        <span class="ms-1 font-mono text-gray-500 dark:text-gray-400">{{ number_format(array_sum($s['data'])) }}</span>
+                        <span class="ms-1 font-mono text-ink-secondary">{{ number_format(array_sum($s['data'])) }}</span>
                     </button>
                 @endforeach
             </div>
@@ -44,7 +44,7 @@
             </div>
 
             <details class="mt-4 text-sm">
-                <summary class="cursor-pointer text-gray-600 dark:text-gray-400">{{ __('Show as a table') }}</summary>
+                <summary class="cursor-pointer text-ink-secondary">{{ __('Show as a table') }}</summary>
                 <x-table-scroll class="mt-2 max-h-80" :label="__('Daily activity')">
                     <table class="data-table data-table-sticky">
                         <caption class="sr-only">{{ __('Daily counts for the last 30 days') }}</caption>

@@ -33,7 +33,7 @@ class AdminTest extends TestCase
 
     private function upload(User $user, string $status, ?string $error = null, ?array $counts = null): Upload
     {
-        return $this->seedUpload($user, $status, ['source' => Upload::SOURCE_UPLOADER, 'client_version' => '0.1.0', 'bytes' => 2048, 'error' => $error, 'counts' => $counts]);
+        return $this->seedUpload($user, $status, ['source' => Upload::SOURCE_LEGACY_UPLOADER, 'client_version' => '0.1.0', 'bytes' => 2048, 'error' => $error, 'counts' => $counts]);
     }
 
     public function test_grant_and_revoke_from_the_command_line(): void
@@ -173,13 +173,11 @@ class AdminTest extends TestCase
 
         // Read-only: ordinary writes, the account export and the admin area are all closed.
         $this->from('/settings')->patch('/settings', ['timezone' => 'Asia/Tokyo', 'region' => 'us'])->assertSessionHas('read_only_blocked');
-        $this->post('/settings/tokens', ['name' => 'x'])->assertSessionHas('read_only_blocked');
         $this->delete('/profile', ['password' => 'password'])->assertSessionHas('read_only_blocked');
         $this->get('/settings/export')->assertForbidden();
         $this->get('/trades/export')->assertForbidden();
         $this->get('/admin')->assertNotFound();
         $this->assertSame('UTC', $alice->fresh()->timezone);
-        $this->assertSame(0, $alice->tokens()->count());
         $this->assertDatabaseHas('users', ['id' => $alice->id]);
 
         $this->post(route('impersonate.stop'))->assertRedirect(route('admin.users'));

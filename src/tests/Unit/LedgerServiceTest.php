@@ -229,6 +229,24 @@ class LedgerServiceTest extends TestCase
         $this->assertSame(0, $a['pnl']);
     }
 
+    public function test_a_craft_using_an_ingredient_before_its_first_buy_is_short_of_all_of_it(): void
+    {
+        $shortages = null;
+        $out = (new LedgerService)->buildFromSales(
+            [['ts' => 100, 'item' => 1, 'qty' => 10, 'cost' => 1000]],
+            [],
+            crafts: [
+                ['ts' => 50, 'item' => 1, 'qty' => 4, 'craft' => 7, 'kind' => 'out'],  // before item 1's first buy
+                ['ts' => 50, 'item' => 3, 'qty' => 2, 'craft' => 7, 'kind' => 'out'],  // never bought
+                ['ts' => 50, 'item' => 2, 'qty' => 1, 'craft' => 7, 'kind' => 'in'],
+            ],
+            shortages: $shortages,
+        );
+
+        $this->assertSame([7 => [1 => 4, 3 => 2]], $shortages);
+        $this->assertSame([10, 1000], [$out[1]['inv'], $out[1]['cost']], 'the ignored use takes no stock');
+    }
+
     public function test_a_lost_deposit_is_a_loss_with_no_stock_change_from_the_first_buy_on(): void
     {
         $pnl = [];

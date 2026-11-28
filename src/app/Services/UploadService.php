@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
 /**
- * Undo for a manual or uploader upload. Files are cumulative and inserts skip existing keys, so
+ * Undo for an upload. Files are cumulative and inserts skip existing keys, so
  * only the newest successful upload of a game can be undone: nothing newer can have skipped rows
  * this one owns. Rows from before `upload_id` existed are never touched.
  */

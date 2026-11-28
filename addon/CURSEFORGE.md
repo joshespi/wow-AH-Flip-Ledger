@@ -15,7 +15,9 @@ No TradeSkillMaster needed. The addon quietly notes:
 It saves this in a file in your WoW folder when you log out or `/reload`. Addons cannot send data anywhere, so you upload the file yourself on the site. Nothing leaves your computer until you do.
 
 
-**Commands:** `/wfl` panel, `/wfl alerts`, `/wfl status`, `/wfl recorder` (what has been recorded).
+**See your ledger in game:** on the site, open Send to addon and copy the text, then `/wfl import` and paste. Tooltips and the `/wfl` panel show your positions, break-even, target sell, floor and P/L, and add what you buy and sell after that.
+
+**Commands:** `/wfl` panel, `/wfl import`, `/wfl status`, `/wfl recorder` (what has been recorded).
 
 **Privacy:** the file holds item ids, quantities, prices, times and your realm. It has no character names (characters are an anonymous hash), and the site never stores the raw file.
 

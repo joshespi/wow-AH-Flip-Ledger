@@ -99,7 +99,7 @@ class AdminService
         return DB::table('users')
             ->when($q !== '', function ($query) use ($q) {
                 $like = Sql::like($q);
-                $query->where(fn ($w) => $w->whereRaw('lower(users.email) like ?', [$like])->orWhereRaw('lower(users.name) like ?', [$like]));
+                $query->where(fn ($w) => $w->whereRaw(Sql::likeSql('users.email'), [$like])->orWhereRaw(Sql::likeSql('users.name'), [$like]));
             })
             ->select('users.id', 'users.name', 'users.email', 'users.email_verified_at', 'users.created_at', 'users.is_admin', 'users.is_demo')
             ->selectSub($uploads('count(*)')->where('status', Upload::STATUS_OK), 'uploads_ok')

@@ -5,7 +5,7 @@
     <section {{ $attributes->class($width) }}>
         <h3 class="card-title">{{ $title }}</h3>
         @if ($description)
-            <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">{{ $description }}</p>
+            <p class="mt-1 text-sm text-ink-secondary">{{ $description }}</p>
         @endif
 
         {{ $slot }}

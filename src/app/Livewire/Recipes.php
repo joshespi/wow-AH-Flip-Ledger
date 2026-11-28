@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Livewire\Concerns\PicksItems;
 use App\Livewire\Concerns\ReportsErrors;
 use App\Models\Recipe;
 use App\Services\RecipesService;
@@ -12,6 +13,7 @@ use Livewire\Component;
 
 class Recipes extends Component
 {
+    use PicksItems;
     use ReportsErrors;
 
     /** A recipe id while editing, null while adding. */

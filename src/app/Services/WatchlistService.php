@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\User;
 use App\Models\WatchlistItem;
 use App\Support\Bounds;
+use App\Support\Game;
 use App\Support\ItemName;
 use App\Support\MarketStats;
 use App\Support\Money;
@@ -66,9 +67,19 @@ class WatchlistService
             })->all();
     }
 
-    /** @throws InvalidArgumentException */
-    public function add(User $user, int $itemId, ?string $group = null): WatchlistItem
+    /** Only Retail has a watchlist for now (Blizzard prices, alerts, the addon feed). */
+    public static function supports(string $game): bool
     {
+        return Game::hasMarket($game);
+    }
+
+    /** @throws InvalidArgumentException */
+    public function add(User $user, int $itemId, ?string $group = null, string $game = Game::RETAIL): WatchlistItem
+    {
+        if (! self::supports($game)) {
+            throw new InvalidArgumentException('The watchlist is Retail only for now.');
+        }
+
         if (! Bounds::validItemId($itemId)) {
             throw new InvalidArgumentException('That item id is out of range.');
         }

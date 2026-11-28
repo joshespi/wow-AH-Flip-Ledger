@@ -8,7 +8,7 @@ use App\Services\TsmParser;
 final class PayloadDecoder
 {
     /**
-     * Upload bodies may be gzipped (the uploader always does; manual uploads may). Detect by
+     * Upload bodies may be gzipped. Detect by
      * magic bytes rather than trusting a header, and cap the decoded size so a tiny gzip can't
      * expand into memory (a zip bomb).
      *

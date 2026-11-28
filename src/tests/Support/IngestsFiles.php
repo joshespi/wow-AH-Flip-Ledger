@@ -12,12 +12,10 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Ingest helpers for tests that hold the user in `$this->user`: addon and TSM files through
- * IngestService, row counts, the TSM span, and the uploader endpoint.
+ * IngestService, row counts and the TSM span.
  */
 trait IngestsFiles
 {
-    use CallsApi;
-
     protected const T = AddonFile::T0;
 
     protected const DAY = Utc::DAY;
@@ -26,14 +24,13 @@ trait IngestsFiles
      * @param  list<string>  $events
      * @param  list<string>  $inv
      */
-    protected function addon(array $events, array $inv = [], ?int $last = null, string $game = Game::RETAIL, ?string $account = null, array $prices = []): Upload
+    protected function addon(array $events, array $inv = [], ?int $last = null, string $game = Game::RETAIL, array $prices = []): Upload
     {
         return app(IngestService::class)->ingest(
             $this->user,
             AddonFile::make($events, $inv, last: $last ?? self::T + 10 * self::DAY, prices: $prices),
-            'uploader',
+            Upload::SOURCE_MANUAL,
             self::T + 10 * self::DAY,
-            wowAccount: $account,
             game: $game,
         );
     }
@@ -42,9 +39,9 @@ trait IngestsFiles
      * @param  list<array{string, int, int, int, string}>  $sales
      * @param  array<string, int>  $inventory
      */
-    protected function tsm(array $sales, ?int $mtime = self::T + 20 * self::DAY, array $inventory = [], string $game = Game::RETAIL, ?string $account = null): Upload
+    protected function tsm(array $sales, ?int $mtime = self::T + 20 * self::DAY, array $inventory = [], string $game = Game::RETAIL): Upload
     {
-        return app(IngestService::class)->ingest($this->user, TsmFile::make(sales: $sales, inventory: $inventory), 'uploader', $mtime, wowAccount: $account, game: $game);
+        return app(IngestService::class)->ingest($this->user, TsmFile::make(sales: $sales, inventory: $inventory), Upload::SOURCE_MANUAL, $mtime, game: $game);
     }
 
     protected function rowsOf(string $table, ?string $origin = null, ?string $game = null, ?User $user = null): int

@@ -15,24 +15,16 @@ use Illuminate\Support\Facades\DB;
  * same account. Addon rows inside it are not stored; widening it drops the addon rows it now
  * covers. Ingest and undo go through here only.
  *
- * The account '' is unknown (manual uploads, rows from before accounts were kept) and matches
- * any account both ways, which is how every span behaved before.
+ * Only the removed uploader sent an account ("acct-1a2b3c", its label without the game and
+ * "-addon" tags); every upload since is UNKNOWN, which matches any account both ways, as every
+ * span did before accounts. Older rows and spans keep theirs.
  */
 final class TsmSpan
 {
-    /**
-     * The account a file belongs to: the uploader's label ("acct-1a2b3c-forever-addon") without
-     * its game and "-addon" tags, so a TSM file and an addon file of one account match.
-     */
-    public static function account(?string $label): string
-    {
-        $games = implode('|', array_diff(Game::GAMES, [Game::RETAIL]));
-
-        return $label === null ? '' : (string) preg_replace("/(?:-(?:{$games}))?(?:-addon)?$/D", '', $label);
-    }
+    public const UNKNOWN = '';
 
     /** @return array{0: string, 1: string}|null [from, to] database times of exactly this account's span, or null */
-    public static function get(User $user, string $game, string $account = ''): ?array
+    public static function get(User $user, string $game, string $account = self::UNKNOWN): ?array
     {
         $row = DB::table('tsm_spans')->ownedBy($user)->inGame($game)->where('account', $account)->first(['from', 'to']);
 
@@ -156,6 +148,6 @@ final class TsmSpan
     /** Rows of $account and of the unknown account; every row when $account is unknown. */
     private static function accounts(Builder $q, string $account): Builder
     {
-        return $account === '' ? $q : $q->whereIn('account', [$account, '']);
+        return $account === self::UNKNOWN ? $q : $q->whereIn('account', [$account, self::UNKNOWN]);
     }
 }

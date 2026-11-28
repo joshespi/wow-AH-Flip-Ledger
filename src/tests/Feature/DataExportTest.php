@@ -51,7 +51,6 @@ class DataExportTest extends TestCase
         $user = $this->fixtureUser(attributes: ['timezone' => 'America/Denver']);
         $other = User::factory()->create(['email' => 'other@example.com']);
         Trade::create(['user_id' => $other->id, 'item_id' => 1, 'traded_at' => now(), 'qty' => 1, 'cost_copper' => 1, 'side' => 'buy', 'note' => 'THEIRS']);
-        $user->createToken('pc', ['ingest']);
 
         $files = $this->unzip(app(DataExportService::class)->build($user));
 
@@ -67,7 +66,6 @@ class DataExportTest extends TestCase
         $this->assertStringNotContainsString('THEIRS', $all);
         $this->assertStringNotContainsString('other@example.com', $all);
         $this->assertStringNotContainsString($user->password, $all);
-        $this->assertStringNotContainsString('wfl_', $all);
 
         $account = array_column($this->rows($files['account.csv']), 'value', 'field');
         $this->assertSame($user->email, $account['email']);
@@ -153,7 +151,6 @@ class DataExportTest extends TestCase
     public function test_deleting_the_account_removes_everything(): void
     {
         $user = $this->fixtureUser();
-        $user->createToken('pc', ['ingest']);
         WatchlistItem::create(['user_id' => $user->id, 'item_id' => self::PORK]);
         $other = $this->fixtureUser();
 
@@ -163,7 +160,6 @@ class DataExportTest extends TestCase
             $this->assertSame(0, DB::table($table)->where('user_id', $user->id)->count(), $table);
         }
 
-        $this->assertSame(0, DB::table('personal_access_tokens')->where('tokenable_id', $user->id)->count());
         $this->assertDatabaseMissing('users', ['id' => $user->id]);
         $this->assertGreaterThan(0, DB::table('trades')->where('user_id', $other->id)->count());
     }

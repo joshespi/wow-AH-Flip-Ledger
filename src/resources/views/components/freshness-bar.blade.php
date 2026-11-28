@@ -2,10 +2,10 @@
      is the reminder to do that and send it. --}}
 @php($f = $freshness)
 
-<div class="border-b border-gray-200 bg-white text-xs text-gray-600 dark:border-gray-800 dark:bg-gray-900/60 dark:text-gray-400">
+<div class="border-b border-line bg-surface text-xs text-ink-secondary">
     <div class="mx-auto flex max-w-[100rem] flex-wrap items-center gap-x-6 gap-y-1 px-4 py-2.5 sm:px-6 lg:px-8">
         <span>
-            <span class="font-medium text-gray-700 dark:text-gray-300">{{ __('Game saved') }}</span>
+            <span class="font-medium text-ink-label">{{ __('Game saved') }}</span>
             @if ($f->tsmSavedAt === null)
                 <span>{{ __('never') }}</span>
                 <a href="{{ route('uploads.index') }}" class="underline">{{ __('Upload your data') }}</a>
@@ -19,7 +19,7 @@
         </span>
 
         <span>
-            <span class="font-medium text-gray-700 dark:text-gray-300">{{ __('Prices') }}</span>
+            <span class="font-medium text-ink-label">{{ __('Prices') }}</span>
             @if ($f->pricesAt === null)
                 <span>{{ $f->scans ? __('none scanned yet: open the auction house in game') : __('not fetched yet') }}</span>
             @else
@@ -31,6 +31,6 @@
             @endif
         </span>
 
-        <a href="{{ route('uploads.index') }}" class="ms-auto underline hover:text-gray-900 dark:hover:text-gray-100">{{ __('Upload') }}</a>
+        <a href="{{ route('uploads.index') }}" class="ms-auto underline hover:text-ink">{{ __('Upload') }}</a>
     </div>
 </div>

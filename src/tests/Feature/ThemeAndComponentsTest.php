@@ -108,9 +108,18 @@ class ThemeAndComponentsTest extends TestCase
         $html = Blade::render('<x-money :copper="$c" />', ['c' => 12_345_678]);
 
         $this->assertStringContainsString('title="1,234g 56s 78c"', $html);
-        $this->assertStringContainsString('<span class="text-amber-600 dark:text-indigo-300">1,234g</span>', $html);
+        $this->assertStringContainsString('<span class="text-accent-text">1,234g</span>', $html);
         $this->assertStringContainsString('<span class="text-gray-500 dark:text-gray-300">56s</span>', $html);
         $this->assertStringContainsString('<span class="text-orange-700 dark:text-orange-400">78c</span>', $html);
+        $this->assertStringContainsString('whitespace-nowrap', $html);
+    }
+
+    public function test_wrapped_money_may_break_across_lines(): void
+    {
+        $html = Blade::render('<x-money :copper="$c" wrap />', ['c' => 12_345_678]);
+
+        $this->assertStringContainsString('money-wrap', $html);
+        $this->assertStringNotContainsString('whitespace-nowrap', $html);
     }
 
     public function test_pct_is_signed_and_colored(): void

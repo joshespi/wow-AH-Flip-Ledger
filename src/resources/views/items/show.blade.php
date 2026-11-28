@@ -1,5 +1,5 @@
 <x-app-layout :title="$d['name']">
-    <x-slot name="heading">{{ $d['name'] }} <span class="text-sm font-normal text-gray-400 dark:text-gray-500">#{{ $d['id'] }}</span></x-slot>
+    <x-slot name="heading">{{ $d['name'] }} <span class="text-sm font-normal text-ink-muted">#{{ $d['id'] }}</span></x-slot>
     <x-slot name="actions"><a href="{{ route('positions.index') }}" class="link text-sm">{{ __('All positions') }}</a></x-slot>
 
     @php($m = $d['market'])
@@ -19,7 +19,7 @@
             @elseif ($m)
                 <div class="col-span-2 sm:col-span-4"><dt class="dl-label">{{ __('Estimates') }}</dt><dd><x-collecting :days="$m['days']" /></dd></div>
             @else
-                <div class="col-span-2 sm:col-span-4"><dt class="dl-label">{{ __('Market') }}</dt><dd class="text-gray-500 dark:text-gray-400">{{ __('No price yet.') }}</dd></div>
+                <div class="col-span-2 sm:col-span-4"><dt class="dl-label">{{ __('Market') }}</dt><dd class="text-ink-secondary">{{ __('No price yet.') }}</dd></div>
             @endif
         </dl>
         @if ($p['own_qty'] > 0)
@@ -33,7 +33,7 @@
             <p class="empty">{{ __('Nothing to chart yet.') }}</p>
         @else
             {{-- Colour is inherited by the script for axis text, so it follows the theme. --}}
-            <div x-data="itemChart(@js($chart))" class="text-gray-600 dark:text-gray-300">
+            <div x-data="itemChart(@js($chart))" class="text-ink-label">
                 <div class="mt-3 flex gap-1" role="group" aria-label="{{ __('Chart range') }}">
                     <template x-for="r in ranges" :key="r">
                         <button type="button" @click="setRange(r)" :aria-pressed="range === r"
@@ -74,7 +74,7 @@
                                 <td><x-time :at="$e['ts']" /></td>
                                 <td>
                                     {{ match ($e['kind']) { 'buy' => __('Bought'), 'sale' => __('Sold'), 'expired' => __('Expired'), 'cancelled' => __('Cancelled'), 'deposit' => __('Deposit lost'), 'recipe' => __('Recipe bought'), default => \App\Models\Trade::correctionLabel($e['kind']) } }}
-                                    @if (! $e['tracked'])<span class="text-xs text-gray-400 dark:text-gray-500" title="{{ __('Profit tracking starts with your first recorded buy or craft for this item.') }}">({{ __('untracked') }})</span>@endif
+                                    @if (! $e['tracked'])<span class="text-xs text-ink-muted" title="{{ __('Profit tracking starts with your first recorded buy or craft for this item.') }}">({{ __('untracked') }})</span>@endif
                                 </td>
                                 <td class="num">{{ $e['kind'] === 'recipe' ? '' : number_format($e['qty']) }}</td>
                                 <td class="num"><x-money :copper="$e['unit']" /></td>

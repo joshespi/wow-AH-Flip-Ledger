@@ -123,7 +123,7 @@ class AddonIngestTest extends TestCase
         app(IngestService::class)->ingest($this->user, TsmFile::make(buys: [
             ['i:'.self::ITEM, 10, 40000, self::T + 970, 'Auction'],
             ['i:'.self::ITEM, 3, 30000, self::T + 2000, 'Auction'],
-        ]), 'uploader', self::T + 20 * self::DAY);
+        ]), 'manual', self::T + 20 * self::DAY);
 
         $this->assertSame(0, $this->rowsOf('tsm_buy_candidates', 'addon'));
         $status = DB::table('tsm_buy_candidates')->where('origin', 'tsm')->pluck('status', 'qty');
@@ -177,22 +177,6 @@ class AddonIngestTest extends TestCase
         $this->assertSame(0, $qty(777));
     }
 
-    public function test_the_api_takes_an_addon_file(): void
-    {
-        $this->postIngest(AddonFile::make(['sale|'.self::T.'|Area52|238371|50|2000000|100000']), $this->user->issueIngestToken('test'))
-            ->assertOk()
-            ->assertJsonPath('counts.sales.new', 1);
-    }
-
-    public function test_the_api_refuses_an_unknown_game(): void
-    {
-        $this->postIngest(AddonFile::make(['sale|'.self::T.'|Area52|238371|50|2000000|100000']), $this->user->issueIngestToken('test'), ['X-Wow-Game' => 'midnight'])
-            ->assertStatus(422);
-
-        $this->assertSame(0, $this->rowsOf('tsm_sales'));
-        $this->assertSame(0, Upload::ownedBy($this->user)->count());
-    }
-
     public function test_a_tsm_file_without_a_file_time_ends_the_span_at_its_last_row(): void
     {
         $this->addon(['sale|'.(self::T + 30 * self::DAY).'|Area52|238371|5|250000|12500']);
@@ -235,58 +219,50 @@ class AddonIngestTest extends TestCase
         $this->assertSame(1, $this->rowsOf('tsm_sales', 'addon'));
     }
 
-    public function test_the_span_is_per_wow_account(): void
+    /** Gives an upload's rows, and the unknown-account span, a WoW account as the removed uploader did. */
+    private function asLegacyAccount(Upload $upload, string $account): Upload
     {
-        $sale = 'sale|'.(self::T + 1000).'|Area52|238371|10|450000|22500';
-        $this->addon([$sale], account: 'acct-aaaaaa-addon');
-        $this->addon([$sale.'0'], account: 'acct-bbbbbb-addon');
+        foreach (array_keys(IngestService::LOG_TABLES) as $table) {
+            DB::table($table)->where('upload_id', $upload->id)->update(['account' => $account]);
+        }
+        DB::table('tsm_spans')->ownedBy($this->user)->where('account', TsmSpan::UNKNOWN)->update(['account' => $account]);
 
-        // TSM on account A replaces A's addon rows only.
-        $upload = $this->tsm([['i:'.self::ITEM, 10, 41000, self::T + 1000, 'Auction']], account: 'acct-aaaaaa');
-
-        $this->assertSame(1, $upload->counts['addon_replaced']);
-        $this->assertSame(['acct-bbbbbb'], DB::table('tsm_sales')->where('origin', 'addon')->pluck('account')->all());
-        $this->assertNotNull($this->span(account: 'acct-aaaaaa'));
-        $this->assertNull($this->span());
-
-        // ...and hides only A's later uploads inside it.
-        $this->assertSame(1, $this->addon([$sale], account: 'acct-aaaaaa-addon')->counts['covered_by_tsm']);
-        $this->assertSame(0, $this->addon(['sale|'.(self::T + 2000).'|Area52|238371|1|45000|2250'], account: 'acct-bbbbbb-addon')->counts['covered_by_tsm']);
+        return $upload;
     }
 
-    public function test_an_unknown_account_matches_every_account(): void
+    public function test_a_new_upload_matches_every_legacy_account(): void
     {
         $sale = 'sale|'.(self::T + 1000).'|Area52|238371|10|450000|22500';
-        $this->addon([$sale], account: 'acct-aaaaaa-addon');
+        $this->asLegacyAccount($this->addon([$sale]), 'acct-aaaaaa');
+        $this->asLegacyAccount($this->addon([$sale.'0']), 'acct-bbbbbb');
 
-        // A manual TSM upload (no account) covers every account's addon rows, as before accounts.
-        $this->tsm([['i:'.self::ITEM, 10, 41000, self::T + 1000, 'Auction']]);
+        // A TSM upload (no account) replaces every account's addon rows inside it.
+        $upload = $this->tsm([['i:'.self::ITEM, 10, 41000, self::T + 1000, 'Auction']]);
+
+        $this->assertSame(2, $upload->counts['addon_replaced']);
         $this->assertSame(0, $this->rowsOf('tsm_sales', 'addon'));
-        $this->assertSame(1, $this->addon([$sale], account: 'acct-bbbbbb-addon')->counts['covered_by_tsm']);
+        $this->assertNotNull($this->span());
+        $this->assertSame(1, $this->addon([$sale])->counts['covered_by_tsm']);
+    }
 
-        // A manual addon upload is checked against every account's span.
-        $this->tsm([['i:'.self::ITEM, 1, 100, self::T + 35 * self::DAY, 'Auction']], self::T + 36 * self::DAY, account: 'acct-cccccc');
+    public function test_a_legacy_accounts_span_still_covers_new_addon_uploads(): void
+    {
+        $this->asLegacyAccount($this->tsm([['i:'.self::ITEM, 1, 100, self::T + 35 * self::DAY, 'Auction']], self::T + 36 * self::DAY), 'acct-cccccc');
+
+        $this->assertNull($this->span());
+        $this->assertNotNull($this->span(account: 'acct-cccccc'));
         $this->assertSame(1, $this->addon(['sale|'.(self::T + 35 * self::DAY).'|Area52|238371|1|45000|2250'])->counts['covered_by_tsm']);
     }
 
     public function test_undo_rebuilds_each_accounts_span(): void
     {
-        $this->tsm([['i:'.self::ITEM, 10, 41000, self::T + 1000, 'Auction']], self::T + 5 * self::DAY, account: 'acct-aaaaaa');
-        $b = $this->tsm([['i:'.self::ITEM, 3, 41000, self::T + 2 * self::DAY, 'Auction']], self::T + 6 * self::DAY, account: 'acct-bbbbbb');
+        $this->asLegacyAccount($this->tsm([['i:'.self::ITEM, 10, 41000, self::T + 1000, 'Auction']], self::T + 5 * self::DAY), 'acct-aaaaaa');
+        $b = $this->tsm([['i:'.self::ITEM, 3, 41000, self::T + 2 * self::DAY, 'Auction']], self::T + 6 * self::DAY);
 
         app(UploadService::class)->undo($this->user, $b->id, false);
 
         $this->assertSame([Utc::sql(self::T + 1000), Utc::sql(self::T + 1000)], $this->span(account: 'acct-aaaaaa'));
-        $this->assertNull($this->span(account: 'acct-bbbbbb'));
-    }
-
-    public function test_the_account_drops_the_game_and_addon_tags(): void
-    {
-        $this->assertSame('acct-1a2b3c', TsmSpan::account('acct-1a2b3c'));
-        $this->assertSame('acct-1a2b3c', TsmSpan::account('acct-1a2b3c-addon'));
-        $this->assertSame('acct-1a2b3c', TsmSpan::account('acct-1a2b3c-forever-addon'));
-        $this->assertSame('acct-1a2b3c', TsmSpan::account('acct-1a2b3c-classic'));
-        $this->assertSame('', TsmSpan::account(null));
+        $this->assertNull($this->span());
     }
 
     public function test_an_addon_snapshot_drops_items_it_counted_before_and_no_longer_lists(): void

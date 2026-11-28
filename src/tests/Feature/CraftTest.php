@@ -149,6 +149,86 @@ class CraftTest extends TestCase
         $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 5, 'vendor' => null]], self::T);
     }
 
+    public function test_a_backdated_craft_cannot_take_stock_a_later_craft_used(): void
+    {
+        $this->seedItem(100, 'Ore');
+        $this->seedItem(400, 'Potion');
+        $user = User::factory()->create(['timezone' => 'UTC']);
+        $trades = app(TradesService::class);
+        $trades->add($user, 100, 10, 1_000, self::T, null);
+        $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 10, 'vendor' => null]], self::T + 100);
+        $before = Trade::count();
+
+        try {
+            $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 5, 'vendor' => null]], self::T + 50);
+            $this->fail('expected a refusal');
+        } catch (InvalidArgumentException $e) {
+            $this->assertStringContainsString('craft of Potion', $e->getMessage());
+            $this->assertStringContainsString('short of Ore', $e->getMessage());
+        }
+
+        $this->assertSame($before, Trade::count());
+    }
+
+    public function test_a_shortage_already_there_does_not_block_a_later_craft(): void
+    {
+        $user = User::factory()->create();
+        $trades = app(TradesService::class);
+        $trades->add($user, 100, 10, 1_000, self::T, null);
+        $craft = $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 10, 'vendor' => null]], self::T + 100);
+        Trade::where('craft_id', $craft->id)->where('side', Trade::SIDE_CRAFTOUT)->update(['qty' => 15]);
+        $trades->add($user, 100, 5, 500, self::T + 200, null);
+
+        $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 5, 'vendor' => null]], self::T + 300);
+
+        $this->assertSame([$craft->id => [100 => 5]], app(PositionsService::class)->craftShortages($user, 'retail', [100]));
+    }
+
+    public function test_a_craft_can_still_be_backdated_ahead_of_a_later_sale(): void
+    {
+        $user = User::factory()->create();
+        $trades = app(TradesService::class);
+        $trades->add($user, 100, 10, 1_000, self::T, null);
+        $this->seedSale($user, 100, 10, 200, self::T + 100);
+
+        $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 10, 'vendor' => null]], self::T + 50);
+
+        $this->assertSame(1, Trade::where('side', Trade::SIDE_CRAFTIN)->count());
+    }
+
+    public function test_moving_a_craft_earlier_cannot_take_stock_a_later_craft_used(): void
+    {
+        $user = User::factory()->create();
+        $trades = app(TradesService::class);
+        $trades->add($user, 100, 10, 1_000, self::T, null);
+        $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 10, 'vendor' => null]], self::T + 100);
+        $trades->add($user, 100, 5, 500, self::T + 150, null);
+        $moved = $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 5, 'vendor' => null]], self::T + 200);
+
+        try {
+            $trades->updateCraftTime($user, $moved->id, self::T + 50);
+            $this->fail('expected a refusal');
+        } catch (InvalidArgumentException $e) {
+            $this->assertStringContainsString('short of', $e->getMessage());
+        }
+
+        $this->assertSame(self::T + 200, Trade::find($moved->id)->traded_at->getTimestamp());
+    }
+
+    public function test_moving_a_craft_later_cannot_strand_a_craft_that_used_its_product(): void
+    {
+        $user = User::factory()->create();
+        $trades = app(TradesService::class);
+        $trades->add($user, 100, 10, 1_000, self::T, null);
+        $potion = $trades->addCraft($user, 400, 5, [['item' => 100, 'qty' => 10, 'vendor' => null]], self::T + 100);
+        $trades->addCraft($user, 500, 1, [['item' => 400, 'qty' => 5, 'vendor' => null]], self::T + 200);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('short of Item #400');
+
+        $trades->updateCraftTime($user, $potion->id, self::T + 300);
+    }
+
     public function test_a_failed_craft_writes_nothing(): void
     {
         $user = $this->crafted();
@@ -194,9 +274,65 @@ class CraftTest extends TestCase
 
         $svc->updateCraftTime($user, $id, self::T + 10);
         $this->assertCount(1, $at());
+        $times = fn () => Trade::where('craft_id', $id)->orderBy('id')->get()->mapWithKeys(fn (Trade $t) => [$t->id => $t->traded_at->getTimestamp()])->all();
+        $before = $times();
 
-        $this->expectException(InvalidArgumentException::class);
-        $svc->updateCraftTime($user, $id, self::T - 1000);
+        try {
+            $svc->updateCraftTime($user, $id, self::T - 1000);
+            $this->fail('expected a refusal');
+        } catch (InvalidArgumentException $e) {
+            $this->assertStringContainsString('fewer than', $e->getMessage());
+        }
+
+        // Rolled back: every row of the craft keeps its time.
+        $this->assertCount(4, $before);
+        $this->assertSame(array_fill_keys(array_keys($before), self::T + 10), $times());
+    }
+
+    public function test_a_buy_a_craft_used_can_still_be_moved_after_it_or_deleted_leaving_the_craft_short(): void
+    {
+        $user = User::factory()->create();
+        $trades = app(TradesService::class);
+        $buy = $trades->add($user, 100, 10, 1_000, self::T, null);
+        $craft = $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 10, 'vendor' => null]], self::T + 100);
+        $shortages = fn () => app(PositionsService::class)->craftShortages($user, 'retail', [100]);
+        $this->assertSame([], $shortages());
+
+        $trades->update($user, $buy->id, 100, 10, 1_000, self::T + 200, null);
+        $this->assertSame([$craft->id => [100 => 10]], $shortages());
+
+        $trades->update($user, $buy->id, 100, 10, 1_000, self::T, null);
+        $this->assertSame([], $shortages());
+
+        $trades->delete($user, $buy->id);
+        $this->assertNull(Trade::find($buy->id));
+        $this->assertSame([$craft->id => [100 => 10]], $shortages());
+    }
+
+    public function test_a_backdated_craft_that_strands_two_later_crafts_names_the_earliest(): void
+    {
+        foreach ([100 => 'Ore', 300 => 'Vial', 400 => 'Potion', 500 => 'Elixir'] as $id => $name) {
+            $this->seedItem($id, $name);
+        }
+
+        $user = User::factory()->create(['timezone' => 'UTC']);
+        $trades = app(TradesService::class);
+        $trades->add($user, 100, 10, 1_000, self::T, null);
+        $trades->add($user, 300, 10, 1_000, self::T, null);
+        // The later one first, so the earliest craft has the higher id.
+        $trades->addCraft($user, 500, 1, [['item' => 300, 'qty' => 10, 'vendor' => null]], self::T + 200);
+        $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 10, 'vendor' => null]], self::T + 100);
+        $before = Trade::count();
+
+        try {
+            $trades->addCraft($user, 600, 1, [['item' => 100, 'qty' => 5, 'vendor' => null], ['item' => 300, 'qty' => 5, 'vendor' => null]], self::T + 50);
+            $this->fail('expected a refusal');
+        } catch (InvalidArgumentException $e) {
+            $this->assertStringContainsString('craft of Potion on '.$user->local(self::T + 100)->format('M j, Y H:i').' short of Ore', $e->getMessage());
+            $this->assertStringNotContainsString('Elixir', $e->getMessage());
+        }
+
+        $this->assertSame($before, Trade::count());
     }
 
     public function test_the_craft_time_can_be_edited_on_the_trades_page(): void
@@ -272,6 +408,29 @@ class CraftTest extends TestCase
         }
 
         $this->assertSame($before, Trade::count());
+    }
+
+    public function test_repeat_refuses_a_craft_of_another_game_than_the_active_one(): void
+    {
+        $user = User::factory()->create();
+        $trades = app(TradesService::class);
+        $source = $trades->addCraft($user, 400, 1, [['item' => 300, 'qty' => 1, 'vendor' => 50]], self::T, null, 'forever');
+        $this->assertSame('retail', $user->activeGame());
+        $before = Trade::count();
+
+        try {
+            $trades->repeatCraft($user, $source->id, 1, self::T + 10);
+            $this->fail('expected a refusal');
+        } catch (InvalidArgumentException $e) {
+            $this->assertStringContainsString('no longer exists', $e->getMessage());
+        }
+
+        $this->assertSame($before, Trade::count());
+
+        // The same craft repeats once Forever is the active game.
+        $user->setEnabledGames(['forever']);
+        $trades->repeatCraft($user, $source->id, 1, self::T + 10);
+        $this->assertSame(2, Trade::where('side', Trade::SIDE_CRAFTIN)->where('game', 'forever')->count());
     }
 
     public function test_the_stock_check_names_the_short_ingredient_among_several(): void

@@ -17,14 +17,13 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
-use Laravel\Sanctum\HasApiTokens;
 
 #[Fillable(['name', 'email', 'password', 'timezone', 'region', 'target_margin_pct', 'stale_minutes', 'market_share_pct', 'alerts_enabled', 'alert_buy_target', 'alert_sell_target', 'alert_profit', 'default_game'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable implements MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */
-    use HasApiTokens, HasFactory, Notifiable;
+    use HasFactory, Notifiable;
 
     /**
      * Same as the column defaults, so a user created in this request (registration, factories)
@@ -71,8 +70,6 @@ class User extends Authenticatable implements MustVerifyEmail
             'scoreboard_opt_in' => 'boolean',
         ];
     }
-
-    public const MAX_TOKENS = 10;
 
     /** This user is the one an admin is currently viewing as, in this session. */
     public function isBeingImpersonated(): bool
@@ -122,20 +119,6 @@ class User extends Authenticatable implements MustVerifyEmail
     }
 
     /**
-     * A new upload-only API token; the plain text is returned once and not stored.
-     *
-     * @throws \InvalidArgumentException at the token limit
-     */
-    public function issueIngestToken(string $name): string
-    {
-        if ($this->tokens()->count() >= self::MAX_TOKENS) {
-            throw new \InvalidArgumentException('You can have up to '.self::MAX_TOKENS.' tokens. Revoke one first.');
-        }
-
-        return $this->createToken($name, ['ingest'])->plainTextToken;
-    }
-
-    /**
      * Refuses a write in a read-only session. Livewire components call it from one place
      * (ReportsErrors::attempt), because ReadOnlySession lets Livewire's update endpoint through
      * (its POSTs carry reads too). The component shows the message.
@@ -149,13 +132,6 @@ class User extends Authenticatable implements MustVerifyEmail
                 ? 'The demo is read-only. Create an account to try this.'
                 : 'You are viewing this account as an admin, so it is read-only.');
         }
-    }
-
-    protected static function booted(): void
-    {
-        // Sanctum tokens are polymorphic with no foreign key, so unlike our own tables they
-        // don't cascade when the user is deleted.
-        static::deleting(fn (self $user) => $user->tokens()->delete());
     }
 
     /**

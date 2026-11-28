@@ -10,8 +10,8 @@ use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Notes that a signed-in user was active today (UTC date only), for the public /stats counts.
- * Runs in terminate(), after the response, so no request waits on it and the API user is known.
- * On the web group and on the uploader's ingest route only (its ping and feed polls run unattended). The (user_id, day) key makes repeats a no-op; a cache guard
+ * Runs in terminate(), after the response, so no request waits on it. On the web group. The
+ * (user_id, day) key makes repeats a no-op; a cache guard
  * would cost the same query on the database cache store.
  */
 class RecordActivity

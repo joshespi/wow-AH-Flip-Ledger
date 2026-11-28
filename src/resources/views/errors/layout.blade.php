@@ -10,9 +10,9 @@
             <a href="{{ url('/') }}" aria-label="{{ config('app.name') }}">
                 <x-application-logo class="h-12 w-12" />
             </a>
-            <p class="mt-6 text-sm font-semibold tabular-nums text-gray-500 dark:text-gray-400">@yield('code')</p>
+            <p class="mt-6 text-sm font-semibold tabular-nums text-ink-secondary">@yield('code')</p>
             <h1 class="page-title mt-2">@yield('title')</h1>
-            <p class="mt-3 max-w-md text-gray-600 dark:text-gray-400">@yield('message')</p>
+            <p class="mt-3 max-w-md text-ink-secondary">@yield('message')</p>
             <x-primary-button :href="url('/')" class="mt-8">{{ __('Go to the start page') }}</x-primary-button>
         </main>
     </body>

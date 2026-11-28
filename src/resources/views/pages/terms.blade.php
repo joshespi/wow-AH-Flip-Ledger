@@ -1,7 +1,7 @@
 <x-public-layout :title="__('Terms')">
     <article class="legal">
         <h1 class="page-title">{{ __('Terms') }}</h1>
-        <p class="text-sm text-gray-500 dark:text-gray-400">Last updated 7 November 2026</p>
+        <p class="text-sm text-ink-secondary">Last updated 7 November 2026</p>
 
         <p>By creating an account or using {{ config('app.name') }} you agree to these terms.</p>
 
@@ -10,7 +10,7 @@
 
         <h2>Your account and data</h2>
         <ul class="list-disc ps-5 space-y-2">
-            <li>Keep your password and API tokens to yourself; you are responsible for activity on your account.</li>
+            <li>Keep your password to yourself; you are responsible for activity on your account.</li>
             <li>Your data stays yours. You allow us to store and process it only to run the service for you, as described in the <a class="underline" href="{{ route('privacy') }}">privacy notice</a>. You can export or delete it at any time.</li>
             <li>Only upload data from your own game account.</li>
         </ul>

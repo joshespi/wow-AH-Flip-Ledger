@@ -22,7 +22,7 @@ use Throwable;
  * Turns an uploaded TradeSkillMaster.lua (or the companion addon's WowFlipLedger.lua, detected by
  * its first line) into rows for one user. The raw file is parsed in
  * memory and dropped; only normalized rows, an upload record and gap-filling item names are
- * kept. Both the uploader endpoint and the manual upload page call this.
+ * kept. The manual upload page calls this.
  *
  * The file is cumulative, so every upload re-sends history. Inserts are INSERT IGNORE on a
  * unique (user_id, dedupe_key), which makes re-uploads add nothing. A parse failure writes
@@ -59,8 +59,6 @@ class IngestService
         string $payload,
         string $source,
         ?int $fileMtime = null,
-        ?string $clientVersion = null,
-        ?string $wowAccount = null,
         string $game = Game::RETAIL,
         bool $checkRealms = false,
     ): Upload {
@@ -71,8 +69,6 @@ class IngestService
             'user_id' => $user->id,
             'game' => $game,
             'source' => $source,
-            'client_version' => $this->label($clientVersion, 32),
-            'wow_account' => $this->label($wowAccount, 64),
             'file_mtime' => $mtime === null ? null : Utc::sql($mtime),
             'received_at' => Utc::sql($received),
             'bytes' => strlen($payload),
@@ -108,7 +104,7 @@ class IngestService
             $upload = DB::transaction(function () use ($base, $user, $game, $data, $mtime, $received) {
                 // Created first so the rows it inserts can carry its id (see UploadService::undo).
                 $upload = Upload::create($base + ['status' => Upload::STATUS_OK]);
-                $upload->update(['counts' => $this->store($user, $game, TsmSpan::account($base['wow_account']), $data, $mtime ?? $received, $mtime !== null, $upload->id)]);
+                $upload->update(['counts' => $this->store($user, $game, $data, $mtime ?? $received, $mtime !== null, $upload->id)]);
 
                 return $upload;
             });
@@ -136,8 +132,10 @@ class IngestService
      * @param  bool  $trustedTime  $takenAt is the file's mtime, not just when we received it
      * @return array<string, mixed>
      */
-    private function store(User $user, string $game, string $account, TsmData $data, int $takenAt, bool $trustedTime, int $uploadId): array
+    private function store(User $user, string $game, TsmData $data, int $takenAt, bool $trustedTime, int $uploadId): array
     {
+        // New uploads carry no WoW account (only the removed uploader sent one): unknown, which matches every account.
+        $account = TsmSpan::UNKNOWN;
         $skipped = $covered = 0;
         $counts = [];
         $addon = $data->origin === TsmData::ORIGIN_ADDON;
@@ -236,7 +234,7 @@ class IngestService
         $counts['inventory'] = $this->replaceInventory($user, $game, $data->inventory, $takenAt, $trustedTime, $touched, $addon);
         $counts['names_added'] = Game::hasMarket($game)
             ? $this->fillNames($data->names, array_keys($touched))
-            : $this->storeUserNames($user, $game, $data->names, $addon ? null : $touched);
+            : $this->storeUserNames($user, $game, $this->userNames($data->names, $addon ? null : $touched));
         $counts['skipped'] = $skipped;
         // Dropped by the parser: the addon could not read the realm when it wrote the record.
         $counts['no_realm'] = $data->noRealm;
@@ -458,15 +456,17 @@ class IngestService
     }
 
     /**
-     * Keep names private to the user and game. The addon can name older buys, while TSM names
-     * are limited to items in the current upload.
+     * The names an upload may give its user (private to user and game), keyed by item id. The addon's
+     * list is its own bounded name->id map and may name older buys; a TSM file names only items in
+     * this upload ($touched), since its name cache covers everything the account ever saw.
      *
-     * @param  array<string, string>  $names
-     * @param  array<int, true>|null  $touched  null allows all names from the addon's bounded list
+     * @param  array<string, string>  $names  TSM-style base => raw name
+     * @param  array<int, true>|null  $touched  null for an addon file
+     * @return array<int, string>
      */
-    private function storeUserNames(User $user, string $game, array $names, ?array $touched): int
+    private function userNames(array $names, ?array $touched): array
     {
-        $rows = [];
+        $out = [];
 
         foreach ($names as $base => $raw) {
             $id = ItemName::numericId($base);
@@ -475,10 +475,31 @@ class IngestService
                 continue;
             }
 
-            $name = ItemName::sanitize($raw);
+            if (($name = ItemName::sanitize($raw)) !== null) {
+                $out[$id] = $name;
+            }
+        }
 
-            if ($name !== null) {
-                $rows[] = ['user_id' => $user->id, 'game' => $game, 'item_id' => $id, 'name' => $name];
+        return $out;
+    }
+
+    /**
+     * Stores names that are new or changed; the addon sends its whole list every time.
+     *
+     * @param  array<int, string>  $names
+     * @return int names added or changed
+     */
+    private function storeUserNames(User $user, string $game, array $names): int
+    {
+        $rows = [];
+
+        foreach (array_chunk($names, Bulk::CHUNK, true) as $chunk) {
+            $stored = DB::table('user_item_names')->ownedBy($user)->inGame($game)->whereIn('item_id', array_keys($chunk))->pluck('name', 'item_id')->all();
+
+            foreach ($chunk as $id => $name) {
+                if (($stored[$id] ?? null) !== $name) {
+                    $rows[] = ['user_id' => $user->id, 'game' => $game, 'item_id' => $id, 'name' => $name];
+                }
             }
         }
 
@@ -489,11 +510,6 @@ class IngestService
     private function plausibleMtime(?int $mtime, int $now): ?int
     {
         return $mtime !== null && Bounds::plausibleTime($mtime, Utc::DAY, $now) ? $mtime : null;
-    }
-
-    private function label(?string $v, int $max): ?string
-    {
-        return $v !== null && preg_match('/^[A-Za-z0-9._-]{1,'.$max.'}$/D', $v) ? $v : null;
     }
 
     /**

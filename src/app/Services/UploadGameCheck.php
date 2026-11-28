@@ -14,8 +14,7 @@ use Illuminate\Support\Facades\DB;
  *
  * An addon file says which client wrote it (TsmData::$game): a mismatch is always refused. A TSM
  * file says nothing, so for manual uploads its realms are compared with the user's stored rows;
- * the person can confirm and upload anyway. The uploader picks the game from the install folder,
- * so it skips the realm guess.
+ * the person can confirm and upload anyway.
  */
 class UploadGameCheck
 {

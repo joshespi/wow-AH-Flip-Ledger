@@ -17,7 +17,7 @@
             <p class="mt-2 text-sm text-loss">{{ $error }}</p>
         @endif
         @if ($outlay !== null)
-            <p class="mt-3 text-sm text-gray-600 dark:text-gray-400">{{ __('Total outlay') }}: <x-money :copper="$outlay" /></p>
+            <p class="mt-3 text-sm text-ink-secondary">{{ __('Total outlay') }}: <x-money :copper="$outlay" /></p>
         @endif
     </x-section>
 

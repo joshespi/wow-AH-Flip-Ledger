@@ -1,5 +1,5 @@
--- Records your own auction house activity into WowFlipLedgerDB (a SavedVariables file the uploader
--- sends to the site). Addons cannot make network requests; this only writes the local file.
+-- Records your own auction house activity into WowFlipLedgerDB (a SavedVariables file you upload
+-- to the site). Addons cannot make network requests; this only writes the local file.
 --
 -- One string per record, "kind|time|realm|item|qty|a|b", so WoW writes one record per line and the
 -- server reads it with a line scanner:
@@ -249,10 +249,7 @@ function ns.resolveWaiting()
     local still = {}
 
     for _, row in ipairs(d.unresolved) do
-        local f = {}
-        for part in (row .. "|"):gmatch("(.-)|") do
-            f[#f + 1] = part
-        end
+        local f = ns.split(row, "|")
         local id = ns.resolve(f[4])
 
         if id and f[1] == "sale" then

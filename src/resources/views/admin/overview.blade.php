@@ -23,7 +23,7 @@
                     <x-chip type="Healthy" tone="green" />
                 @endif
             </div>
-            <p class="mt-3 text-sm text-gray-600 dark:text-gray-400">
+            <p class="mt-3 text-sm text-ink-secondary">
                 @if ($o['backup']['last'])
                     {{ __('Last good dump: :when (:h h ago).', ['when' => auth()->user()->local($o['backup']['last'])->format('Y-m-d H:i'), 'h' => $o['backup']['age_hours']]) }}
                 @else
@@ -59,7 +59,7 @@
                                 <td>{{ $a->admin_email }}</td>
                                 <td>{{ $a->action }}</td>
                                 <td>{{ $a->target_email }}</td>
-                                <td class="text-gray-500 dark:text-gray-400">{{ $a->ip }}</td>
+                                <td class="text-ink-secondary">{{ $a->ip }}</td>
                             </tr>
                         @endforeach
                     </tbody>

@@ -7,7 +7,11 @@ import '@fontsource-variable/jetbrains-mono';
 
 // Resolve colors when Chart.js renders, including after the user changes themes.
 const chartPalette = new Map();
-document.addEventListener('ledger-theme-change', () => chartPalette.clear());
+const liveCharts = new Set();
+document.addEventListener('ledger-theme-change', () => {
+    chartPalette.clear();
+    liveCharts.forEach((chart) => chart.update());
+});
 const themeColor = (token) => {
     if (!chartPalette.has(token)) {
         chartPalette.set(token, getComputedStyle(document.documentElement).getPropertyValue(token).trim());
@@ -32,17 +36,11 @@ const mountChart = async (canvas, config) => {
     const { default: Chart } = await import('chart.js/auto');
     if (!canvas.isConnected) return null;
 
-    const repaint = () => chart.update();
     const chart = new Chart(canvas, {
         ...config,
-        plugins: [{
-            id: 'ledgerTheme',
-            afterDestroy() {
-                document.removeEventListener('ledger-theme-change', repaint);
-            },
-        }],
+        plugins: [{ id: 'ledgerTheme', afterDestroy: (c) => liveCharts.delete(c) }],
     });
-    document.addEventListener('ledger-theme-change', repaint);
+    liveCharts.add(chart);
     return chart;
 };
 const line = (label, color, extra = {}) => ({
@@ -214,7 +212,7 @@ document.addEventListener('alpine:init', () => {
             data: {
                 labels: [],
                 datasets: [
-                    ...d.games.map((g) => line(d.labels[g], g === 'retail' ? GOLD : d.styles[g].color, d.styles[g].dash ? { borderDash: d.styles[g].dash } : {})),
+                    ...d.games.map((g) => line(d.labels[g], chartColor(d.styles[g].token), d.styles[g].dash ? { borderDash: d.styles[g].dash } : {})),
                     line(d.labels.total, chartText, { borderWidth: 3 }),
                 ],
             },

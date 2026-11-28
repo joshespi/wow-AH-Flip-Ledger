@@ -10,6 +10,9 @@
 --     search of the same hour replaces it.
 --   * browse results (the list you see before opening an item): the lowest price and total quantity
 --     the game shows, auctions = 0
+--
+-- Every client (Retail too) also keeps the newest lowest price per item in d.ahSeen
+-- ("time|lowest"), for the tooltip only; the site does not read it.
 local ADDON, ns = ...
 
 ns.MAX_PRICES = 20000
@@ -18,6 +21,8 @@ local KEEP_DAYS = 14
 local HOUR = 3600
 local DAY = 86400
 local MAX_RESULTS = 2000
+ns.MAX_SEEN_ITEMS = 5000
+local SEEN_DAYS = 30
 local floor = math.floor
 
 -- Retail interface numbers have six digits; every other client has no Blizzard feed.
@@ -94,6 +99,53 @@ function ns.addPrice(id, t, lowest, quantity, auctions)
     trim(d, t)
 end
 
+-- The newest lowest price seen for an item, for the tooltip.
+function ns.noteSeen(id, t, lowest)
+    id, t, lowest = whole(id), whole(t), whole(lowest)
+    if id < 1 or lowest < 1 then
+        return
+    end
+    local d = ns.db()
+    local old = d.ahSeen[id]
+    local oldT = old and tonumber(old:match("^(%d+)|"))
+    if not oldT or oldT <= t then
+        d.ahSeen[id] = string.format("%d|%d", t, lowest)
+    end
+end
+
+-- Time and lowest price last seen; nil when never seen.
+function ns.lastSeen(id)
+    local d = WowFlipLedgerDB
+    local s = type(d) == "table" and type(d.ahSeen) == "table" and d.ahSeen[id]
+    if type(s) ~= "string" then
+        return nil
+    end
+    local t, lowest = s:match("^(%d+)|(%d+)$")
+    if t then
+        return tonumber(t), tonumber(lowest)
+    end
+end
+
+-- Drops prices older than SEEN_DAYS and keeps the newest MAX_SEEN_ITEMS.
+local function trimSeen(d, now)
+    local cutoff = now - SEEN_DAYS * DAY
+    local kept = {}
+    for id, s in pairs(d.ahSeen) do
+        local t = type(s) == "string" and tonumber(s:match("^(%d+)|"))
+        if t and t >= cutoff then
+            kept[#kept + 1] = { id = id, t = t }
+        else
+            d.ahSeen[id] = nil
+        end
+    end
+    if #kept > ns.MAX_SEEN_ITEMS then
+        table.sort(kept, function(a, b) return a.t > b.t end)
+        for i = ns.MAX_SEEN_ITEMS + 1, #kept do
+            d.ahSeen[kept[i].id] = nil
+        end
+    end
+end
+
 -- True when this hour already holds a search of the item (a row with listings counted).
 function ns.searchedThisHour(id, t)
     local d = ns.db()
@@ -143,7 +195,9 @@ function ns.onCommodityResults(id)
     if not (okFull and full) then
         auctions = 0
     end
-    ns.addPrice(id, time(), lowest, quantity, auctions)
+    local now = time()
+    ns.noteSeen(id, now, lowest)
+    ns.addPrice(id, now, lowest, quantity, auctions)
 end
 
 -- Whether a browse row is a commodity (priced per unit); gear and pets are not. The status is
@@ -176,6 +230,7 @@ function ns.scanBrowse()
         local r = results[i]
         local key = type(r) == "table" and r.itemKey
         if key and key.itemID and r.minPrice and r.totalQuantity and isCommodity(ah, key) then
+            ns.noteSeen(key.itemID, now, r.minPrice)
             -- A search of the item (exact, with listings) is kept over a browse of the same hour.
             if not ns.searchedThisHour(key.itemID, now) then
                 ns.addPrice(key.itemID, now, r.minPrice, r.totalQuantity, 0)
@@ -187,7 +242,7 @@ end
 -- Browse results arrive in many small events; read them once things have settled.
 local waiting
 local function onBrowse()
-    if waiting or not ns.scansPrices() then
+    if waiting then
         return
     end
 
@@ -206,9 +261,7 @@ end
 -- Wiring -------------------------------------------------------------------------------------
 
 local function onCommodity(_, id)
-    if ns.scansPrices() then
-        ns.onCommodityResults(id)
-    end
+    ns.onCommodityResults(id)
 end
 
 ns.on("COMMODITY_SEARCH_RESULTS_UPDATED", onCommodity)
@@ -220,4 +273,5 @@ ns.on("PLAYER_LOGIN", function()
     if d.prices then
         trim(d, time())
     end
+    trimSeen(d, time())
 end)

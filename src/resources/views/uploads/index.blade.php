@@ -32,12 +32,12 @@
             {{-- A TSM file does not say which game it came from, so the file's folder decides. One enabled game: nothing to ask. --}}
             @if ($user->playsSeveral())
                 <fieldset>
-                    <legend class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('Which game is this file from?') }}</legend>
-                    <div class="mt-2 flex flex-wrap gap-4 text-sm text-gray-700 dark:text-gray-300">
+                    <legend class="text-sm font-medium text-ink-label">{{ __('Which game is this file from?') }}</legend>
+                    <div class="mt-2 flex flex-wrap gap-4 text-sm text-ink-label">
                         @foreach ($user->enabledGames() as $value)
                             <label class="inline-flex items-center gap-2">
                                 <input type="radio" name="game" value="{{ $value }}" @checked(old('game', $user->activeGame()) === $value)>
-                                {{ \App\Support\Game::label($value) }} <span class="text-gray-500 dark:text-gray-400">({{ \App\Support\Game::FOLDERS[$value] }})</span>
+                                {{ \App\Support\Game::label($value) }} <span class="text-ink-secondary">({{ \App\Support\Game::FOLDERS[$value] }})</span>
                             </label>
                         @endforeach
                     </div>
@@ -50,7 +50,7 @@
                 <div>
                     <x-input-error :messages="$errors->get('game')" />
                     @if (session('game_check'))
-                        <label class="mt-2 inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+                        <label class="mt-2 inline-flex items-center gap-2 text-sm text-ink-label">
                             <input type="checkbox" name="game_confirmed" value="1">
                             {{ __('Upload anyway (choose the file again)') }}
                         </label>
@@ -61,7 +61,7 @@
             <x-primary-button>{{ __('Upload') }}</x-primary-button>
         </form>
 
-        <p class="mt-4 text-sm text-gray-600 dark:text-gray-400">
+        <p class="mt-4 text-sm text-ink-secondary">
             {{ __('Not sure where the files are?') }}
             <a class="underline" href="{{ route('setup.show') }}">{{ __('See the setup steps') }}</a>.
         </p>
@@ -96,19 +96,19 @@
                                 <td class="whitespace-normal">
                                     @if ($upload->failed())
                                         <x-chip type="Failed" tone="red" />
-                                        <span class="block mt-1 max-w-xs text-gray-600 dark:text-gray-400 break-words">{{ $upload->error }}</span>
+                                        <span class="block mt-1 max-w-xs text-ink-secondary break-words">{{ $upload->error }}</span>
                                     @else
                                         <x-chip type="OK" tone="green" />
                                     @endif
                                 </td>
-                                <td class="text-gray-700 dark:text-gray-300">{{ \App\Models\Upload::summary($upload->counts) }}</td>
+                                <td class="text-ink-label">{{ \App\Models\Upload::summary($upload->counts) }}</td>
                                 <td class="whitespace-normal">
                                     @if (in_array($upload->id, $undoable, true))
                                         <form method="post" action="{{ route('uploads.destroy', $upload->id) }}" class="space-y-2" x-data
                                               @submit="confirm(@js(__('Remove the rows this upload added?'))) || $event.preventDefault()">
                                             @csrf
                                             @method('DELETE')
-                                            <label class="flex items-start gap-2 text-xs text-gray-600 dark:text-gray-400">
+                                            <label class="flex items-start gap-2 text-xs text-ink-secondary">
                                                 <input type="checkbox" name="clear_inventory" value="1" checked class="mt-0.5">
                                                 {{ __('Also clear this game\'s inventory snapshot') }}
                                             </label>

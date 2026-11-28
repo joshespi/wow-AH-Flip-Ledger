@@ -7,7 +7,7 @@
     <h1 class="mt-3 max-w-3xl text-4xl font-semibold tracking-tight sm:text-5xl">
         {{ __('Know whether your auction house flips actually made gold.') }}
     </h1>
-    <p class="mt-5 max-w-2xl text-lg text-gray-600 dark:text-gray-400">
+    <p class="mt-5 max-w-2xl text-lg text-ink-secondary">
         {{ __('A ledger for World of Warcraft commodity traders: weighted-average cost, realized and unrealized profit after the AH cut, and today\'s prices next to what you paid.') }}
     </p>
 
@@ -28,9 +28,9 @@
     @endguest
 
     <div class="card mt-12 overflow-hidden" aria-hidden="true">
-        <div class="flex items-center justify-between border-b border-gray-200 px-4 py-2.5 dark:border-gray-800">
+        <div class="flex items-center justify-between border-b border-line px-4 py-2.5">
             <span class="eyebrow">{{ __('Sample positions') }}</span>
-            <span class="font-mono text-[11px] text-gray-500 dark:text-gray-400">{{ __('example data') }}</span>
+            <span class="font-mono text-[11px] text-ink-secondary">{{ __('example data') }}</span>
         </div>
         <div class="overflow-x-auto">
             <table class="data-table">
@@ -47,15 +47,15 @@
     <div class="mt-12 grid gap-4 sm:grid-cols-3">
         <div class="card p-5">
             <h2 class="font-medium">{{ __('Your sales, recorded for you') }}</h2>
-            <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">{{ __('Our in-game addon records your buys, sales, expirations and cancellations, or import TradeSkillMaster\'s saved data. Upload the saved file and it is read straight away. The file itself is never kept.') }}</p>
+            <p class="mt-2 text-sm text-ink-secondary">{{ __('Our in-game addon records your buys, sales, expirations and cancellations, or import TradeSkillMaster\'s saved data. Upload the saved file and it is read straight away. The file itself is never kept.') }}</p>
         </div>
         <div class="card p-5">
             <h2 class="font-medium">{{ __('Live market prices') }}</h2>
-            <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">{{ __('Commodity floors come from the Blizzard auction house every hour, so every position shows its break-even against the current floor.') }}</p>
+            <p class="mt-2 text-sm text-ink-secondary">{{ __('Commodity floors come from the Blizzard auction house every hour, so every position shows its break-even against the current floor.') }}</p>
         </div>
         <div class="card p-5">
             <h2 class="font-medium">{{ __('Manual uploads') }}</h2>
-            <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">{{ __('Log out or type /reload to save your latest auction activity. Upload the saved file and select the game it came from.') }}</p>
+            <p class="mt-2 text-sm text-ink-secondary">{{ __('Log out or type /reload to save your latest auction activity. Upload the saved file and select the game it came from.') }}</p>
         </div>
     </div>
 </x-public-layout>

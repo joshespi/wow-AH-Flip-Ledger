@@ -6,14 +6,14 @@ use App\Models\FetchRun;
 use App\Models\Upload;
 use App\Models\User;
 use App\Support\Game;
+use App\Support\MarketStats;
 use App\Support\Utc;
-use Illuminate\Support\Facades\DB;
 
 /**
  * How old the data behind the screens is, for the page header.
  *
  * TSM only writes its file on /reload or logout, so "TSM saved" is the file's own time (as the
- * uploader or browser reported it), falling back to when we received the upload. It goes
+ * browser reported it), falling back to when we received the upload. It goes
  * stale after the user's `stale_minutes`.
  *
  * "Prices" is Blizzard's own snapshot time from the newest successful fetch run (falling back
@@ -39,7 +39,7 @@ final readonly class Freshness
         if (! Game::hasMarket($game)) {
             // No fetch runs: the user's newest price scan. Scans are only as fresh as the last auction
             // house visit, so they are never flagged stale.
-            $scan = DB::table('scan_prices')->ownedBy($user)->where('region', $user->region)->where('game', $game)->max('taken_at');
+            $scan = MarketStats::scans($user, $game)->max('taken_at');
 
             return new self(
                 ($upload?->file_mtime ?? $upload?->received_at)?->getTimestamp(),

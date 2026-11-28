@@ -54,16 +54,16 @@
                     <tbody x-ref="body">
                         @foreach ($rows as $p)
                             <tr>
-                                <td data-v="{{ $p->name }}" class="text-gray-900 dark:text-gray-100">
+                                <td data-v="{{ $p->name }}" class="text-ink">
                                     <x-item-link :id="$p->itemId" :name="$p->name" />
                                     @if ($p->unaccounted)
-                                        <span class="block text-xs text-amber-700 dark:text-amber-400"
+                                        <span class="block text-xs text-warning"
                                               title="{{ __('Your latest TSM file shows fewer of these than the ledger holds. TSM logs a sale when you collect the mail, so collect it, /reload and upload again.') }}">{{ __(':n more than your TSM stock', ['n' => number_format($p->unaccounted)]) }}</span>
                                     @endif
                                     @if ($p->closed())
-                                        <span class="ms-1 text-xs text-gray-400 dark:text-gray-500">{{ __('closed') }}</span>
+                                        <span class="ms-1 text-xs text-ink-muted">{{ __('closed') }}</span>
                                     @elseif ($p->floor === null)
-                                        <span class="block text-xs italic text-gray-400 dark:text-gray-500">{{ __('no price yet') }}</span>
+                                        <span class="block text-xs italic text-ink-muted">{{ __('no price yet') }}</span>
                                     @elseif (! $p->statsReady)
                                         <span class="block"><x-collecting :days="$p->daysOfData" /></span>
                                     @endif

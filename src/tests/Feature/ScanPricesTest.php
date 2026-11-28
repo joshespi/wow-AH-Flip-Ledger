@@ -2,7 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Livewire\Scan;
 use App\Models\User;
+use App\Models\WatchlistItem;
 use App\Services\AddonParser;
 use App\Services\DataExportService;
 use App\Services\Freshness;
@@ -10,6 +12,7 @@ use App\Services\IngestService;
 use App\Services\ItemDetailService;
 use App\Services\PositionsService;
 use App\Services\PricePruner;
+use App\Services\ScanService;
 use App\Services\ScanStatsService;
 use App\Services\TradesService;
 use App\Support\Game;
@@ -17,9 +20,11 @@ use App\Support\MarketStats;
 use App\Support\Utc;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Livewire\Livewire;
 use Tests\Support\AddonFile;
 use Tests\Support\IngestsFiles;
 use Tests\Support\SeedsMarketData;
+use Tests\Support\SeedsUserRows;
 use Tests\TestCase;
 
 /** Forever's prices: the user's own addon scans, stored and turned into item_stats-shaped numbers. */
@@ -28,6 +33,7 @@ class ScanPricesTest extends TestCase
     use IngestsFiles;
     use RefreshDatabase;
     use SeedsMarketData;
+    use SeedsUserRows;
 
     private const ITEM = 2770;
 
@@ -58,7 +64,7 @@ class ScanPricesTest extends TestCase
 
     private function ingestAs(User $user, array $prices): void
     {
-        app(IngestService::class)->ingest($user, AddonFile::make(prices: $prices, interface: 16001), 'uploader', self::T + 10 * self::DAY, game: Game::FOREVER);
+        app(IngestService::class)->ingest($user, AddonFile::make(prices: $prices, interface: 16001), 'manual', self::T + 10 * self::DAY, game: Game::FOREVER);
     }
 
     public function test_the_parser_reads_price_scans_and_skips_malformed_ones(): void
@@ -161,6 +167,54 @@ class ScanPricesTest extends TestCase
         $this->assertNull($this->stat(Game::FOREVER), 'another region has its own prices');
     }
 
+    public function test_market_scan_follows_the_game_switch_and_uses_only_the_players_history(): void
+    {
+        config(['ledger.prices.min_days' => 2]);
+        $this->user->forceFill(['enabled_games' => 'retail,forever,classic'])->save();
+        $this->addon([], prices: [$this->scan(0, 200), $this->scan(2, 100), $this->scan(24, 90)], game: Game::FOREVER);
+        $this->addon([], prices: [$this->scan(0, 400)], game: Game::CLASSIC);
+        $this->ingestAs(User::factory()->create(), [$this->scan(0, 10), $this->scan(24, 5)]);
+        $this->seedItem(self::ITEM, 'Retail catalog name');
+
+        $this->actingAs($this->user)->post(route('game.switch'), ['game' => Game::FOREVER]);
+        $this->get(route('scan.index', ['mode' => 'volume', 'minSold' => 10]))->assertOk()
+            ->assertSee('Item #2770')->assertDontSee('Retail catalog name')->assertDontSee('Fast sellers');
+        $scan = app(ScanService::class);
+        $rows = $scan->scan($this->user->fresh());
+        $this->assertCount(1, $rows);
+        $this->assertCount(1, $scan->scan($this->user->fresh(), minSoldPerDay: 10), 'no sold/day here: the filter is ignored');
+        $this->assertSame(90, $rows[0]['floor']);
+        $this->assertSame([150, 90], $rows[0]['spark']);
+
+        $this->post(route('game.switch'), ['game' => Game::CLASSIC]);
+        $this->get(route('scan.index'))->assertOk()->assertSee('1 of 2 days collected');
+        $this->addon([], prices: [$this->scan(24, 350)], game: Game::CLASSIC);
+        $this->assertSame([400, 350], $scan->scan($this->user->fresh())[0]['spark']);
+    }
+
+    public function test_forever_scan_has_no_watchlist_and_ranks_its_own_winners(): void
+    {
+        config(['ledger.prices.min_days' => 2]);
+        $this->user->forceFill(['enabled_games' => 'retail,forever', 'game_view' => Game::FOREVER])->save();
+        $other = self::ITEM + 1;
+        $this->addon([], prices: [$this->scan(0, 150), $this->scan(24, 100), $this->scan(0, 150, item: $other), $this->scan(24, 100, item: $other)], game: Game::FOREVER);
+
+        // Bought at 10, sold at 20 in Forever. The other item is a winner only in Retail.
+        foreach ([[self::ITEM, Game::FOREVER], [$other, Game::RETAIL]] as [$item, $game]) {
+            DB::table('trades')->insert(['user_id' => $this->user->id, 'game' => $game, 'item_id' => $item, 'traded_at' => '2026-09-01 00:00:00', 'qty' => 10, 'cost_copper' => 100, 'side' => 'buy']);
+            $this->seedSale($this->user, $item, 10, 20, '2026-10-01 00:00:00', $game);
+        }
+
+        $scan = app(ScanService::class);
+        $this->assertCount(2, $scan->scan($this->user));
+        $this->assertSame([self::ITEM], array_column($scan->scan($this->user, mode: 'winners'), 'item_id'));
+
+        Livewire::actingAs($this->user)->test(Scan::class)
+            ->assertSee('Item #2770')->assertDontSeeHtml('wire:click="add(')->assertDontSee('Sold / day')->assertDontSee('Min sold / day')
+            ->call('add', self::ITEM)->assertHasErrors('add');
+        $this->assertSame(0, WatchlistItem::count());
+    }
+
     public function test_one_users_scans_never_price_another_users_items(): void
     {
         $this->addon([], prices: [$this->scan(0, 150), $this->scan(1, 150)], game: Game::FOREVER);
@@ -232,6 +286,44 @@ class ScanPricesTest extends TestCase
 
         $this->assertSame([140, 170, 170], array_column($d['daily'], 'median'), 'a median per day, then the latest scan');
         $this->assertSame([130, 170, 170], array_column($d['daily'], 'min'));
+    }
+
+    public function test_an_items_window_ends_at_its_own_newest_scan(): void
+    {
+        $this->addon([], prices: [$this->scan(0, 150), $this->scan(40 * 24, 90, item: self::ITEM + 1)], game: Game::FOREVER);
+
+        [$anchor, $rows] = ScanStatsService::window($this->user, Game::FOREVER, [self::ITEM], 30);
+        $hour = fn (int $t): int => intdiv($t, Utc::HOUR) * Utc::HOUR; // scans are kept per hour
+        $this->assertSame($hour(self::T + 120), $anchor);
+        $this->assertSame([150], $rows->map(fn ($r) => (int) $r->floor)->all());
+
+        [$anchor] = ScanStatsService::window($this->user, Game::FOREVER, null, 30);
+        $this->assertSame($hour(self::T + 40 * Utc::DAY + 120), $anchor);
+    }
+
+    public function test_sparkline_chart_and_stats_share_the_daily_medians(): void
+    {
+        config(['ledger.prices.min_days' => 2]);
+        $this->user->forceFill(['enabled_games' => 'retail,forever'])->save();
+        $this->seedItem(self::ITEM, 'Copper Ore');
+        app(TradesService::class)->add($this->user, self::ITEM, 10, 1000, self::T, null, game: Game::FOREVER);
+        $this->addon([], prices: [
+            $this->scan(0, 200), $this->scan(2, 100),
+            $this->scan(24, 90), $this->scan(25, 130), $this->scan(26, 110),
+            $this->scan(48, 80),
+        ], game: Game::FOREVER);
+
+        $daily = [150, 110, 80];
+        $chart = array_column(array_filter(app(ItemDetailService::class)->forUser($this->user, self::ITEM, Game::FOREVER)['daily'],
+            fn (array $p) => ! isset($p['live'])), 'median');
+        $this->actingAs($this->user)->post(route('game.switch'), ['game' => Game::FOREVER]);
+        $spark = app(ScanService::class)->scan($this->user->fresh())[0]['spark'];
+        $stat = $this->stat();
+
+        $this->assertSame($daily, $chart);
+        $this->assertSame($daily, $spark);
+        $this->assertSame(110, (int) $stat->typical, 'median of the daily medians');
+        $this->assertSame(3, (int) $stat->days_of_data);
     }
 
     public function test_the_header_shows_the_newest_scan(): void

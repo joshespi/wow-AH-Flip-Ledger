@@ -83,10 +83,12 @@ class LedgerService
      * @param  iterable<array{item: int|string, ts: int, lost: int}>  $deposits  deposit forfeited on an expired or cancelled auction: a loss, no stock change; counts only from the item's first buy, like a sale
      * @param  list<array{ts: int, item: int|string, qty: int, craft: int, kind: 'in'|'out'}>  $crafts  one craft's rows share `craft`: `out` rows use qty units of an ingredient at its average cost (no P/L), the `in` row adds the product at the summed cost. The product counts from its first `in` row, like a first buy; an ingredient used before its first buy is ignored.
      * @param  list<array{item: int|string, ts: int, cost: int}>  $recipes  a recipe bought: its cost is a loss on its product from `ts`, once the item is tracked. A craft row's `recipe` id credits the units it made, and the P/L when they sell (oldest stock first), to `$recipeStats[recipe] = [sold, profit]`.
+     * @param  array<int, array<int|string, int>>|null  $shortages  set to craft id => ingredient => units the craft used but the replay did not hold (an ingredient used before its first buy is short in full)
      * @return array<int|string, array{bq: int, bc: int, sq: int, sr: int, pnl: int, oq: int, orev: int, inv: int, cost: int}>
      */
-    public function buildFromSales(array $trades, iterable $sales, ?callable $onPnl = null, iterable $deposits = [], array $crafts = [], ?array &$craftCosts = null, array $recipes = [], ?array &$recipeStats = null): array
+    public function buildFromSales(array $trades, iterable $sales, ?callable $onPnl = null, iterable $deposits = [], array $crafts = [], ?array &$craftCosts = null, array $recipes = [], ?array &$recipeStats = null, ?array &$shortages = null): array
     {
+        $shortages = [];
         $onPnl ??= static function (): void {};
         $flat = [];
         $first = [];
@@ -113,6 +115,8 @@ class LedgerService
         foreach ($crafts as $c) {
             if (isset($first[$c['item']]) && $c['ts'] >= $first[$c['item']]) {
                 $flat[] = [$c['ts'], $c['kind'] === 'in' ? self::CRAFT_IN : self::CRAFT_OUT, $c['qty'], 0, $c['craft'], $c['item']];
+            } elseif ($c['kind'] === 'out') {
+                $shortages[$c['craft']][$c['item']] = ($shortages[$c['craft']][$c['item']] ?? 0) + $c['qty'];
             }
         }
 
@@ -157,7 +161,7 @@ class LedgerService
         // One pass over every item's events by time, so a craft sees its ingredients' cost at that moment.
         usort($flat, static fn (array $a, array $b): int => $a <=> $b);
 
-        return $this->replay($flat, array_keys($first), $onPnl, $craftCosts, $recipeOf, $recipeStats);
+        return $this->replay($flat, array_keys($first), $onPnl, $craftCosts, $recipeOf, $recipeStats, $shortages);
     }
 
     /**
@@ -166,7 +170,7 @@ class LedgerService
      * @param  callable(int, int): void  $onPnl
      * @return array<int|string, array{bq: int, bc: int, sq: int, sr: int, pnl: int, oq: int, orev: int, inv: int, cost: int}>
      */
-    private function replay(array $events, array $items, callable $onPnl, ?array &$crafted = null, array $recipeOf = [], ?array &$recipeStats = null): array
+    private function replay(array $events, array $items, callable $onPnl, ?array &$crafted = null, array $recipeOf = [], ?array &$recipeStats = null, array &$shortages = []): array
     {
         $acc = [];
         $hold = [];
@@ -222,6 +226,7 @@ class LedgerService
                 [$m, $cost] = $h->take($q);
                 $crafted[$craft] = ($crafted[$craft] ?? 0) + $cost;
                 $m > 0 && $consume($k, $m, 0, false);
+                $m < $q && $shortages[$craft][$k] = ($shortages[$craft][$k] ?? 0) + $q - $m;
             } elseif ($side === self::CRAFT_IN) {
                 $cost = $crafted[$craft] ?? 0;
                 $h->buy($q, $cost);

@@ -71,6 +71,18 @@ class GameIngestTest extends TestCase
         $this->assertSame('Wyrmfish', app(ItemDetailService::class)->forUser($this->user, 238371, Game::FOREVER)['name']);
     }
 
+    public function test_an_addon_reupload_rewrites_only_changed_names(): void
+    {
+        $names = fn () => DB::table('user_item_names')->where('user_id', $this->user->id)->where('game', Game::FOREVER);
+
+        $this->assertSame(1, $this->addon([], game: Game::FOREVER)->counts['names_added']);
+        $this->assertSame(0, $this->addon([], game: Game::FOREVER)->counts['names_added']);
+
+        $names()->update(['name' => 'Old Wyrmfish']);
+        $this->assertSame(1, $this->addon([], game: Game::FOREVER)->counts['names_added']);
+        $this->assertSame(['Wyrmfish'], $names()->pluck('name')->all());
+    }
+
     public function test_forever_names_never_borrow_the_retail_catalog(): void
     {
         $this->seedItem(238371, 'Arcane Wyrmfish');

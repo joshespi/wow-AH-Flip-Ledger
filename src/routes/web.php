@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AddonImportController;
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\AlertUnsubscribeController;
 use App\Http\Controllers\DashboardController;
@@ -36,11 +37,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
     Route::get('/positions', [PositionsController::class, 'index'])->name('positions.index');
 
-    foreach (['trades' => ['Trades', AppLayout::GAMES_ONE], 'reconcile' => ['Reconcile', AppLayout::GAMES_ONE], 'recipes' => ['Recipes', AppLayout::GAMES_ONE], 'market' => ['Market', AppLayout::GAMES_MARKET], 'scan' => ['Scan', AppLayout::GAMES_MARKET], 'calculator' => ['Calculator', AppLayout::GAMES_MARKET]] as $page => [$title, $games]) {
+    foreach (['trades' => ['Trades', AppLayout::GAMES_ONE], 'reconcile' => ['Reconcile', AppLayout::GAMES_ONE], 'recipes' => ['Recipes', AppLayout::GAMES_ONE], 'market' => ['Market', AppLayout::GAMES_MARKET], 'scan' => ['Scan', AppLayout::GAMES_ONE], 'calculator' => ['Calculator', AppLayout::GAMES_MARKET]] as $page => [$title, $games]) {
         Route::view("/{$page}", 'livewire-page', ['title' => $title, 'livewire' => $page, 'games' => $games])->name("{$page}.index");
     }
 
     Route::get('/setup', [SetupController::class, 'show'])->name('setup.show');
+    Route::get('/addon/import', [AddonImportController::class, 'show'])->name('addon.import');
     Route::get('/items/{item}', [ItemController::class, 'show'])->whereNumber('item')->name('items.show');
     Route::get('/trades/export', [TradesController::class, 'export'])->middleware('not.impersonating')->name('trades.export');
     Route::get('/trades/import', [TradesImportController::class, 'create'])->name('trades.import.create');
@@ -56,8 +58,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/settings', [SettingsController::class, 'edit'])->name('settings.edit');
     Route::patch('/settings', [SettingsController::class, 'update'])->name('settings.update');
     Route::get('/settings/export', DataExportController::class)->middleware(['not.impersonating', 'throttle:5,60'])->name('settings.export');
-    Route::post('/settings/tokens', [SettingsController::class, 'storeToken'])->name('settings.tokens.store');
-    Route::delete('/settings/tokens/{token}', [SettingsController::class, 'destroyToken'])->name('settings.tokens.destroy');
 });
 
 // Admin: 404 for everyone else (see EnsureAdmin). Read-only pages plus impersonation.

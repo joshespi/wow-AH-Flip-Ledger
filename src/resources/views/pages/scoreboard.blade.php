@@ -20,7 +20,7 @@
     <div class="space-y-6">
         <div>
             <h1 class="page-title">{{ __('Scoreboard') }}</h1>
-            <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">
+            <p class="mt-2 text-sm text-ink-secondary">
                 {{ __('Players who chose to be listed, under a nickname they picked. Everyone else is not shown.') }}
                 <a class="underline" href="{{ route('privacy') }}#scoreboard">{{ __('Privacy') }}</a>
             </p>
@@ -50,7 +50,7 @@
                             @foreach ($rows as $r)
                                 <tr>
                                     <td data-v="{{ $r['rank'] }}" class="num">{{ $r['rank'] }}</td>
-                                    <td data-v="{{ $r['nickname'] }}" class="text-gray-900 dark:text-gray-100">
+                                    <td data-v="{{ $r['nickname'] }}" class="text-ink">
                                         {{ $r['nickname'] }}
                                         @if ($r['user_id'] === $me)
                                             <x-chip :type="__('you')" tone="indigo" class="ms-1" />

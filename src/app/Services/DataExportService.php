@@ -15,7 +15,7 @@ use ZipArchive;
  * Everything the app holds about a user, as a zip of CSVs: the account's settings, trades (in
  * the import format, so it can be loaded back), TSM sales, expirations and cancellations, TSM
  * buy suggestions, the watchlist and the upload history; per-game rows carry their game. Never
- * the password, tokens, or the shared price data. Times are ISO 8601 in the user's timezone;
+ * the password or the shared price data. Times are ISO 8601 in the user's timezone;
  * text that starts with a spreadsheet formula character is prefixed with an apostrophe.
  */
 class DataExportService
@@ -216,7 +216,7 @@ class DataExportService
             watchlist.csv        Your watchlist and targets (copper per unit).
             uploads.csv          Your upload history.
             account.csv          Your account settings, including whether you are on the public
-                                 scoreboard and your nickname. Passwords and tokens are never exported.
+                                 scoreboard and your nickname. Passwords are never exported.
             activity_days.csv    The days (UTC) you used the site or uploaded data, kept {$activityDays} days.
 
             Every file but watchlist.csv, account.csv and activity_days.csv has a game column (retail, forever

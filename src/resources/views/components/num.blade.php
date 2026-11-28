@@ -2,7 +2,7 @@
 @props(['value' => null, 'decimals' => 0, 'suffix' => ''])
 
 @if ($value === null)
-    <span class="text-gray-400 dark:text-gray-500">—</span>
+    <span class="text-ink-muted">—</span>
 @else
     {{ number_format($value, $decimals).$suffix }}
 @endif

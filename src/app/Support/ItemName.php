@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Models\User;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
 
 final class ItemName
 {
@@ -85,6 +86,70 @@ final class ItemName
         }
 
         return $names;
+    }
+
+    /**
+     * Items whose shown name (forUser()'s: the user's own for the game, else the retail catalog)
+     * contains $query, case-insensitively, by name then id. The rule every item box suggests by.
+     *
+     * @param  list<int>  $exclude
+     * @return array<int, string>
+     */
+    public static function search(User $user, string $game, string $query, int $limit, array $exclude = []): array
+    {
+        $pattern = Sql::like(trim($query));
+        $personal = DB::table('user_item_names')->ownedBy($user)->inGame($game);
+        $matches = (clone $personal)->whereRaw(Sql::likeSql('name'), [$pattern])
+            ->whereNotIn('item_id', $exclude)->selectRaw('item_id as id, name');
+
+        if (Game::hasMarket($game)) {
+            $matches->unionAll(DB::table('items')->whereRaw(Sql::likeSql('name'), [$pattern])
+                ->whereNotIn('id', $exclude)->whereNotIn('id', $personal->select('item_id'))->select('id', 'name'));
+        }
+
+        $found = [];
+
+        foreach ($matches->orderBy('name')->orderBy('id')->limit($limit)->get() as $row) {
+            $found[(int) $row->id] = $row->name;
+        }
+
+        return $found;
+    }
+
+    /**
+     * The item typed into an item box: an id ("242639", "i:242639") or an exact shown name (see
+     * search()) that exactly one item has. Retail also takes a catalog name the user's own name
+     * replaced, when no item shows that name and only one catalog item has it. Without a user, the
+     * retail catalog alone. Not range-checked.
+     *
+     * @throws InvalidArgumentException
+     */
+    public static function resolve(?User $user, string $game, string $text): int
+    {
+        $text = trim($text);
+
+        if (($id = self::bareId($text)) !== null) {
+            return $id;
+        }
+
+        $name = mb_strtolower($text);
+        $personal = $user === null ? null : DB::table('user_item_names')->ownedBy($user)->inGame($game);
+        $ids = $personal === null ? [] : (clone $personal)->whereRaw('lower(name) = ?', [$name])->limit(2)->pluck('item_id')->all();
+
+        if (Game::hasMarket($game)) {
+            $catalog = DB::table('items')->whereRaw('lower(name) = ?', [$name])->pluck('id')->all();
+            $renamed = $catalog === [] || $personal === null ? [] : (clone $personal)->whereIn('item_id', $catalog)->pluck('item_id')->all();
+            $shown = array_values(array_unique([...$ids, ...array_diff($catalog, $renamed)]));
+            $ids = $shown === [] && count($catalog) === 1 ? $catalog : $shown;
+        }
+
+        if (count($ids) !== 1) {
+            throw new InvalidArgumentException($ids === []
+                ? "No item named \"{$text}\" is known yet. Use its item id."
+                : "\"{$text}\" matches several items. Use its item id.");
+        }
+
+        return (int) $ids[0];
     }
 
     /**

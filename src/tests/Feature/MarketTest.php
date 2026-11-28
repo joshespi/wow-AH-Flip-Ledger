@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Models\WatchlistItem;
 use App\Services\ScanService;
 use App\Services\WatchlistService;
+use App\Support\Game;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
@@ -196,5 +197,17 @@ class MarketTest extends TestCase
             ->call('add', 100)->assertHasErrors('add');
 
         $this->assertSame(1, WatchlistItem::where('user_id', $user->id)->count());
+    }
+
+    public function test_retail_scan_prefers_the_players_own_item_name(): void
+    {
+        $user = $this->user();
+        DB::table('user_item_names')->insert(['user_id' => $user->id, 'game' => Game::RETAIL, 'item_id' => 100, 'name' => 'My Pork']);
+        DB::table('user_item_names')->insert(['user_id' => $user->id, 'game' => Game::FOREVER, 'item_id' => 200, 'name' => 'Forever Fish']);
+
+        $rows = collect(app(ScanService::class)->scan($user))->keyBy('item_id');
+
+        $this->assertSame('My Pork', $rows[100]['name']);
+        $this->assertSame('Arcane Wyrmfish', $rows[200]['name'], 'another game\'s name is not used');
     }
 }

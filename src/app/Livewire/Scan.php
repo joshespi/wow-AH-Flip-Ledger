@@ -60,27 +60,42 @@ class Scan extends Component
 
     public function add(int $itemId, WatchlistService $watchlist): void
     {
-        if ($this->attempt('add', fn () => $watchlist->add(auth()->user(), $itemId))) {
+        $user = auth()->user();
+
+        if ($this->attempt('add', fn () => $watchlist->add($user, $itemId, game: $user->activeGame()))) {
             $this->message = __('Added to your watchlist.');
         }
     }
 
     public function render(ScanService $scan): View
     {
-        $modes = $this->modes();
+        $user = auth()->user();
+        $game = $user->activeGame();
+        $modes = $scan->modes($game);
         $mode = array_key_exists($this->mode, $modes) ? $this->mode : 'discount';
+        // The sold/day field shows only where the volume ranking does.
+        $volume = isset($modes['volume']);
         $discount = is_numeric($this->minDiscount) ? max(0.0, min(99.0, (float) $this->minDiscount)) : null;
 
         $rows = $scan->scan(
-            auth()->user(),
-            Bounds::wholeNumber($this->minItemId) ?? 0,
-            Bounds::wholeNumber($this->minSold) ?? 0,
-            $discount === null ? null : 1 - $discount / 100,
-            Bounds::wholeNumber($this->top) ?: null,
-            $mode,
+            $user,
+            minItemId: Bounds::wholeNumber($this->minItemId) ?? 0,
+            minSoldPerDay: Bounds::wholeNumber($this->minSold) ?? 0,
+            maxRatio: $discount === null ? null : 1 - $discount / 100,
+            top: Bounds::wholeNumber($this->top) ?: null,
+            mode: $mode,
+            game: $game,
         );
 
-        return view('livewire.scan', ['rows' => $this->sorted($rows), 'days' => $rows === [] ? $scan->daysCollected(auth()->user()) : 0, 'modes' => $modes, 'activeMode' => $mode]);
+        return view('livewire.scan', [
+            'rows' => $this->sorted($rows),
+            'days' => $rows === [] ? $scan->daysCollected($user, $game) : 0,
+            'modes' => $modes,
+            'activeMode' => $mode,
+            'volume' => $volume,
+            'watchable' => WatchlistService::supports($game),
+            'game' => $game,
+        ]);
     }
 
     /** Rows without a value sink to the bottom whichever way it sorts. */
@@ -103,16 +118,5 @@ class Scan extends Component
         });
 
         return $rows;
-    }
-
-    /** @return array<string, string> */
-    private function modes(): array
-    {
-        return [
-            'discount' => __('Cheapest vs typical'),
-            'margin' => __('Best margin'),
-            'volume' => __('Fast sellers'),
-            'winners' => __('Your past winners'),
-        ];
     }
 }

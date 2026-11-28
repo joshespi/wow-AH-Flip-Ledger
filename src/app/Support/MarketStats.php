@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\User;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -31,9 +32,21 @@ final class MarketStats
             return [];
         }
 
-        $query = Game::hasMarket($game) ? DB::table('item_stats') : DB::table('scan_stats')->ownedBy($user)->where('game', $game);
+        return self::query($user, $game)->whereIn('s.item_id', $ids)->get()->keyBy('item_id')->all();
+    }
 
-        return $query->where('region', $user->region)->whereIn('item_id', $ids)->get()->keyBy('item_id')->all();
+    /** Stats rows aliased `s` in the user's region: Blizzard's item_stats for Retail, the user's own scan_stats otherwise. */
+    public static function query(User $user, string $game): Builder
+    {
+        $query = Game::hasMarket($game) ? DB::table('item_stats as s') : DB::table('scan_stats as s')->ownedBy($user, 's.user_id')->inGame($game, 's.game');
+
+        return $query->where('s.region', $user->region);
+    }
+
+    /** The user's own hourly addon scans (scan_prices) for a game in their region. The only scope for that table. */
+    public static function scans(User $user, string $game): Builder
+    {
+        return DB::table('scan_prices')->ownedBy($user)->inGame($game)->where('region', $user->region);
     }
 
     public static function ready(?object $stat): bool

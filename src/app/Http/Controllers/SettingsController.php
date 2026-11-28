@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Http\Controllers\Concerns\IssuesIngestToken;
 use App\Support\Game;
 use DateTimeZone;
 use Illuminate\Http\RedirectResponse;
@@ -12,8 +11,6 @@ use Illuminate\View\View;
 
 class SettingsController extends Controller
 {
-    use IssuesIngestToken;
-
     /** field => [rule, min, max, step]: validated here, and the form's inputs carry the same limits. */
     private const NUMBERS = [
         'target_margin_pct' => ['numeric', 0, 500, 0.01],
@@ -23,7 +20,12 @@ class SettingsController extends Controller
 
     public function edit(Request $request): View
     {
-        return $this->page($request);
+        return view('settings.edit', [
+            'user' => $request->user(),
+            'timezones' => DateTimeZone::listIdentifiers(),
+            'regions' => config('ledger.regions'),
+            'limits' => self::NUMBERS,
+        ]);
     }
 
     public function update(Request $request): RedirectResponse
@@ -65,31 +67,5 @@ class SettingsController extends Controller
         $request->user()->update($data);
 
         return back()->with('status', 'settings-updated');
-    }
-
-    public function storeToken(Request $request): View|RedirectResponse
-    {
-        return $this->issueToken($request, fn (string $token) => $this->page($request, $token));
-    }
-
-    public function destroyToken(Request $request, string $token): RedirectResponse
-    {
-        $request->user()->tokens()->whereKey($token)->firstOrFail()->delete();
-
-        return back()->with('status', 'token-revoked');
-    }
-
-    private function page(Request $request, ?string $newToken = null): View
-    {
-        $user = $request->user();
-
-        return view('settings.edit', [
-            'user' => $user,
-            'timezones' => DateTimeZone::listIdentifiers(),
-            'regions' => config('ledger.regions'),
-            'limits' => self::NUMBERS,
-            'tokens' => $user->tokens()->latest()->get(),
-            'newToken' => $newToken,
-        ]);
     }
 }

@@ -11,7 +11,7 @@
                 @auth
                     <x-primary-button :href="route('dashboard')">{{ __('Open dashboard') }}</x-primary-button>
                 @else
-                    <a href="{{ route('login') }}" class="font-medium text-gray-700 hover:text-gray-950 dark:text-gray-300 dark:hover:text-white">{{ __('Log in') }}</a>
+                    <a href="{{ route('login') }}" class="font-medium text-ink-label hover:text-ink">{{ __('Log in') }}</a>
                     <x-primary-button :href="route('register')">{{ __('Sign up') }}</x-primary-button>
                 @endauth
             </nav>

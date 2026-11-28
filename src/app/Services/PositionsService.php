@@ -211,6 +211,27 @@ class PositionsService
     }
 
     /**
+     * Craft id => ingredient => units each recorded craft uses but the whole replay (sales
+     * included) does not hold. A unit count depends only on its own item's events, so
+     * replaying just these items is exact.
+     *
+     * @param  list<int>  $items
+     * @return array<int, array<int, int>>
+     */
+    public function craftShortages(User $user, string $game, array $items): array
+    {
+        [$buys, $adjustments, $crafts] = $this->trades($user, $game, $items);
+        $shortages = [];
+
+        if ($crafts !== []) {
+            $this->ledger->buildFromSales([...$buys, ...$adjustments], $this->sales($user, $game, $this->firstBuys($buys, $crafts)),
+                crafts: $crafts, shortages: $shortages);
+        }
+
+        return $shortages;
+    }
+
+    /**
      * One item's count in the latest TSM inventory snapshot, by the same rule as forUser(): an
      * item missing from a snapshot that exists is 0; null when no upload carried a snapshot.
      */

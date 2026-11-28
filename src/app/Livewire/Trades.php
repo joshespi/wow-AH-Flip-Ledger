@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Livewire\Concerns\PicksItems;
 use App\Livewire\Concerns\ReportsErrors;
 use App\Models\Recipe;
 use App\Models\Trade;
@@ -10,7 +11,6 @@ use App\Services\PositionsService;
 use App\Services\TradesService;
 use App\Services\VendorPrices;
 use App\Support\Bounds;
-use App\Support\Game;
 use App\Support\ItemName;
 use App\Support\Money;
 use App\Support\Sql;
@@ -24,6 +24,7 @@ use Livewire\WithPagination;
 
 class Trades extends Component
 {
+    use PicksItems;
     use ReportsErrors;
     use WithPagination;
 
@@ -45,8 +46,6 @@ class Trades extends Component
     public string $pasted = '';
 
     private const MAX_INGREDIENTS = 20;
-
-    private const CRAFT_SUGGESTION_LIMIT = 8;
 
     // Record-a-craft form: what is made, and each ingredient (a vendor one has a unit price in gold).
     public string $product = '';
@@ -101,21 +100,6 @@ class Trades extends Component
         $this->resetPage();
     }
 
-    /** Known items whose name matches what is being typed in the item box. */
-    #[Computed]
-    public function suggestions(): array
-    {
-        $q = trim($this->item);
-
-        if ($this->editing !== null || mb_strlen($q) < 2 || ItemName::bareId($q) !== null) {
-            return [];
-        }
-
-        return DB::table('items')->whereRaw('lower(name) like ?', [Sql::like($q)])
-            ->orderBy('name')->limit(8)->get(['id', 'name'])
-            ->map(fn ($i) => ['id' => (int) $i->id, 'name' => $i->name])->all();
-    }
-
     /** Per-unit price of the lot being typed, or null until qty and cost both read. */
     #[Computed]
     public function unitCopper(): ?int
@@ -127,11 +111,6 @@ class Trades extends Component
         } catch (InvalidArgumentException) {
             return null;
         }
-    }
-
-    public function pick(int $id): void
-    {
-        $this->item = 'i:'.$id;
     }
 
     public function save(TradesService $trades): void
@@ -235,73 +214,23 @@ class Trades extends Component
             ->all();
     }
 
-    #[Computed]
-    public function craftItemNames(): array
-    {
-        $user = auth()->user();
-        $sources = array_map('boolval', array_column($this->ingredients, 'vendor'));
-        $ids = in_array(false, $sources, true) ? array_keys($this->craftStock) : [];
-
-        if (in_array(true, $sources, true)) {
-            $ids = [...$ids, ...array_keys($this->craftVendorPrices)];
-        }
-
-        foreach ([$this->product, ...array_column($this->ingredients, 'item')] as $value) {
-            $id = ItemName::bareId(trim($value));
-            if ($id !== null && Bounds::validItemId($id)) {
-                $ids[] = $id;
-            }
-        }
-
-        return ItemName::forUser($user, $user->activeGame(), $ids);
-    }
-
-    /** Item choices and, for an entered id, its name and the applicable stock or price hint. */
+    /**
+     * pickerFor() with stock at the craft time (a held ingredient) or the last price paid (a
+     * vendor one) offered first, and that number for an entered id.
+     */
     public function craftItemPicker(string $value, ?bool $vendor = null): array
     {
-        $user = auth()->user();
-        $game = $user->activeGame();
-        $query = trim($value);
-        $id = ItemName::bareId($query);
         $stock = $vendor === false ? $this->craftStock : [];
         $prices = $vendor === true ? $this->craftVendorPrices : [];
-        $choices = [];
-        $selected = null;
+        $picker = $this->pickerFor($value, $stock + $prices);
+        $id = $picker['id'];
 
-        if ($id !== null && Bounds::validItemId($id)) {
-            $name = $this->craftItemNames[$id] ?? null;
+        if ($picker['selected'] !== null) {
             $listed = $vendor === true && ! isset($prices[$id]) ? $this->listedVendorPrice($id) : null;
-            $selected = ['name' => ItemName::display($name, $id), 'stock' => $stock[$id] ?? 0, 'price' => $prices[$id] ?? $listed, 'listed' => $listed !== null];
-        } elseif ($id === null) {
-            $needle = mb_strtolower($query);
-            foreach (array_keys($stock + $prices) as $candidate) {
-                $name = ItemName::display($this->craftItemNames[$candidate] ?? null, $candidate);
-                if (str_contains(mb_strtolower($name), $needle)) {
-                    $choices[$candidate] = $name;
-                }
-                if (count($choices) === self::CRAFT_SUGGESTION_LIMIT) {
-                    break;
-                }
-            }
-
-            $remaining = self::CRAFT_SUGGESTION_LIMIT - count($choices);
-            if ($remaining > 0 && mb_strlen($query) >= 2) {
-                $pattern = Sql::like($query);
-                $excluded = array_keys($choices);
-                $personal = DB::table('user_item_names')->ownedBy($user)->inGame($game);
-                $matches = (clone $personal)->whereRaw('lower(name) like ?', [$pattern])
-                    ->whereNotIn('item_id', $excluded)->selectRaw('item_id as id, name');
-
-                if (Game::hasMarket($game)) {
-                    $matches->unionAll(DB::table('items')->whereRaw('lower(name) like ?', [$pattern])
-                        ->whereNotIn('id', $excluded)->whereNotIn('id', $personal->select('item_id'))->select('id', 'name'));
-                }
-
-                $choices += $matches->orderBy('name')->orderBy('id')->limit($remaining)->pluck('name', 'id')->all();
-            }
+            $picker['selected'] += ['stock' => $stock[$id] ?? 0, 'price' => $prices[$id] ?? $listed, 'listed' => $listed !== null];
         }
 
-        return compact('selected', 'choices', 'stock', 'prices', 'id');
+        return $picker + compact('stock', 'prices');
     }
 
     /** What Blizzard lists a vendor charging for the item, when none of the user's crafts used it. */
@@ -516,7 +445,7 @@ class Trades extends Component
                 ->ownedBy($user, 'trades.user_id')->inGame($game, 'trades.game')
                 ->select('trades.id', 'trades.item_id', 'trades.traded_at', 'trades.qty', 'trades.cost_copper', 'trades.note', 'trades.source', 'trades.side', 'trades.craft_id'),
             $user, $game, 'trades.item_id')
-            ->when($q !== '', fn ($query) => $query->where(fn ($w) => $w->whereRaw('lower('.ItemName::nameSql($game).') like ?', [Sql::like($q)])
+            ->when($q !== '', fn ($query) => $query->where(fn ($w) => $w->whereRaw(Sql::likeSql(ItemName::nameSql($game)), [Sql::like($q)])
                 ->when($id !== null && Bounds::validItemId($id), fn ($w) => $w->orWhere('trades.item_id', $id))))
             ->orderByDesc('trades.traded_at')->orderByDesc('trades.id')
             // A reconciled buy with a vendor sale (same tsm_ref), so the delete warning can say so.

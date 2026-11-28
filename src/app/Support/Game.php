@@ -69,16 +69,17 @@ final class Game
     }
 
     /**
-     * The game's line on a chart, matching tone(); the dash tells the lines apart without colour.
+     * The game's line on a chart, matching tone(): a CSS colour token (tailwind.config.js, resolved per
+     * theme in app.js) and a dash that tells the lines apart without colour.
      *
-     * @return array{color: string, dash: list<int>|null}
+     * @return array{token: string, dash: list<int>|null}
      */
     public static function chart(string $game): array
     {
         return match ($game) {
-            self::FOREVER => ['color' => '#2dd4bf', 'dash' => [6, 4]],
-            self::CLASSIC => ['color' => '#a78bfa', 'dash' => [2, 3]],
-            default => ['color' => '#e5b64a', 'dash' => null],
+            self::FOREVER => ['token' => '--chart-forever', 'dash' => [6, 4]],
+            self::CLASSIC => ['token' => '--chart-classic', 'dash' => [2, 3]],
+            default => ['token' => '--chart-accent', 'dash' => null],
         };
     }
 

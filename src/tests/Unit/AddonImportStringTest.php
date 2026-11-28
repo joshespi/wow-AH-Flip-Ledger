@@ -1,0 +1,50 @@
+<?php
+
+namespace Tests\Unit;
+
+use App\Support\AddonImportString;
+use PHPUnit\Framework\TestCase;
+
+class AddonImportStringTest extends TestCase
+{
+    /** Also addon/tests/fixtures/import.txt: the addon's parser reads this exact line. */
+    public const GOLDEN = 'WFL1:retail:1764300000:1764290000:1764296400:0:15:1234567:-5000:900000:0:238371,40,45000,47369,54474,48000,47000,50000,24000,p,b,1;238365,7,1200,1264,1453,,,,,,,0:5b8f21f1';
+
+    public static function feed(): array
+    {
+        return [
+            'game' => 'retail', 'generated_at' => 1764300000, 'through' => 1764290000, 'prices_at' => 1764296400, 'prices_stale' => false, 'margin' => 15.0,
+            'summary' => ['realized' => 1234567, 'unrealized' => -5000, 'stock_at_floor' => 900000], 'truncated' => false,
+            'positions' => [
+                ['item_id' => 238371, 'held' => 40, 'avg_cost' => 45000, 'break_even' => 47369, 'target_sell' => 54474, 'floor' => 48000, 'recent' => 47000, 'typical' => 50000, 'unrealized' => 24000, 'status' => 'profit', 'market' => 'below', 'stats_ready' => true],
+                ['item_id' => 238365, 'held' => 7, 'avg_cost' => 1200, 'break_even' => 1264, 'target_sell' => 1453, 'floor' => null, 'recent' => null, 'typical' => null, 'unrealized' => null, 'status' => null, 'market' => null, 'stats_ready' => false],
+            ],
+        ];
+    }
+
+    public function test_it_matches_the_golden_line(): void
+    {
+        $this->assertSame(self::GOLDEN, AddonImportString::encode(self::feed()));
+    }
+
+    public function test_the_checksum_covers_everything_before_it(): void
+    {
+        $s = AddonImportString::encode(self::feed());
+        $cut = strrpos($s, ':');
+
+        $this->assertSame(hash('adler32', substr($s, 0, $cut)), substr($s, $cut + 1));
+    }
+
+    public function test_nulls_are_empty_and_a_fractional_margin_keeps_its_decimals(): void
+    {
+        $feed = ['through' => null, 'prices_at' => null, 'margin' => 12.5, 'positions' => [], 'summary' => ['realized' => 0, 'unrealized' => null, 'stock_at_floor' => null], 'prices_stale' => true, 'truncated' => true] + self::feed();
+
+        $this->assertStringStartsWith('WFL1:retail:1764300000:::1:12.5:0:::1::', AddonImportString::encode($feed));
+    }
+
+    public function test_a_whole_margin_has_no_decimals(): void
+    {
+        $this->assertStringContainsString(':1764296400:0:0:1234567:', AddonImportString::encode(['margin' => 0.0] + self::feed()));
+        $this->assertStringContainsString(':1764296400:0:100:1234567:', AddonImportString::encode(['margin' => 100.0] + self::feed()));
+    }
+}

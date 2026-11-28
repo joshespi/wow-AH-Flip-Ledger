@@ -1,4 +1,4 @@
--- The /wfl window: positions and watchlist.
+-- The /wfl window: positions.
 local ADDON, ns = ...
 
 local ROW_H = 18
@@ -10,33 +10,12 @@ local COLS = {
     { x = 470, w = 100 },
     { x = 574, w = 130 },
 }
-local HEADERS = {
-    positions = { "Item", "Held", "Avg cost", "Floor", "Unrealized", "Status" },
-    watch = { "Item", "Floor", "Buy at", "Sell at", "Typical", "State" },
-}
+local HEADERS = { "Item", "Held", "Avg cost", "Floor", "Unrealized", "Status" }
 
-local frame, body, content, summary, empty, toggle, headerCells
-local mode = "positions"
+local frame, body, content, summary, empty
 local pool = {}
 
-local function setColor(fs, name)
-    local c = ns.color(name)
-    fs:SetTextColor(c[1], c[2], c[3])
-end
-
-local function newFrame()
-    local ok, f = pcall(CreateFrame, "Frame", "WowFlipLedgerFrame", UIParent, "BasicFrameTemplateWithInset")
-    if ok and f then
-        return f
-    end
-
-    -- If the stock template is ever gone, a plain frame with its own close button still works.
-    f = CreateFrame("Frame", "WowFlipLedgerFrame", UIParent, "BackdropTemplate")
-    f:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background", edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border", edgeSize = 16, insets = { left = 4, right = 4, top = 4, bottom = 4 } })
-    local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
-    close:SetPoint("TOPRIGHT", -2, -2)
-    return f
-end
+local setColor = ns.setColor
 
 local function row(i)
     if pool[i] then
@@ -65,24 +44,23 @@ local function refresh()
     local text, color = ns.freshness()
     local feed = ns.feed()
 
-    if feed and feed.summary then
-        text = text .. "   Realized " .. ns.money(feed.summary.realized) .. "   Unrealized " .. ns.money(feed.summary.unrealized)
+    if feed then
+        local _, s, delta = ns.positions()
+        text = text .. "   Realized " .. ns.money(s.realized) .. "   Unrealized " .. ns.money(s.unrealized)
+        if delta then
+            text = text .. "\nSince import: " .. ns.deltaText(delta) .. " (not on the site yet)"
+        end
     end
     summary:SetText(text)
     setColor(summary, color)
 
-    for c, label in ipairs(HEADERS[mode]) do
-        headerCells[c]:SetText(label)
-    end
-    toggle:SetText(mode == "positions" and "Show watchlist" or "Show positions")
-
-    local rows = ns.rows(mode)
+    local rows = ns.rows()
 
     -- Say why the table is empty instead of leaving a blank window.
     if not feed then
-        empty:SetText("No ledger data yet.\n\nRun the uploader with addon sync turned on\n(wowflipledger-uploader addon enable), then /reload.")
+        empty:SetText("No ledger data yet.\n\nUpload your file on the site, open Send to addon,\nthen type /wfl import and paste it.")
     elseif #rows == 0 then
-        empty:SetText(mode == "positions" and "No open positions in your ledger." or "Your watchlist is empty.")
+        empty:SetText("No open positions in your ledger.")
     else
         empty:SetText("")
     end
@@ -103,7 +81,7 @@ local function refresh()
 end
 
 local function build()
-    frame = newFrame()
+    frame = ns.newFrame("WowFlipLedgerFrame")
     frame:SetSize(760, 470)
     frame:SetPoint("CENTER")
     frame:SetMovable(true)
@@ -134,21 +112,12 @@ local function build()
     empty:SetWidth(560)
     empty:SetJustifyH("CENTER")
 
-    toggle = CreateFrame("Button", nil, body, "UIPanelButtonTemplate")
-    toggle:SetSize(120, 22)
-    toggle:SetPoint("TOPRIGHT", -36, -28)
-    toggle:SetScript("OnClick", function()
-        mode = mode == "positions" and "watch" or "positions"
-        refresh()
-    end)
-
-    headerCells = {}
     for c, col in ipairs(COLS) do
         local fs = body:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
         fs:SetPoint("TOPLEFT", 16 + col.x, -58)
         fs:SetWidth(col.w)
         fs:SetJustifyH("LEFT")
-        headerCells[c] = fs
+        fs:SetText(HEADERS[c])
     end
 
     local scroll = CreateFrame("ScrollFrame", nil, body, "UIPanelScrollFrameTemplate")
@@ -160,6 +129,12 @@ local function build()
     scroll:SetScrollChild(content)
 
     frame:SetScript("OnShow", refresh)
+end
+
+function ns.refreshPanel()
+    if frame and frame:IsShown() then
+        refresh()
+    end
 end
 
 function ns.togglePanel()

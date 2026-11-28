@@ -1,9 +1,9 @@
 {{-- Light / system / dark. State lives in localStorage and on <html class="dark">; see themeToggle() in app.js. --}}
 <div x-data="themeToggle" role="group" aria-label="{{ __('Theme') }}"
-     {{ $attributes->merge(['class' => 'inline-flex rounded-md border border-gray-300 dark:border-gray-600 p-0.5 text-gray-500 dark:text-gray-400']) }}>
+     {{ $attributes->merge(['class' => 'inline-flex rounded-md border border-line-control p-0.5 text-ink-secondary']) }}>
     @foreach (['light' => __('Light'), 'system' => __('System'), 'dark' => __('Dark')] as $value => $label)
         <button type="button" @click="set('{{ $value }}')" :aria-pressed="pref === '{{ $value }}'"
-                :class="pref === '{{ $value }}' ? 'bg-gray-200 dark:bg-gray-700 text-gray-900 dark:text-gray-100' : 'hover:text-gray-700 dark:hover:text-gray-200'"
+                :class="pref === '{{ $value }}' ? 'bg-gray-200 dark:bg-gray-700 text-ink' : 'hover:text-ink-label'"
                 title="{{ $label }}" class="p-1.5 rounded">
             <span class="sr-only">{{ $label }}</span>
             @if ($value === 'light')

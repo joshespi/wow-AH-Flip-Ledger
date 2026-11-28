@@ -10,7 +10,7 @@
                 <span x-show="busy" x-cloak>{{ __('Fetching…') }}</span>
             </button>
         </form>
-        <p class="text-sm text-gray-600 dark:text-gray-400">{{ __('Runs the scheduled fetch once. If Blizzard has no new snapshot yet, nothing is stored. Limit: 6 per hour.') }}</p>
+        <p class="text-sm text-ink-secondary">{{ __('Runs the scheduled fetch once. If Blizzard has no new snapshot yet, nothing is stored. Limit: 6 per hour.') }}</p>
         @if (session('fetch_ok'))
             <x-success>{{ session('fetch_ok') }}</x-success>
         @endif
@@ -47,7 +47,7 @@
                                 <td class="num">{{ number_format($r->items) }}</td>
                                 <td class="num">{{ number_format($r->auctions) }}</td>
                                 <td><x-time :at="$r->last_modified" /></td>
-                                <td class="text-gray-600 dark:text-gray-400 break-words max-w-md">{{ $r->error }}</td>
+                                <td class="text-ink-secondary break-words max-w-md">{{ $r->error }}</td>
                             </tr>
                         @endforeach
                     </tbody>

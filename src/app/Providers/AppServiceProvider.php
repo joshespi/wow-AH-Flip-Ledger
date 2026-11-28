@@ -54,14 +54,7 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('password-reset', fn (Request $r) => Limit::perHour(10)->by($r->ip()));
 
         // Laravel prefixes each key with the limiter name, so every limiter is its own bucket.
-        $token = fn (Request $r) => $r->user()?->currentAccessToken()?->id ?? $r->ip();
         $user = fn (Request $r) => $r->user()?->id ?? $r->ip();
-
-        // After auth: one uploader token, one budget. The pre-auth per-IP limit is the
-        // LimitIngestByIp middleware.
-        RateLimiter::for('ingest', fn (Request $r) => Limit::perHour(config('ledger.ingest.per_token_per_hour'))->by($token($r)));
-
-        RateLimiter::for('addon-feed', fn (Request $r) => Limit::perHour(config('ledger.addon.per_token_per_hour'))->by($token($r)));
 
         RateLimiter::for('manual-upload', fn (Request $r) => Limit::perHour(config('ledger.ingest.manual_per_user_per_hour'))->by($user($r)));
 

@@ -265,21 +265,10 @@ class ItemDetailService
      */
     private function scanDaily(User $user, string $game, int $itemId, ?object $stat): array
     {
-        $scans = fn () => DB::table('scan_prices')->ownedBy($user)->where('region', $user->region)->where('game', $game)->where('item_id', $itemId);
-        $newest = $scans()->max('taken_at');
-        $byDay = [];
-
-        if ($newest !== null) {
-            $from = Utc::day(Utc::daysAgo(self::CHART_DAYS - 1, Utc::ts($newest)));
-
-            foreach ($scans()->where('taken_at', '>=', $from.' 00:00:00')->orderBy('taken_at')->pluck('floor', 'taken_at') as $at => $floor) {
-                $byDay[substr((string) $at, 0, 10)][] = (int) $floor;
-            }
-        }
-
+        $window = ScanStatsService::window($user, $game, [$itemId], self::CHART_DAYS, ['taken_at', 'floor']);
         $out = [];
 
-        foreach ($byDay as $day => $floors) {
+        foreach (ScanStatsService::byDay($window[1] ?? []) as $day => $floors) {
             $out[] = ['ts' => Utc::ts($day.' 12:00:00'), 'median' => Stats::median($floors), 'min' => min($floors)];
         }
 

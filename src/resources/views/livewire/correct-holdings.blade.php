@@ -10,7 +10,7 @@
             @if ($ledgerHeld > 0)
                 <form wire:submit="save" class="space-y-4">
                     @if ($tsmStock !== null && $tsmStock < $ledgerHeld)
-                        <p class="text-sm text-amber-700 dark:text-amber-400">
+                        <p class="text-sm text-warning">
                             {{ __('Your latest TSM file shows :n fewer than the ledger. If they sold and the gold is still in your mail, collect it, /reload and upload again instead: correcting first would count those sales twice.', ['n' => number_format($ledgerHeld - $tsmStock)]) }}
                         </p>
                     @endif
@@ -34,16 +34,16 @@
                     </div>
 
                     <fieldset>
-                        <legend class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ __('What happened to the rest?') }}</legend>
+                        <legend class="text-sm font-medium text-ink-label">{{ __('What happened to the rest?') }}</legend>
                         <div class="mt-2 space-y-2 text-sm">
                             <label class="flex items-start gap-2">
                                 <input type="radio" wire:model="reason" value="{{ \App\Models\Trade::SIDE_ADJUST }}" class="mt-0.5">
-                                <span><span class="text-gray-900 dark:text-gray-100">{{ __('The ledger was wrong') }}</span>
+                                <span><span class="text-ink">{{ __('The ledger was wrong') }}</span>
                                     <span class="block note">{{ __('I never had them, or a sale was missed. Removes them at average cost with no profit or loss.') }}</span></span>
                             </label>
                             <label class="flex items-start gap-2">
                                 <input type="radio" wire:model="reason" value="{{ \App\Models\Trade::SIDE_WRITEOFF }}" class="mt-0.5">
-                                <span><span class="text-gray-900 dark:text-gray-100">{{ __('Written off') }}</span>
+                                <span><span class="text-ink">{{ __('Written off') }}</span>
                                     <span class="block note">{{ __('Vendored, used or lost. Their average cost is booked as a realized loss.') }}</span></span>
                             </label>
                         </div>
@@ -58,7 +58,7 @@
 
             @if ($corrections->isNotEmpty())
                 <div>
-                    <h4 class="text-sm font-medium text-gray-900 dark:text-gray-100">{{ __('Your corrections') }}</h4>
+                    <h4 class="text-sm font-medium text-ink">{{ __('Your corrections') }}</h4>
                     <x-input-error class="mt-2" :messages="$errors->get('corrections')" />
                     <x-table-scroll class="mt-2" :label="__('Holding corrections')">
                         <table class="data-table">
@@ -98,11 +98,11 @@
                                         <td>
                                             {{ \App\Models\Trade::correctionLabel($c->side) }}
                                             @if (($proceeds = \App\Models\Trade::proceeds($c->side, (int) $c->cost_copper)) !== null)
-                                                <span class="ms-1 text-gray-600 dark:text-gray-400">{{ __('for') }} <x-money :copper="$proceeds" /></span>
+                                                <span class="ms-1 text-ink-secondary">{{ __('for') }} <x-money :copper="$proceeds" /></span>
                                             @endif
                                         </td>
                                         <td class="num">{{ number_format($c->qty) }}</td>
-                                        <td class="text-gray-600 dark:text-gray-400">{{ $c->note }}</td>
+                                        <td class="text-ink-secondary">{{ $c->note }}</td>
                                         <td class="text-end space-x-3">
                                             @if (\App\Models\Trade::isHoldingCorrection($c->side))
                                                 <button type="button" wire:click="edit({{ $c->id }})" class="link text-sm">{{ __('Edit') }}</button>

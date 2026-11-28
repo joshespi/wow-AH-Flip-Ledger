@@ -175,7 +175,6 @@ class TradesPageTest extends TestCase
         $this->assertStringNotContainsString('theirs', $csv);
 
         $this->get('/trades/export')->assertOk();
-        $this->app['auth']->forgetGuards();
         auth()->logout();
         $this->get('/trades/export')->assertRedirect('/login');
     }

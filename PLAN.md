@@ -8,7 +8,7 @@ Turn `tsm_ledger.py` (single-user CLI) into a hosted Laravel app where anyone ca
 - Keep a checklist per phase and check items off as you go.
 - Comments: terse and to the point. No filler, no AI-speak.
 - Everything runs in Docker. No local PHP/Node/Go. Follow `personal-finance-tracker`: repo root holds Docker and scripts, the Laravel app lives in `src/`.
-- Never write to anything under the WoW folder, except the opt-in addon data file (Phase 11: `Interface/AddOns/WowFlipLedger/Data.lua`). The uploader only reads one file.
+- Never write to anything under the WoW folder. Nothing reads it either: the player uploads files by hand.
 - Surface artisan/composer/npm commands as `docker compose exec app ...`.
 
 ## Decisions (made with me, don't reopen)
@@ -234,6 +234,7 @@ Carried forward:
 - `uploads.wow_account` is stored only if the uploader sends a clean label; the real account folder name looks like a login id, so the uploader should let the user pick a label instead of sending it.
 
 ### Phase 3: Companion uploader
+Superseded: the Go uploader was removed (it never worked in practice). Manual upload is the only way in; the API, tokens and version gate it used were removed (2026-11-28). Kept as history.
 - [x] Go module in `uploader/` (standard library only, no third-party dependencies), built in Docker by `scripts/build-uploader.sh` for windows/amd64, darwin/amd64, darwin/arm64 (plus linux/amd64 for Wine/Proton), with `SHA256SUMS`. Builds are reproducible (verified: two builds, identical checksums). `scripts/uploader.sh` runs any Go command in the toolchain image.
 - [x] WoW path detection (Windows and macOS defaults, `--wow` override, accepts the folder or its `_retail_` child), mtime polling every 30 s, size-and-mtime stable wait before reading (and a re-check after), gzip, POST, per-file exponential backoff (5 s to 15 min, honors `Retry-After`), skip by mtime then content hash, remembered across restarts in `state.json`. Rejected content (422/413) isn't retried until the file changes; fatal errors (401/403/426) wait an hour and say what to fix.
 - [x] `setup` (flags or prompts; verifies via ping and refuses a token the server rejects, saves with a warning if the server is unreachable), `status`, `once [--force]`, `run`, `install`, `uninstall`, `version`. Exit codes: 0 ok, 1 failed/retry, 2 update needed, 3 token rejected, 64 usage, 78 not set up. Windows start-at-login is a hidden-window `.vbs` in the Startup folder; macOS is a LaunchAgent (plist and `launchctl bootstrap`). Neither needs admin rights.
@@ -299,6 +300,7 @@ Carried forward:
 - [x] Correct holdings (Livewire `CorrectHoldings` at the foot of the item page, `#correct`; "Correct" link on each held Positions row): set held to N (default 0, or the TSM stock when a snapshot has less), choose "the ledger was wrong" or "written off", optional note. `TradesService::correctHeld()` recomputes held server-side (`PositionsService::held()`) and writes one correction for the difference, stamped now. Corrections are listed with Undo there and on `/trades` (no edit), shown in the item timeline, and exported as `corrections.csv`.
 
 ### Phase 9: Onboarding, privacy, alerts, admin
+The first two items (uploader download and token wizard, `UploaderBuilds`, `/download`) are superseded: the uploader was removed and `/setup` now links to the CurseForge addon (`ledger.addon.url`). The rest is live.
 - [x] `/setup` wizard (`SetupController`, login-gated): download per platform with the visitor's OS suggested, SHA-256 and size, SmartScreen/Gatekeeper notes, a token form that shows the token once with the exact `setup --server ... --token ...` command filled in, and a Livewire `SetupProgress` that polls every 3 s until the first successful upload (shows the last rejection while waiting). Linked from the dashboard empty state and the uploads page.
 - [x] Uploader downloads from the app (decided; no GitHub release). Built as: `UploaderBuilds` lists `src/storage/app/uploader/` (published by `scripts/build-uploader.sh`; git-ignored), offering only files named in `SHA256SUMS` whose real hash matches; `/download/{platform}` and `/download/SHA256SUMS` stream them, login-gated (so no public throttling; the tenant test skips the shared-param route). The page warns when the served version is below `ledger.min_client_version`, which is still bumped by hand. Original design notes:
   - Serve the `scripts/build-uploader.sh` output (windows/amd64, darwin/amd64, darwin/arm64, linux/amd64) and its `SHA256SUMS` from a `/download` route with explicit file names, never a path taken from the request. Publish them to a directory outside `public/` (for example `storage/app/uploader/`) and stream them from a controller, so the route can pick the right file per platform and the nginx 2 MB body cap and route list are unaffected.
@@ -323,6 +325,7 @@ Carried forward:
 - [ ] Soft launch to a few friends before opening signup (human step; checklist in the README).
 
 ### Phase 11: In-game addon feed
+Superseded on 2026-11-28 by Phase 20 (import string): the uploader below was removed.
 WoW addons cannot make network requests and read files only at login or `/reload`, so the uploader pulls a per-user feed and writes one Lua data file into a small companion addon. Decision: the uploader may write exactly `Interface/AddOns/WowFlipLedger/Data.lua`, opt-in.
 - [x] Server: `GET /api/v1/addon-feed` (`AddonFeedService`, `AddonFeedController`): open positions, watchlist (no notes), active alerts, price freshness, summary. Same auth, `ingest` ability and 426 gate as ingest; own `addon-feed` limiter (60/hour per token) so polling does not use ingest's budget. Derived fields stay null before `min_days`. Tested (shape, gating, tenant isolation, notes absent, 401/403/426/429, cap).
 - [x] Uploader 0.2.0: `client.Feed`, `internal/addon` (strict Lua serializer, atomic single-file writer, sync loop every 5 min and after each upload, rewrite only on change or hourly), `addon enable|disable|status`, config `addon_sync` (default off), `status` line. Invariant tested: a full sync changes only `Data.lua`; off means no request and no write; a missing addon folder is never created; symlinked folder, file or temp are refused.
@@ -476,6 +479,17 @@ Decisions:
 - [x] **UI:** `/recipes` (add, edit, delete, ROI table: cost, crafts, made, sold, profit, net, ROI, payback); recipe select on "Record a craft" (automatic when the item has one recipe); `recipe` row on the item page.
 - [x] **Data rules:** `recipes.csv` and `crafts.csv` `recipe_id` in the export, privacy page, README.txt.
 - [x] **Tests:** `RecipeTest`.
+
+## Phase 20: Site data in game (import string)
+
+Addons cannot fetch anything and the uploader that wrote `Data.lua` is gone (Phase 11's delivery is superseded). The ledger travels as text the player pastes: the site's "Send to addon" page (`/addon/import`) shows it for the active game, `/wfl import` stores it in `WowFlipLedgerDB.feed` (no files, no `/reload`, CurseForge updates can't overwrite it).
+- [x] **Server:** `AddonFeedService::forUser($user, $game)` per game, plus `game`, `margin` and `through` (newest `LOG_TABLES` row or lost deposit of that game, the delta cutoff); no watchlist or alerts (2026-11-28: dropped from the feed and the addon). `Support\AddonImportString` encodes it (`WFL1:...:adler32`, positions without names). `AddonImportController`, sidebar "Send to addon", step 4 on `/setup`.
+- [x] **Addon 1.1.0:** `Import.lua` paste box; `ns.parseImport` (prefix, checksum, game via `ns.gameOf` = `Game::fromInterface`); `ns.feed()` reads `WowFlipLedgerDB.feed`. `ns.merge` replays the addon's own buys, sales and lost deposits after `through` at weighted average cost and recomputes break-even, target, unrealized and status; tooltips and the panel say "since import". Uploader wording removed.
+- [x] **Tests:** `AddonImportStringTest` (golden line, shared with `addon/tests/fixtures/import.txt`), `AddonImportPageTest`, `AddonFeedServiceTest`; `addon/tests/run.lua` parses the golden line and replays a delta.
+- [ ] Checked in game (human step): paste a real string, compare tooltip and panel with Positions, buy one item and see "since import" change without a reload.
+- [x] **Tooltip history (TSM-style, addon only):** every client keeps the newest lowest AH price per item in `d.ahSeen` (`ns.noteSeen` from commodity searches and browse; 30 days, 5000 items; the site ignores it). `ns.history(id)` sums the addon's own `d.events`: last sold (gross per unit), sold all time and 30 days, bought, with averages. Shown on any item that has them, in or out of the feed. Tested in `run.lua`/`prices.lua`; `AddonFile` carries an `ahSeen` block the parser must skip.
+- [ ] Checked in game (human step): browse the AH and collect a sale mail, then hover the item (Retail and Forever).
+- Known limits: `through` is per game, not per WoW account (a later upload from another account hides this account's records in between); buys since the import count before they are accepted in Reconcile; a lost deposit since the import on an item with no open position is not in the in-game realized total (the addon cannot tell whether the site ever saw a buy of it); numbers refresh from the site only on a new paste.
 
 ## Open items (need me before the phase that uses them)
 

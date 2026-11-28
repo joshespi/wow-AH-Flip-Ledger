@@ -118,12 +118,30 @@ eq(#d.prices, 1, "scans older than two weeks are dropped at login")
 
 check(ns.priceStatus():find("1 scans", 1, true) ~= nil, "status counts the scans")
 
--- Retail records nothing.
+-- Retail records no scans, but keeps the last price seen for the tooltip.
 toc = 120105
 d.prices = {}
+d.ahSeen = {}
+T.now = NOW + 3 * HOUR
+listings[2770] = { { unitPrice = 140, quantity = 10 } }
 fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2770)
+browse = { { itemKey = { itemID = 2771 }, minPrice = 910, totalQuantity = 4000 } }
 fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
 eq(#d.prices, 0, "retail records no scans")
+eq(d.ahSeen[2770], string.format("%d|140", NOW + 3 * HOUR), "retail keeps the searched price")
+eq(d.ahSeen[2771], string.format("%d|910", NOW + 3 * HOUR), "and the browsed one")
+ns.noteSeen(2770, NOW, 1)
+eq(select(2, ns.lastSeen(2770)), 140, "an older sighting does not replace a newer one")
+
+-- Last-seen prices: old ones dropped at login, the list capped.
+d.ahSeen = { [1] = string.format("%d|5", NOW - 31 * 86400) }
+ns.MAX_SEEN_ITEMS = 3
+for i = 1, 5 do ns.noteSeen(100 + i, NOW + i, 50) end
+T.now = NOW + 10
+fire("PLAYER_LOGIN")
+check(d.ahSeen[1] == nil, "a month-old price is dropped")
+check(d.ahSeen[105] and d.ahSeen[103] and not d.ahSeen[102], "the newest are kept")
+ns.MAX_SEEN_ITEMS = 5000
 check(ns.priceStatus():find("not used on Retail", 1, true) ~= nil, "status says so")
 
 -- A client without the auction house API loads and ignores the events.

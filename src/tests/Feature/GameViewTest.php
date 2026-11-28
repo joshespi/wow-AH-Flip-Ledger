@@ -209,7 +209,7 @@ class GameViewTest extends TestCase
         app(IngestService::class)->ingest(
             $user,
             AddonFile::make(['sale|'.(self::T + 100).'|Area52|238371|5|2000|100']),
-            'uploader', self::T + 86400, game: Game::CLASSIC,
+            'manual', self::T + 86400, game: Game::CLASSIC,
         );
 
         $this->assertSame(['retail', 'classic'], $user->fresh()->enabledGames());

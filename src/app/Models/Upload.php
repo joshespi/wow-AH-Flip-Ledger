@@ -18,7 +18,8 @@ class Upload extends Model
 
     public const SOURCE_MANUAL = 'manual';
 
-    public const SOURCE_UPLOADER = 'uploader';
+    /** Older rows only: sent by the removed Go uploader through the removed API. */
+    public const SOURCE_LEGACY_UPLOADER = 'uploader';
 
     /** Not stored: the failure was temporary (busy, database error), so the same file may succeed later. */
     public bool $retryable = false;

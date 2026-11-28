@@ -18,10 +18,10 @@
                     <td><x-time :at="$u->received_at" /></td>
                     <td>{{ $u->email }}</td>
                     <td>{{ $u->source }}</td>
-                    <td><span class="{{ $u->status === 'failed' ? 'text-loss' : 'text-green-700 dark:text-green-400' }}">{{ $u->status }}</span></td>
+                    <td><span class="{{ $u->status === 'failed' ? 'text-loss' : 'text-success' }}">{{ $u->status }}</span></td>
                     <td class="num">{{ \Illuminate\Support\Number::fileSize((int) $u->bytes, 1) }}</td>
                     <td>{{ $u->client_version ?? '—' }}</td>
-                    <td class="text-gray-600 dark:text-gray-400 break-words max-w-md">{{ $u->error ?? $u->summary }}</td>
+                    <td class="text-ink-secondary break-words max-w-md">{{ $u->error ?? $u->summary }}</td>
                 </tr>
             @endforeach
         </tbody>

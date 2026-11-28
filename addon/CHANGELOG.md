@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.0
+
+- New: /wfl import. On the site, open Send to addon, press Copy and paste the text into the box. Item tooltips and the /wfl panel then show your positions, average cost, break-even, target sell, floor and P/L from the site, for the game you are in (text made for another game is refused).
+- Buys, sales and lost deposits the addon records after your last upload are added on top, marked "since import", so the numbers stay current until you upload again. No /reload needed.
+- Messages no longer mention the removed uploader.
+- Data.lua is gone: the ledger now arrives only through /wfl import. After updating, import once from the site's Send to addon page.
+- The watchlist view, login alerts and /wfl alerts are gone: the import carries positions only. Old data warnings at login stay.
+- New: item tooltips show the lowest price you last saw on the auction house (with how long ago), your last sale price, how many you sold and at what average (all time and the last 30 days), and how many you bought at what average. These come from what the addon recorded, so they work without an import, on every game.
+- New: a stack's tooltip shows the vendor sell price per item ("Vendor sell: 3c each (x5)") next to the game's price for the whole stack.
+
 ## 1.0.4
 
 - Web app changes only. No addon changes.

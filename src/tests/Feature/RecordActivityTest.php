@@ -6,13 +6,10 @@ use App\Models\User;
 use App\Support\Utc;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
-use Tests\Support\IngestsFiles;
-use Tests\Support\TsmFile;
 use Tests\TestCase;
 
 class RecordActivityTest extends TestCase
 {
-    use IngestsFiles;
     use RefreshDatabase;
 
     /** @return list<string> */
@@ -28,20 +25,6 @@ class RecordActivityTest extends TestCase
         $this->actingAs($user)->get('/dashboard');
         $this->actingAs($user)->get('/settings');
 
-        $this->assertSame([Utc::day()], $this->days($user));
-    }
-
-    public function test_an_upload_records_activity_but_the_uploaders_polls_do_not(): void
-    {
-        $user = User::factory()->create();
-        $token = $user->issueIngestToken('pc');
-
-        // Unattended: the uploader pings and polls whether anyone plays.
-        $this->getWithToken('/api/v1/ping', $token)->assertOk();
-        $this->getWithToken('/api/v1/addon-feed', $token)->assertOk();
-        $this->assertSame([], $this->days($user));
-
-        $this->postIngest(TsmFile::make(), $token)->assertOk();
         $this->assertSame([Utc::day()], $this->days($user));
     }
 

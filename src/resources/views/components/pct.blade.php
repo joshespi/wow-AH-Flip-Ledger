@@ -2,7 +2,7 @@
 @props(['value' => null])
 
 @if ($value === null)
-    <span class="text-gray-400 dark:text-gray-500">—</span>
+    <span class="text-ink-muted">—</span>
 @else
-    <span {{ $attributes->class(['tabular-nums', $value >= 0 ? 'text-green-600 dark:text-green-400' : 'text-loss']) }}>{{ ($value >= 0 ? '+' : '−').number_format(abs($value) * 100, 1) }}%</span>
+    <span {{ $attributes->class(['tabular-nums', $value >= 0 ? 'text-success' : 'text-loss']) }}>{{ ($value >= 0 ? '+' : '−').number_format(abs($value) * 100, 1) }}%</span>
 @endif

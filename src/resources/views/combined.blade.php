@@ -12,7 +12,7 @@
     @if ($empty)
         <div class="card p-6 sm:p-8">
             <h3 class="card-title">{{ __('None of your ledgers has data yet') }}</h3>
-            <p class="mt-2 max-w-2xl text-sm text-gray-600 dark:text-gray-400">{{ __('Switch to one of your games in the sidebar to add buys, then come back here to see them together.') }}</p>
+            <p class="mt-2 max-w-2xl text-sm text-ink-secondary">{{ __('Switch to one of your games in the sidebar to add buys, then come back here to see them together.') }}</p>
         </div>
     @else
         {{-- One card per game and the total: the split. --}}
@@ -24,7 +24,7 @@
                     @else
                         <x-game-badge :game="$key" />
                     @endif
-                    <p class="metric-value"><x-money :copper="$summary[$key]['realized']" pnl /></p>
+                    <p class="metric-value"><x-money :copper="$summary[$key]['realized']" pnl wrap /></p>
                     <p class="note">{{ __('Realized P/L, net of the AH cut') }}</p>
                     <dl class="mt-3 space-y-1.5 border-t pt-3 text-sm">
                         <div class="flex flex-wrap justify-between gap-x-3"><dt class="dl-label">{{ __('Stock at cost') }}</dt><dd class="font-mono text-end"><x-money :copper="$summary[$key]['stock_cost']" /></dd></div>
@@ -36,17 +36,17 @@
         </div>
         <p class="-mt-3 note">{{ __('Retail floors come from Blizzard. Forever and Classic have no feed, so their floor value and unrealized P/L use the prices your addon saw in the auction house and cover only items you have looked at; the Total for those two rows adds up what is priced.') }}</p>
 
-        <div class="card p-4 sm:p-6 text-gray-600 dark:text-gray-300"
+        <div class="card p-4 sm:p-6 text-ink-label"
              x-data="combinedChart(@js(['ranges' => $ranges, 'labels' => $names, 'games' => $games, 'styles' => $styles]))">
             <h3 class="card-title">{{ __('Realized over time, by game') }}</h3>
             <div class="range-grid mt-4" role="group" aria-label="{{ __('Chart range') }}">
                 @foreach (\App\Services\RealizedRangesService::labels() as $key => [$name])
                     <button type="button" @click="select('{{ $key }}')" :aria-pressed="range === '{{ $key }}'"
-                            class="seg block py-2 text-start">
+                            class="seg seg-stack">
                         <span class="eyebrow block">{{ $name }}</span>
-                        <span class="mt-1 block font-mono text-base font-semibold"><x-money :copper="$ranges[$key]['pnl']['total']" pnl /></span>
+                        <span class="mt-1 block font-mono text-base font-semibold"><x-money :copper="$ranges[$key]['pnl']['total']" pnl wrap /></span>
                         @foreach ($games as $g)
-                            <span class="block note">{{ $names[$g] }} <x-money :copper="$ranges[$key]['pnl'][$g]" pnl /></span>
+                            <span class="block note">{{ $names[$g] }} <x-money :copper="$ranges[$key]['pnl'][$g]" pnl wrap /></span>
                         @endforeach
                     </button>
                 @endforeach
@@ -98,7 +98,7 @@
                                 <tr>
                                     <td data-v="{{ $g }}"><x-game-badge :game="$g" /></td>
                                     {{-- The item page follows the single-game switch, so only Retail rows link to it. --}}
-                                    <td data-v="{{ $p->name }}" class="text-gray-900 dark:text-gray-100">
+                                    <td data-v="{{ $p->name }}" class="text-ink">
                                         @if (\App\Support\Game::hasMarket($g))<x-item-link :id="$p->itemId" :name="$p->name" />@else{{ $p->name }}@endif
                                     </td>
                                     <td data-v="{{ $p->held }}" class="num">{{ number_format($p->held) }}</td>

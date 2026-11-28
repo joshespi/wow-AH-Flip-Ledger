@@ -23,7 +23,7 @@ class SecurityHeadersTest extends TestCase
             $this->get('/'),
             $this->get('/login'),
             $this->get('/does-not-exist'),                 // error page
-            $this->getJson('/api/v1/ping'),                // API, unauthenticated
+            $this->getJson('/no-such-page'),               // JSON error
             $this->actingAs($user)->get('/dashboard'),
             $this->get('/settings/export'),                // file download
         ];

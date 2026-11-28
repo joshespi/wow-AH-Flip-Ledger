@@ -26,7 +26,7 @@
         @if ($rows === [])
             <p class="empty">{{ __('Your watchlist is empty.') }}</p>
         @else
-            <p class="mb-3 text-sm text-gray-600 dark:text-gray-400">{{ __('Targets are per unit. A row is highlighted when the floor is at or under your buy target, or at or over your sell target.') }}</p>
+            <p class="mb-3 text-sm text-ink-secondary">{{ __('Targets are per unit. A row is highlighted when the floor is at or under your buy target, or at or over your sell target.') }}</p>
             <x-table-scroll :label="__('Watchlist')">
                 <table class="data-table">
                     <caption class="sr-only">{{ __('Your watchlist.') }}</caption>
@@ -48,11 +48,11 @@
                         @if ($r['group'] !== $last)
                             @php($last = $r['group'])
                             <tbody wire:key="g-{{ $r['id'] }}">
-                                <tr><th colspan="9" scope="colgroup" class="text-start text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">{{ $r['group'] ?? __('Ungrouped') }}</th></tr>
+                                <tr><th colspan="9" scope="colgroup" class="text-start text-xs uppercase tracking-wide text-ink-secondary">{{ $r['group'] ?? __('Ungrouped') }}</th></tr>
                             </tbody>
                         @endif
                         <tbody wire:key="r-{{ $r['id'] }}">
-                            <tr @class(['bg-green-50 dark:bg-green-900/20' => $r['at_buy'], 'bg-amber-50 dark:bg-amber-900/20' => $r['at_sell'] && ! $r['at_buy']])>
+                            <tr @if ($r['at_buy']) data-row="buy" @elseif ($r['at_sell']) data-row="sell" @endif>
                                 <td>
                                     <x-item-link :id="$r['item_id']" :name="$r['name']" />
                                     @if ($r['notes'])<div class="note">{{ $r['notes'] }}</div>@endif
@@ -69,8 +69,8 @@
                                     @if ($r['knife'])<x-chip type="Falling knife" title="{{ __('Cheap versus typical, and still dropping.') }}" tone="red" />@endif
                                 </td>
                                 <td class="whitespace-nowrap text-end text-sm">
-                                    <button type="button" wire:click="move({{ $r['id'] }}, -1)" aria-label="{{ __('Move up') }}" class="inline-flex h-8 w-8 items-center justify-center rounded text-gray-600 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800">↑</button>
-                                    <button type="button" wire:click="move({{ $r['id'] }}, 1)" aria-label="{{ __('Move down') }}" class="inline-flex h-8 w-8 items-center justify-center rounded text-gray-600 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800">↓</button>
+                                    <button type="button" wire:click="move({{ $r['id'] }}, -1)" aria-label="{{ __('Move up') }}" class="inline-flex h-8 w-8 items-center justify-center rounded text-ink-secondary hover:bg-surface-elevated">↑</button>
+                                    <button type="button" wire:click="move({{ $r['id'] }}, 1)" aria-label="{{ __('Move down') }}" class="inline-flex h-8 w-8 items-center justify-center rounded text-ink-secondary hover:bg-surface-elevated">↓</button>
                                     <button type="button" wire:click="edit({{ $r['id'] }})" class="ms-2 inline-flex h-8 items-center px-1 link">{{ __('Edit') }}</button>
                                     <button type="button" wire:click="remove({{ $r['id'] }})" wire:confirm="{{ __('Remove from watchlist?') }}" class="ms-1 inline-flex h-8 items-center px-1 link-danger">{{ __('Remove') }}</button>
                                 </td>

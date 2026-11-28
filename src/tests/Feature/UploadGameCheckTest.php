@@ -33,10 +33,10 @@ class UploadGameCheckTest extends TestCase
         return TsmFile::make(sales: [['i:2318', 62, 24, $at, 'Auction']], buys: [['i:6350', 1, 300, $at, 'Auction']], realm: $realm);
     }
 
-    /** Stored through the uploader, which never guesses from realms. */
+    /** Stored with checkRealms off (the default), so the realms are never compared. */
     private function store(string $realm, string $game): void
     {
-        $upload = app(IngestService::class)->ingest($this->user, $this->tsmFile($realm, self::T), 'uploader', self::T + self::DAY, game: $game);
+        $upload = app(IngestService::class)->ingest($this->user, $this->tsmFile($realm, self::T), 'manual', self::T + self::DAY, game: $game);
 
         $this->assertSame('ok', $upload->status);
     }
@@ -106,7 +106,7 @@ class UploadGameCheckTest extends TestCase
     {
         // The addon stores GetNormalizedRealmName ("Area52"), TSM the display name ("Area 52").
         $addon = AddonFile::make(['sale|'.self::T.'|Area52|2318|1|1000|50']);
-        $this->assertSame('ok', app(IngestService::class)->ingest($this->user, $addon, 'uploader', self::T + self::DAY, game: Game::RETAIL)->status);
+        $this->assertSame('ok', app(IngestService::class)->ingest($this->user, $addon, 'manual', self::T + self::DAY, game: Game::RETAIL)->status);
 
         $this->upload($this->tsmFile('Area 52'), Game::RETAIL)->assertSessionHas('status', 'upload-ok');
     }
@@ -115,7 +115,7 @@ class UploadGameCheckTest extends TestCase
     {
         // Forever addon realms ("CAMWOW...") never match TSM's ("Normal"), so they prove nothing.
         $addon = AddonFile::make(['sale|'.self::T.'|CAMWOWUS1Realm7PvE|2318|1|1000|50'], interface: 16001);
-        $this->assertSame('ok', app(IngestService::class)->ingest($this->user, $addon, 'uploader', self::T + self::DAY, game: Game::FOREVER)->status);
+        $this->assertSame('ok', app(IngestService::class)->ingest($this->user, $addon, 'manual', self::T + self::DAY, game: Game::FOREVER)->status);
 
         $this->upload($this->tsmFile('Normal'), Game::FOREVER)->assertSessionHas('status', 'upload-ok');
     }
@@ -133,12 +133,12 @@ class UploadGameCheckTest extends TestCase
             ->assertSessionHasErrors(['game' => 'None of this file\'s realms (Hyjal) are in your Retail data. Check which game folder it came from, or tick "Upload anyway" if it really is from Retail. If it is from another game, turn that game on in Settings first.']);
     }
 
-    public function test_the_uploader_is_not_second_guessed_on_realms(): void
+    public function test_ingest_without_check_realms_skips_the_realm_guess(): void
     {
         $this->store('Whisperwind', Game::RETAIL);
         $this->store('Normal', Game::FOREVER);
 
-        $upload = app(IngestService::class)->ingest($this->user, $this->tsmFile('Normal'), 'uploader', self::T + 2 * self::DAY, game: Game::RETAIL);
+        $upload = app(IngestService::class)->ingest($this->user, $this->tsmFile('Normal'), 'manual', self::T + 2 * self::DAY, game: Game::RETAIL);
 
         $this->assertSame('ok', $upload->status);
     }
@@ -156,10 +156,7 @@ class UploadGameCheckTest extends TestCase
         $this->upload($forever, Game::RETAIL, confirmed: true)->assertSessionHasErrors('game');
         $this->assertSame(0, $this->rowsOf('tsm_sales'));
 
-        // The uploader gets a 422, which it drops until the file changes.
-        $token = $this->user->issueIngestToken('test');
-        $this->postIngest($forever, $token, ['X-Wow-Game' => 'retail'])->assertStatus(422)->assertJsonPath('message', $message);
-        $this->postIngest($forever, $token, ['X-Wow-Game' => 'forever'])->assertOk();
+        $this->upload($forever, Game::FOREVER)->assertSessionHasNoErrors();
 
         $this->assertSame(1, $this->rowsOf('tsm_sales', game: Game::FOREVER));
     }

@@ -15,13 +15,12 @@ use ReflectionMethod;
  */
 class LivewireWriteGuardTest extends TestCase
 {
-    /** Public methods that never write to the database. */
-    private const READS_ONLY = ['mount', 'render', 'updatingSearch', 'suggestions', 'unitCopper', 'pick', 'edit', 'cancel', 'selectAll', 'clearSelection', 'sortBy', 'updatedMode'];
+    /** Public methods that never write to the database. Methods from traits (`Concerns`) are not checked. */
+    private const READS_ONLY = ['mount', 'render', 'updatingSearch', 'unitCopper', 'edit', 'cancel', 'selectAll', 'clearSelection', 'sortBy', 'updatedMode'];
 
     private const TRADE_FORM_ONLY = [
         'craftStock',
         'craftVendorPrices',
-        'craftItemNames',
         'craftItemPicker',
         'pickCraftItem',
         'editCraftTime',

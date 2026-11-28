@@ -44,8 +44,8 @@ class ErrorPagesTest extends TestCase
             ->assertDontSee('csrf-token', false);
     }
 
-    public function test_api_errors_stay_json(): void
+    public function test_json_requests_get_json_errors(): void
     {
-        $this->getJson('/api/v1/no-such-endpoint')->assertNotFound()->assertJsonStructure(['message']);
+        $this->getJson('/no-such-endpoint')->assertNotFound()->assertJsonStructure(['message']);
     }
 }

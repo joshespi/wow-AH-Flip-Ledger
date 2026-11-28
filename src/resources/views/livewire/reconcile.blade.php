@@ -4,14 +4,14 @@
     @endif
 
     <div class="card p-4 sm:p-6">
-        <p class="text-sm text-gray-600 dark:text-gray-400">
+        <p class="text-sm text-ink-secondary">
             {{ __('Your addon or TSM logged these auction buys. TSM often double-counts commodity lots, so they are only suggestions. Accept the ones that are real, correct a quantity or cost first if needed, and ignore the rest. Buys you already recorded within :min minutes are not listed.', ['min' => intdiv(\App\Services\ReconcileService::WINDOW, 60)]) }}
         </p>
-        <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">
+        <p class="mt-2 text-sm text-ink-secondary">
             {{ __('Bought to sell to a vendor? Use Vendored: it adds the buy, then sells it to the vendor at the price you enter, and the profit lands in your realized P/L.') }}
         </p>
         @if ($vendored['units'] > 0)
-            <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">
+            <p class="mt-2 text-sm text-ink-secondary">
                 {{ __('Vendored so far: :n units for', ['n' => number_format($vendored['units'])]) }} <x-money :copper="$vendored['proceeds']" />
             </p>
         @endif
@@ -20,7 +20,7 @@
             <p class="empty">{{ __('Nothing to reconcile.') }}</p>
         @else
             <div class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-                <span class="text-gray-600 dark:text-gray-400" aria-live="polite">{{ __(':n selected', ['n' => count($selected)]) }}</span>
+                <span class="text-ink-secondary" aria-live="polite">{{ __(':n selected', ['n' => count($selected)]) }}</span>
                 <button type="button" wire:click="selectAll" class="link">{{ __('Select all') }}</button>
                 <span class="note">{{ __('Shift-click to select a range.') }}</span>
                 <button type="button" wire:click="selectAll(true)" class="link">{{ __('Select all except likely doubles') }}</button>

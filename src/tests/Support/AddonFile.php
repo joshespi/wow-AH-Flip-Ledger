@@ -47,6 +47,8 @@ final class AddonFile
             // Per-character snapshots, as the addon writes them: nested tables to be skipped.
             array_push($out, "{$i}[\"chars\"] = {", "{$i}{$i}[\"55605c9a\"] = {", "{$i}{$i}{$i}[\"bags\"] = {", "{$i}{$i}{$i}{$i}[238371] = 50,", "{$i}{$i}{$i}},", "{$i}{$i}},", "{$i}},");
             array_push($out, "{$i}[\"seenOrder\"] = {", "{$i}{$i}\"sale|Wyrmfish|2|166000#2989693\",", "{$i}},");
+            // Last AH price per item (tooltip only, 1.1.0+): never read.
+            array_push($out, "{$i}[\"ahSeen\"] = {", "{$i}{$i}[238371] = \"".(self::T0 + 60)."|412000\",", "{$i}},");
         }
 
         array_push($out, ...$list('events', $events));

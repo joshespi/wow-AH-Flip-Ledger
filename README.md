@@ -56,7 +56,7 @@ The same `docker-compose.yml` serves local and production; only `.env` differs. 
 
 2. **Start.** `docker compose up -d --build`. In production the entrypoint skips dev dependencies, runs `migrate --force` and caches config and routes.
 
-3. **Proxy.** It must send `Host`, `X-Forwarded-For` (the client address, not appended), `X-Forwarded-Proto` and `X-Forwarded-Port`, and allow bodies of at least 50 MB on `POST /api/v1/ingest` and `POST /uploads` (everything else is capped at 2 MB). Laravel trusts `X-Forwarded-*` only from `TRUSTED_PROXIES`; for a same-host proxy that is usually the compose network gateway (`docker network inspect wow-flip-ledger_default`). Verify:
+3. **Proxy.** It must send `Host`, `X-Forwarded-For` (the client address, not appended), `X-Forwarded-Proto` and `X-Forwarded-Port`, and allow bodies of at least 50 MB on `POST /uploads` (everything else is capped at 2 MB). Laravel trusts `X-Forwarded-*` only from `TRUSTED_PROXIES`; for a same-host proxy that is usually the compose network gateway (`docker network inspect wow-flip-ledger_default`). Verify:
 
    ```bash
    curl -sI https://<your host>/ | grep -i strict-transport-security

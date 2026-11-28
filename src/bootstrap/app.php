@@ -3,10 +3,8 @@
 use App\Http\Middleware\BlockWhenImpersonating;
 use App\Http\Middleware\EnsureAdmin;
 use App\Http\Middleware\ForceHttps;
-use App\Http\Middleware\LimitIngestByIp;
 use App\Http\Middleware\ReadOnlySession;
 use App\Http\Middleware\RecordActivity;
-use App\Http\Middleware\RequireClientVersion;
 use App\Http\Middleware\SecurityHeaders;
 use App\Services\Blizzard\BlizzardClient;
 use Illuminate\Console\Scheduling\Schedule;
@@ -14,12 +12,10 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
-use Laravel\Sanctum\Http\Middleware\CheckAbilities;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
         web: __DIR__.'/../routes/web.php',
-        api: __DIR__.'/../routes/api.php',
         health: '/up',
     )
     ->withSchedule(function (Schedule $schedule): void {
@@ -60,27 +56,20 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->validateCsrfTokens(except: ['alerts/unsubscribe/*']);
 
         // The demo account and impersonating admins can only read.
-        // Web requests count as activity; on the API only an upload does (routes/api.php), not the
-        // background ping and feed polls of API clients.
+        // Web requests count as activity.
         $middleware->web(append: [ReadOnlySession::class, RecordActivity::class]);
 
         // After TrustProxies/TrustHosts, so the scheme and host it judges are the real ones.
         $middleware->append(ForceHttps::class);
         $middleware->append(SecurityHeaders::class);
 
-        // Per-IP limit on the ingest path that must run before authentication.
-        $middleware->append(LimitIngestByIp::class);
-
-        // Sanctum token ability checks and the client version gate for the API routes.
         $middleware->alias([
             'admin' => EnsureAdmin::class,
             'not.impersonating' => BlockWhenImpersonating::class,
-            'abilities' => CheckAbilities::class,
-            'client.version' => RequireClientVersion::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(
-            fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
+            fn (Request $request) => $request->expectsJson(),
         );
     })->create();
