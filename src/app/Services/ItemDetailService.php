@@ -213,10 +213,7 @@ class ItemDetailService
         return [
             'floor' => (int) $s->floor,
             'quantity' => (int) $s->quantity,
-            'recent' => MarketStats::derived($s, 'recent'),
-            'typical' => MarketStats::derived($s, 'typical'),
-            'hist60' => MarketStats::derived($s, 'hist60'),
-            'sold' => MarketStats::derived($s, 'sold_per_day_est'),
+            ...MarketStats::numbers($s),
             'days' => (int) $s->days_of_data,
             'ready' => MarketStats::ready($s),
             'taken_at' => Utc::ts($s->taken_at),

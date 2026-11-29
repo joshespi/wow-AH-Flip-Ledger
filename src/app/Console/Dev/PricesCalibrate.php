@@ -92,7 +92,7 @@ class PricesCalibrate extends Command
 
         $this->newLine();
         $this->line('ratio = ours / TSM. A median near 1.00 with a tight p25..p75 band and rank corr near 1 means the formula tracks TSM.');
-        $this->line('Record the findings in PLAN.md (Phase 4) and retune thresholds (falling knife, days to sell) before building Scan.');
+        $this->line('Record the findings in PLAN.md (Phase 4) and retune thresholds (min_days, falling knife, days to sell).');
 
         return self::SUCCESS;
     }

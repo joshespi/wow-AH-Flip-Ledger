@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.0
+
+- New: the addon remembers each character's gold (and the warband bank's on Retail) and saves your total once a day. Upload the file and the site's dashboard shows your gold and net worth over time. Characters count from the first time you log into them after updating.
+- /wfl recorder also says how many days of gold are kept.
+- New: tooltips without the game's sell price (auction house listings, gear included) show the vendor sell price per item.
+- Tooltips are easier to read: a gold heading, indented lines, brighter labels and grey text, and your own sales and buys under a "Your AH history" subheading.
+- Tooltips stay quick with a long record history: the log is read once and new records are added as they come, and the "since import" numbers only add the new records instead of replaying the whole log.
+- Web app: the site no longer presents itself as built on TradeSkillMaster. TradeSkillMaster.lua uploads still work.
+
 ## 1.1.0
 
 - New: /wfl import. On the site, open Send to addon, press Copy and paste the text into the box. Item tooltips and the /wfl panel then show your positions, average cost, break-even, target sell, floor and P/L from the site, for the game you are in (text made for another game is refused).

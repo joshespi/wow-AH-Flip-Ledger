@@ -2,6 +2,7 @@
 -- when you log out or /reload. Per character: bags (rescanned each time), bank (only while the bank
 -- is open, since closed-bank slots read as empty), auctions and mail (as last seen). The warband
 -- bank is shared, so it is kept once. Characters are keyed by a salted hash, never by name.
+-- Gold is summed the same way into WowFlipLedgerDB.gold, one total per day.
 local ADDON, ns = ...
 
 local function hash(s)
@@ -176,6 +177,50 @@ end
 local queueBank = coalesced(1, scanBank)
 local queueMail = coalesced(0.5, scanMail)
 
+-- Gold: each character's last known gold (c.money) and the warband bank's (d.warbandMoney, Retail),
+-- summed into d.gold as one "time|copper" string per UTC day (the day's last save wins).
+ns.MAX_GOLD_DAYS = 400
+local DAY = ns.DAY
+
+local function noteMoney()
+    if GetMoney then
+        mine().money = GetMoney()
+    end
+end
+
+local function noteWarbandMoney()
+    local account = Enum and Enum.BankType and Enum.BankType.Account
+    if account and C_Bank and C_Bank.FetchDepositedMoney then
+        local m = C_Bank.FetchDepositedMoney(account)
+        if m then
+            ns.db().warbandMoney = m
+        end
+    end
+end
+
+local function flushGold(d)
+    local total = d.warbandMoney
+    for _, c in pairs(d.chars or {}) do
+        if c.money then
+            total = (total or 0) + c.money
+        end
+    end
+    if total == nil then
+        return
+    end
+
+    d.gold = d.gold or {}
+    local now = time()
+    local lastT = d.gold[#d.gold] and ns.rowTime(d.gold[#d.gold])
+    if lastT and math.floor(lastT / DAY) == math.floor(now / DAY) then
+        d.gold[#d.gold] = nil
+    end
+    d.gold[#d.gold + 1] = string.format("%d|%d", now, total)
+    while #d.gold > ns.MAX_GOLD_DAYS do
+        table.remove(d.gold, 1)
+    end
+end
+
 -- Sums every character's stores and the warband bank into d.inv.
 function ns.flushInventory()
     local d = ns.db()
@@ -206,6 +251,9 @@ ns.on("PLAYER_LOGIN", function()
     key = computeKey()
 end)
 ns.on("PLAYER_LOGIN", scanBags)
+ns.on("PLAYER_LOGIN", noteMoney)
+ns.on("PLAYER_MONEY", noteMoney)
+ns.on("ACCOUNT_MONEY", noteWarbandMoney)
 
 -- Bags are rescanned at logout; only the bank needs catching while it is open.
 ns.on("BAG_UPDATE_DELAYED", function()
@@ -217,6 +265,7 @@ end)
 ns.on("BANKFRAME_OPENED", function()
     bankOpen = true
     queueBank()
+    noteWarbandMoney()
 end)
 
 ns.on("BANKFRAME_CLOSED", function()
@@ -228,7 +277,10 @@ ns.on("MAIL_INBOX_UPDATE", queueMail)
 
 ns.on("PLAYER_LOGOUT", function()
     scanBags()
+    noteMoney()
+    noteWarbandMoney()
     -- Names learned this session may release sales that were waiting.
     ns.resolveWaiting()
     ns.flushInventory()
+    flushGold(ns.db())
 end)

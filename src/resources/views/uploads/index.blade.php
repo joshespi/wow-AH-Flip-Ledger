@@ -2,7 +2,7 @@
     @php($user = auth()->user())
 
     <x-section :title="__('Upload your saved data')"
-               :description="__('Choose WowFlipLedger.lua (from our addon) or TradeSkillMaster.lua from WTF/Account/<your account>/SavedVariables. The game only writes them when you /reload or log out, so do that first. The file is read once and not kept; only your sales, expirations, cancellations, buy suggestions and item counts are stored.')">
+               :description="__('Choose WowFlipLedger.lua (from our addon) or TradeSkillMaster.lua from WTF/Account/<your account>/SavedVariables. The game only writes them when you /reload or log out, so do that first. The file is read once and not kept; only your sales, expirations, cancellations, buy suggestions, item counts and your daily gold total are stored.')">
         @if (session('status') === 'upload-ok')
             <x-success class="mt-4">{{ __('Upload processed.') }}</x-success>
         @elseif (session('status') === 'upload-undone')
@@ -72,55 +72,52 @@
         @if ($uploads->isEmpty())
             <p class="empty">{{ __('Nothing uploaded yet.') }}</p>
         @else
-            <x-table-scroll class="mt-4" :label="__('Upload history')">
-                <table class="data-table">
-                    <caption class="sr-only">{{ __('Your uploads, newest first.') }}</caption>
-                    <thead>
-                        <tr>
-                            <th scope="col">{{ __('Received') }}</th>
-                            <th scope="col">{{ __('TSM saved') }}</th>
-                            @if ($user->playsSeveral())<th scope="col">{{ __('Game') }}</th>@endif
-                            <th scope="col">{{ __('Via') }}</th>
-                            <th scope="col">{{ __('Result') }}</th>
-                            <th scope="col">{{ __('New rows') }}</th>
-                            <th scope="col"><span class="sr-only">{{ __('Undo') }}</span></th>
+            <x-table class="mt-4" :label="__('Upload history')" :caption="__('Your uploads, newest first.')">
+                <thead>
+                    <tr>
+                        <th scope="col">{{ __('Received') }}</th>
+                        <th scope="col">{{ __('File saved') }}</th>
+                        @if ($user->playsSeveral())<th scope="col">{{ __('Game') }}</th>@endif
+                        <th scope="col">{{ __('Via') }}</th>
+                        <th scope="col">{{ __('Result') }}</th>
+                        <th scope="col">{{ __('New rows') }}</th>
+                        <th scope="col"><span class="sr-only">{{ __('Undo') }}</span></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach ($uploads as $upload)
+                        <tr class="align-top">
+                            <td><x-time :at="$upload->received_at" /></td>
+                            <td><x-time :at="$upload->file_mtime" /></td>
+                            @if ($user->playsSeveral())<td><x-game-badge :game="$upload->game" /></td>@endif
+                            <td>{{ $upload->source }}{{ $upload->client_version ? ' '.$upload->client_version : '' }}</td>
+                            <td class="whitespace-normal">
+                                @if ($upload->failed())
+                                    <x-chip type="Failed" tone="red" />
+                                    <span class="block mt-1 max-w-xs text-ink-secondary break-words">{{ $upload->error }}</span>
+                                @else
+                                    <x-chip type="OK" tone="green" />
+                                @endif
+                            </td>
+                            <td class="text-ink-label">{{ \App\Models\Upload::summary($upload->counts) }}</td>
+                            <td class="whitespace-normal">
+                                @if (in_array($upload->id, $undoable, true))
+                                    <form method="post" action="{{ route('uploads.destroy', $upload->id) }}" class="space-y-2" x-data
+                                          @submit="confirm(@js(__('Remove the rows this upload added?'))) || $event.preventDefault()">
+                                        @csrf
+                                        @method('DELETE')
+                                        <label class="flex items-start gap-2 text-xs text-ink-secondary">
+                                            <input type="checkbox" name="clear_inventory" value="1" checked class="mt-0.5">
+                                            {{ __('Also clear this game\'s inventory snapshot') }}
+                                        </label>
+                                        <x-danger-button>{{ __('Undo upload') }}</x-danger-button>
+                                    </form>
+                                @endif
+                            </td>
                         </tr>
-                    </thead>
-                    <tbody>
-                        @foreach ($uploads as $upload)
-                            <tr class="align-top">
-                                <td><x-time :at="$upload->received_at" /></td>
-                                <td><x-time :at="$upload->file_mtime" /></td>
-                                @if ($user->playsSeveral())<td><x-game-badge :game="$upload->game" /></td>@endif
-                                <td>{{ $upload->source }}{{ $upload->client_version ? ' '.$upload->client_version : '' }}</td>
-                                <td class="whitespace-normal">
-                                    @if ($upload->failed())
-                                        <x-chip type="Failed" tone="red" />
-                                        <span class="block mt-1 max-w-xs text-ink-secondary break-words">{{ $upload->error }}</span>
-                                    @else
-                                        <x-chip type="OK" tone="green" />
-                                    @endif
-                                </td>
-                                <td class="text-ink-label">{{ \App\Models\Upload::summary($upload->counts) }}</td>
-                                <td class="whitespace-normal">
-                                    @if (in_array($upload->id, $undoable, true))
-                                        <form method="post" action="{{ route('uploads.destroy', $upload->id) }}" class="space-y-2" x-data
-                                              @submit="confirm(@js(__('Remove the rows this upload added?'))) || $event.preventDefault()">
-                                            @csrf
-                                            @method('DELETE')
-                                            <label class="flex items-start gap-2 text-xs text-ink-secondary">
-                                                <input type="checkbox" name="clear_inventory" value="1" checked class="mt-0.5">
-                                                {{ __('Also clear this game\'s inventory snapshot') }}
-                                            </label>
-                                            <x-danger-button>{{ __('Undo upload') }}</x-danger-button>
-                                        </form>
-                                    @endif
-                                </td>
-                            </tr>
-                        @endforeach
-                    </tbody>
-                </table>
-            </x-table-scroll>
+                    @endforeach
+                </tbody>
+            </x-table>
         @endif
     </x-section>
 </x-app-layout>

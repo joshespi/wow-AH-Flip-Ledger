@@ -14,6 +14,8 @@ local NOW = T.now
 local DAY = 86400
 function GetTime() return 123.456 end
 function GetNormalizedRealmName() return "Area52" end
+local playerMoney = 0
+function GetMoney() return playerMoney end
 function GetBuildInfo() return "12.1.5", "70783", "Nov 1 2026", 120105 end
 WOW_PROJECT_ID = 1
 UnitGUID = function() return "Player-3676-0A1B2C3D" end
@@ -510,6 +512,59 @@ do
     db.pendingRealm = {}
     function GetNormalizedRealmName() return "Area52" end
     ns.realm()
+end
+
+-- Gold ---------------------------------------------------------------------------------------
+
+do
+    local db = ns.db()
+    db.gold, db.warbandMoney = nil, nil
+    for _, c in pairs(db.chars) do c.money = nil end
+    T.now = NOW
+
+    local getMoney = GetMoney
+    GetMoney = nil
+    fire("PLAYER_LOGOUT")
+    eq(db.gold, nil, "no gold known: nothing is written")
+    GetMoney = getMoney
+
+    playerMoney = 120000
+    fire("PLAYER_MONEY")
+    fire("PLAYER_LOGOUT")
+    eq(db.gold[1], NOW .. "|120000", "the character's gold is the day's total")
+    playerMoney = 125000
+    fire("PLAYER_MONEY")
+    fire("PLAYER_LOGOUT")
+    eq(#db.gold, 1, "one total per UTC day")
+    eq(db.gold[1], NOW .. "|125000", "the day's last save wins")
+
+    Enum.BankType = { Account = 2 }
+    C_Bank = { FetchDepositedMoney = function(t) return t == 2 and 30000 or nil end }
+    fire("ACCOUNT_MONEY")
+    T.now = NOW + DAY
+    fire("PLAYER_LOGOUT")
+    eq(#db.gold, 2, "a new day adds a total")
+    eq(db.gold[2], (NOW + DAY) .. "|155000", "the warband bank is added")
+
+    local current = UnitGUID
+    UnitGUID = function() return "Player-3676-0EEEEEEE" end
+    playerMoney = 7
+    fire("PLAYER_LOGIN")
+    fire("PLAYER_LOGOUT")
+    eq(db.gold[2], (NOW + DAY) .. "|155007", "each character adds its own last known gold")
+
+    ns.MAX_GOLD_DAYS = 2
+    T.now = NOW + 2 * DAY
+    fire("PLAYER_LOGOUT")
+    eq(#db.gold, 2, "totals are capped")
+    check(db.gold[1]:find("^" .. (NOW + DAY) .. "|") ~= nil, "the oldest day is dropped")
+    check(ns.recorderStatus():find("gold kept for 2 days", 1, true) ~= nil, "/wfl recorder reports gold days")
+
+    ns.MAX_GOLD_DAYS = 400
+    C_Bank, Enum.BankType = nil, nil
+    UnitGUID = current
+    fire("PLAYER_LOGIN")
+    T.now = NOW
 end
 
 T.done()

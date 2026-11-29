@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\Http;
 use Livewire\Livewire;
 use Tests\Support\FakesBlizzard;
 use Tests\Support\SeedsMarketData;
+use Tests\Support\SeedsUserRows;
 use Tests\TestCase;
 
 class ReconcileTest extends TestCase
@@ -24,6 +25,7 @@ class ReconcileTest extends TestCase
     use FakesBlizzard;
     use RefreshDatabase;
     use SeedsMarketData;
+    use SeedsUserRows;
 
     private const T = 1_791_823_860; // 2026-10-12 16:51 UTC
 
@@ -36,10 +38,7 @@ class ReconcileTest extends TestCase
 
     private function candidate(User $user, string $ref, int $qty, int $cost = 5000, int $at = self::T, int $item = 100): int
     {
-        return DB::table('tsm_buy_candidates')->insertGetId([
-            'user_id' => $user->id, 'tsm_ref' => sha1($ref), 'realm' => 'Realm', 'item_id' => $item,
-            'qty' => $qty, 'cost_copper' => $cost, 'at' => Utc::sql($at), 'status' => 'pending',
-        ]);
+        return $this->seedCandidate($user, $item, $qty, $cost, $at, $ref);
     }
 
     private function buy(User $user, int $qty, int $at): void
@@ -61,6 +60,14 @@ class ReconcileTest extends TestCase
         // Newest first; ties by id, descending.
         $this->assertSame([100, 7, 200], array_column($rows, 'qty'));
         $this->assertSame([false, false, true], array_column($rows, 'double'));
+    }
+
+    public function test_the_unit_price_is_the_floored_per_unit_cost(): void
+    {
+        $user = $this->user();
+        $this->candidate($user, 'uneven', 3, 1000);
+
+        $this->assertSame(333, app(ReconcileService::class)->pending($user)[0]['unit']);
     }
 
     public function test_pages_past_matched_candidates_and_stops_at_the_limit(): void
@@ -88,10 +95,7 @@ class ReconcileTest extends TestCase
     public function test_a_csv_buy_covers_candidates_at_a_similar_price_whatever_the_quantity(): void
     {
         $user = $this->user();
-        DB::table('trades')->insert([
-            'user_id' => $user->id, 'item_id' => 100, 'traded_at' => Utc::sql(self::T), 'qty' => 459, 'cost_copper' => 459 * 4500,
-            'side' => 'buy', 'source' => 'csv', 'created_at' => now(), 'updated_at' => now(),
-        ]);
+        $this->seedBuy($user, 100, 459, 459 * 4500, self::T, extra: ['source' => 'csv']);
         $this->candidate($user, 'same-price', 906, 906 * 4600);
         $this->candidate($user, 'dearer', 906, 906 * 6000);
         $this->candidate($user, 'later', 906, 906 * 4500, self::T + 601);

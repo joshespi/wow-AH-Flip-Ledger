@@ -155,14 +155,15 @@ class ItemNameLookupTest extends TestCase
         foreach (range(1, 10) as $i) {
             $this->seedItem(100 + $i, "Ore {$i}");
         }
-        $picker = Livewire::actingAs(User::factory()->create())->test(Trades::class)->instance();
+        $box = Livewire::actingAs(User::factory()->create())->test(Trades::class);
+        $picker = fn (string $text) => $box->set('item', $text)->instance()->itemPicker($text);
 
         foreach (['i:0', '99999999999'] as $bad) {
-            $this->assertSame(['selected' => null, 'choices' => []], array_intersect_key($picker->itemPicker($bad), ['selected' => 0, 'choices' => 0]), $bad);
+            $this->assertSame(['selected' => null, 'choices' => []], array_intersect_key($picker($bad), ['selected' => 0, 'choices' => 0]), $bad);
         }
-        $this->assertSame([], $picker->itemPicker('o')['choices'], 'one letter searches nothing');
-        $this->assertCount(8, $picker->itemPicker('ore')['choices']);
-        $this->assertSame('Ore 3', $picker->itemPicker('i:103')['selected']['name']);
+        $this->assertSame([], $picker('o')['choices'], 'one letter searches nothing');
+        $this->assertCount(8, $picker('ore')['choices']);
+        $this->assertSame('Ore 3', $picker('i:103')['selected']['name']);
     }
 
     public function test_the_item_box_still_suggests_while_a_buy_is_edited(): void
@@ -173,5 +174,35 @@ class ItemNameLookupTest extends TestCase
 
         Livewire::actingAs($user)->test(Trades::class)
             ->call('edit', $trade->id)->set('item', 'or')->assertSee('Suggested items');
+    }
+
+    public function test_only_the_box_that_changed_searches_the_catalog(): void
+    {
+        $this->seedItem(100, 'Ore');
+        $box = Livewire::actingAs(User::factory()->create())->test(Trades::class)->set('item', 'or')->assertSee('Suggested items');
+
+        DB::enableQueryLog();
+        $box->set('qty', '5')->assertSee('Suggested items');
+        $searches = array_filter(DB::getQueryLog(), fn (array $q) => str_contains(strtolower($q['query']), ' like '));
+        DB::disableQueryLog();
+
+        $this->assertSame([], array_values($searches), 'another field re-ran no search, and the choices stayed');
+        $this->assertSame([], $box->set('item', 'ore x')->instance()->itemPicker('ore x')['choices']);
+    }
+
+    public function test_the_craft_form_looks_up_every_entered_name_at_once(): void
+    {
+        foreach (range(1, 5) as $i) {
+            $this->seedItem(100 + $i, "Ore {$i}");
+        }
+        $box = Livewire::actingAs(User::factory()->create())->test(Trades::class)
+            ->set('ingredients', array_map(fn ($i) => ['item' => 'i:'.(100 + $i), 'qty' => '1', 'vendor' => false, 'price' => ''], range(1, 5)));
+
+        DB::enableQueryLog();
+        $box->set('made', '2')->assertSee('Ore 5');
+        $lookups = array_filter(DB::getQueryLog(), fn (array $q) => str_starts_with($q['query'], 'select "name", "item_id" from "user_item_names"'));
+        DB::disableQueryLog();
+
+        $this->assertCount(1, $lookups, 'one name lookup for five boxes');
     }
 }

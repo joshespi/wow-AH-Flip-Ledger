@@ -30,4 +30,15 @@ class MarketStatsTest extends TestCase
         $this->assertSame(3, MarketStats::minDays());
         $this->assertTrue(MarketStats::ready((object) ['days_of_data' => 3]));
     }
+
+    public function test_numbers_gates_every_derived_column(): void
+    {
+        $min = MarketStats::minDays();
+        $row = fn (int $days) => (object) ['days_of_data' => $days, 'recent' => '10', 'typical' => '20', 'hist60' => null, 'sold_per_day_est' => '3'];
+
+        $this->assertSame(['recent' => 10, 'typical' => 20, 'hist60' => null, 'sold' => 3], MarketStats::numbers($row($min)));
+        $this->assertSame(['recent' => null, 'typical' => null, 'hist60' => null, 'sold' => null], MarketStats::numbers($row($min - 1)));
+        $this->assertSame(['recent' => null, 'typical' => null, 'hist60' => null, 'sold' => null], MarketStats::numbers(null));
+        $this->assertNull(MarketStats::numbers((object) ['days_of_data' => $min, 'recent' => '10'])['hist60'], 'a column the row lacks is null');
+    }
 }

@@ -25,7 +25,7 @@ use Livewire\WithPagination;
 class Trades extends Component
 {
     use PicksItems;
-    use ReportsErrors;
+    use ReportsErrors { attempt as private attemptAction; }
     use WithPagination;
 
     private const PER_PAGE = 25;
@@ -180,7 +180,12 @@ class Trades extends Component
         });
     }
 
-    #[Computed]
+    /**
+     * Units held at the craft time, for the ingredient boxes. A full ledger replay, so it is kept
+     * across round trips and dropped when the craft time changes or this page writes; a write made
+     * elsewhere shows after at most 5 minutes (only a hint: saveCraft checks the real stock).
+     */
+    #[Computed(persist: true, seconds: 300)]
     public function craftStock(): array
     {
         $user = auth()->user();
@@ -261,6 +266,32 @@ class Trades extends Component
         $ingredient['item'] = 'i:'.$id;
         $price = $ingredient['vendor'] ? ($this->craftVendorPrices[$id] ?? $this->listedVendorPrice($id)) : null;
         $ingredient['price'] = $price === null ? '' : Money::fmt($price);
+    }
+
+    protected function pickerBoxes(): array
+    {
+        $boxes = ['item' => $this->item, 'product' => $this->product];
+
+        foreach ($this->ingredients as $n => $ingredient) {
+            $boxes["ingredients.{$n}.item"] = $ingredient['item'] ?? '';
+        }
+
+        return $boxes;
+    }
+
+    public function updatedCraftTime(): void
+    {
+        unset($this->craftStock);
+    }
+
+    /** ReportsErrors::attempt(), then drops the kept stock: the action may have changed it. */
+    protected function attempt(string $errorKey, callable $action): bool
+    {
+        try {
+            return $this->attemptAction($errorKey, $action);
+        } finally {
+            unset($this->craftStock);
+        }
     }
 
     public function updatingIngredients(mixed $value, ?string $key): void
@@ -455,7 +486,22 @@ class Trades extends Component
 
         $recipes = Recipe::ownedBy($user)->inGame($game)->orderBy('name')->get(['id', 'name']);
 
+        $this->primeCraftPickerNames();
+
         return view('livewire.trades', ['rows' => $rows, 'user' => $user, 'recipes' => $recipes]);
+    }
+
+    /** One name lookup for every item box on the page: entered ids and what the craft boxes offer. */
+    private function primeCraftPickerNames(): void
+    {
+        $ids = array_map(fn ($v) => ItemName::bareId(trim((string) $v)), array_values($this->pickerBoxes()));
+        $vendor = array_filter(array_column($this->ingredients, 'vendor'));
+
+        $this->primePickerNames([
+            ...$ids,
+            ...array_keys($this->craftStock),
+            ...($vendor === [] ? [] : array_keys($this->craftVendorPrices)),
+        ]);
     }
 
     private function resetForm(): void

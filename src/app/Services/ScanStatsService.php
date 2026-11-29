@@ -7,6 +7,7 @@ use App\Support\Bounds;
 use App\Support\Bulk;
 use App\Support\MarketStats;
 use App\Support\Rows;
+use App\Support\Samples;
 use App\Support\Stats;
 use App\Support\Utc;
 use Illuminate\Database\Query\Builder;
@@ -22,22 +23,17 @@ use Illuminate\Support\LazyCollection;
  */
 class ScanStatsService
 {
-    /** A scan's clock is the player's PC: allow a little skew, never a future anchor. */
-    private const FUTURE_SLACK = Utc::HOUR;
-
     /**
-     * Stores the valid rows of an upload's price scans, one per item per hour. The addon keeps the
-     * newest scan of an hour, so a later upload replaces what an earlier one stored for that hour.
+     * Stores the valid rows of an upload's price scans, one per item per hour. The newest scan of an
+     * hour wins, in the file and against what an earlier upload stored (`scanned_at`), so an older
+     * file cannot replace a newer scan.
      *
      * @param  list<array<string, string>>  $rows  the parser's rows: time, itemString, floor, quantity, auctions
-     * @return array{seen: int}
+     * @return array{seen: int} seen: valid scans in the file (one per item and hour), written or not
      */
     public function store(User $user, string $game, array $rows, ?int $now = null): array
     {
-        $out = [];
-        $newest = [];
-
-        foreach ($rows as $r) {
+        $newest = Samples::newest($rows, function (array $r) use ($user, $game, $now): ?array {
             $time = Bounds::count($r['time'] ?? null);
             $item = Bounds::count(substr($r['itemString'] ?? '', 2));
             $floor = Bounds::count($r['floor'] ?? null);
@@ -46,27 +42,19 @@ class ScanStatsService
 
             if ($time === null || $item === null || $floor === null || $qty === null || $auctions === null
                 || ! Bounds::validItemId($item) || ! Bounds::validPrice($floor, 1) || $qty < 1
-                || ! Bounds::plausibleTime($time, self::FUTURE_SLACK, $now)) {
-                continue;
+                || ! Bounds::plausibleTime($time, Bounds::SAMPLE_CLOCK_SLACK, $now)) {
+                return null;
             }
 
-            $hour = intdiv($time, Utc::HOUR) * Utc::HOUR;
-            $key = $hour.':'.$item;
+            $hour = Utc::sql(intdiv($time, Utc::HOUR) * Utc::HOUR);
 
-            // The newest scan of the hour in this file wins.
-            if (isset($newest[$key]) && $newest[$key] > $time) {
-                continue;
-            }
+            return [$hour.'|'.$item, $time, ['user_id' => $user->id, 'region' => $user->region, 'game' => $game, 'taken_at' => $hour,
+                'scanned_at' => Utc::sql($time), 'item_id' => $item, 'floor' => $floor, 'quantity' => $qty, 'num_auctions' => $auctions]];
+        });
 
-            $newest[$key] = $time;
-            $out[$key] = ['user_id' => $user->id, 'region' => $user->region, 'game' => $game, 'taken_at' => Utc::sql($hour),
-                'item_id' => $item, 'floor' => $floor, 'quantity' => $qty, 'num_auctions' => $auctions];
-        }
+        Bulk::upsertNewer('scan_prices', Samples::rows($newest), ['user_id', 'region', 'game', 'taken_at', 'item_id'], ['floor', 'quantity', 'num_auctions'], 'scanned_at');
 
-        $rows = array_values($out);
-        Bulk::upsert('scan_prices', $rows, ['user_id', 'region', 'game', 'taken_at', 'item_id'], ['floor', 'quantity', 'num_auctions']);
-
-        return ['seen' => count($rows)];
+        return ['seen' => count($newest)];
     }
 
     /**
@@ -162,7 +150,7 @@ class ScanStatsService
         $out = [];
 
         foreach ($rows as $r) {
-            $out[substr((string) $r->taken_at, 0, 10)][] = (int) $r->floor;
+            $out[Utc::dayOf((string) $r->taken_at)][] = (int) $r->floor;
         }
 
         return $out;

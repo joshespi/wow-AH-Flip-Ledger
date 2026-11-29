@@ -39,35 +39,30 @@
                     </button>
                 @endforeach
             </div>
-            <div class="relative mt-4 h-64">
-                <canvas x-ref="canvas" role="img" aria-label="{{ __('Daily counts for the last 30 days') }}"></canvas>
-            </div>
+            <x-chart class="relative mt-4 h-64" :label="__('Daily counts for the last 30 days')" />
 
             <details class="mt-4 text-sm">
                 <summary class="cursor-pointer text-ink-secondary">{{ __('Show as a table') }}</summary>
-                <x-table-scroll class="mt-2 max-h-80" :label="__('Daily activity')">
-                    <table class="data-table data-table-sticky">
-                        <caption class="sr-only">{{ __('Daily counts for the last 30 days') }}</caption>
-                        <thead>
+                <x-table class="mt-2 max-h-80" :label="__('Daily activity')" :caption="__('Daily counts for the last 30 days')" sticky>
+                    <thead>
+                        <tr>
+                            <th scope="col">{{ __('Day') }}</th>
+                            @foreach ($chart['series'] as $s)
+                                <th scope="col" class="num">{{ $s['label'] }}</th>
+                            @endforeach
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (array_reverse($days) as $d)
                             <tr>
-                                <th scope="col">{{ __('Day') }}</th>
-                                @foreach ($chart['series'] as $s)
-                                    <th scope="col" class="num">{{ $s['label'] }}</th>
+                                <td>{{ $d['day'] }}</td>
+                                @foreach (array_keys($chart['series']) as $k)
+                                    <td class="num">{{ number_format($d[$k]) }}</td>
                                 @endforeach
                             </tr>
-                        </thead>
-                        <tbody>
-                            @foreach (array_reverse($days) as $d)
-                                <tr>
-                                    <td>{{ $d['day'] }}</td>
-                                    @foreach (array_keys($chart['series']) as $k)
-                                        <td class="num">{{ number_format($d[$k]) }}</td>
-                                    @endforeach
-                                </tr>
-                            @endforeach
-                        </tbody>
-                    </table>
-                </x-table-scroll>
+                        @endforeach
+                    </tbody>
+                </x-table>
             </details>
         </div>
 

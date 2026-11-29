@@ -14,7 +14,7 @@
 <link rel="manifest" href="{{ asset('manifest.webmanifest') }}">
 <meta name="theme-color" content="#0d1015" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#f7f6f2" media="(prefers-color-scheme: light)">
-@php($blurb = __('Track your World of Warcraft auction house flips: realized profit and loss, open positions and live market prices, from your own recorded auctions or TradeSkillMaster data.'))
+@php($blurb = __('Track your World of Warcraft auction house flips: realized profit and loss, open positions and live market prices, from your own recorded auctions.'))
 <meta name="description" content="{{ $blurb }}">
 <meta property="og:site_name" content="{{ config('app.name') }}">
 <meta property="og:title" content="{{ filled($title ?? null) ? $title.' · '.config('app.name') : config('app.name') }}">

@@ -22,6 +22,34 @@ trait SeedsUserRows
         ]);
     }
 
+    /**
+     * A buy row written straight to `trades` (no TradesService checks, so any time or cost works).
+     *
+     * @param  array<string, mixed>  $extra  columns to add or override (side, source, note, ...)
+     * @return int the trade id
+     */
+    protected function seedBuy(User $user, int $item, int $qty, int $cost, int|string $at, string $game = Game::RETAIL, array $extra = []): int
+    {
+        return DB::table('trades')->insertGetId($extra + [
+            'user_id' => $user->id, 'game' => $game, 'item_id' => $item, 'traded_at' => is_int($at) ? Utc::sql($at) : $at,
+            'qty' => $qty, 'cost_copper' => $cost, 'side' => 'buy', 'source' => 'manual', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
+    /**
+     * A buy suggestion (`tsm_buy_candidates`) as an upload leaves it, pending unless $extra says.
+     *
+     * @param  array<string, mixed>  $extra  columns to add or override
+     * @return int the candidate id
+     */
+    protected function seedCandidate(User $user, int $item, int $qty, int $cost, int|string $at, string $ref = 'seeded', array $extra = []): int
+    {
+        return DB::table('tsm_buy_candidates')->insertGetId($extra + [
+            'user_id' => $user->id, 'tsm_ref' => sha1($ref), 'realm' => 'Realm', 'item_id' => $item,
+            'qty' => $qty, 'cost_copper' => $cost, 'at' => is_int($at) ? Utc::sql($at) : $at, 'status' => 'pending',
+        ]);
+    }
+
     /** @param  array<int, int>  $qtyByItem */
     protected function seedInventory(User $user, array $qtyByItem, int|string|null $at = null): void
     {

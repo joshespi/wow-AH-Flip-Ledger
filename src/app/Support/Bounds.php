@@ -14,6 +14,9 @@ final class Bounds
     /** Latest accepted time ahead of now; two days covers every timezone and a skewed clock. */
     public const MAX_FUTURE_SECONDS = 2 * Utc::DAY;
 
+    /** Addon samples (gold, scans) carry the player's PC clock: a little skew, never a future day. */
+    public const SAMPLE_CLOCK_SLACK = Utc::HOUR;
+
     // Money and quantity limits keep qty x price inside a signed 64-bit integer (copper).
     public const MAX_QTY = 10_000_000;
 
@@ -24,6 +27,9 @@ final class Bounds
     public const MAX_COST = 1_000_000_000_000;
 
     public const MAX_INVENTORY = 1_000_000_000_000;
+
+    /** A day's gold over every character and the warband bank: 1,000,000,000 gold. */
+    public const MAX_GOLD = 10_000_000_000_000;
 
     public const MAX_ITEM_ID = 999_999_999;
 

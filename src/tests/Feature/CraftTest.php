@@ -10,6 +10,7 @@ use App\Services\LedgerService;
 use App\Services\PositionsService;
 use App\Services\TradesService;
 use App\Support\Money;
+use App\Support\Utc;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use InvalidArgumentException;
@@ -524,6 +525,56 @@ class CraftTest extends TestCase
             'side' => Trade::SIDE_BUY,
             'source' => Trade::SOURCE_CRAFT,
         ]);
+    }
+
+    public function test_searches_are_kept_by_query_while_some_box_shows_it(): void
+    {
+        $user = $this->crafted();
+
+        $page = Livewire::actingAs($user)->test(Trades::class)
+            ->set('product', 'Pot')
+            ->set('ingredients.0.item', 'Vi')
+            ->set('item', 'Or');
+
+        $this->assertSame(['Pot', 'Vi', 'Or'], array_keys($page->get('pickerSearches')));
+        $this->assertSame([400 => 'Potion'], $page->get('pickerSearches')['Pot'], 'typing elsewhere kept it');
+
+        $page->set('product', 'i:400');
+        $this->assertArrayNotHasKey('Pot', $page->get('pickerSearches'), 'an id needs no search');
+
+        $page->call('addCraftRow')->set('ingredients.1.item', 'Or')->call('removeCraftRow', 0);
+        $this->assertSame(['Or'], array_keys($page->get('pickerSearches')), 'a removed row drops its search');
+
+        $page->call('pickCraftItem', 400, 0)->call('pick', 400);
+        $this->assertSame([], $page->get('pickerSearches'), 'a pick set server-side drops it too');
+    }
+
+    public function test_the_stock_replay_is_kept_until_the_craft_time_changes_or_the_page_writes(): void
+    {
+        $user = $this->crafted();
+        $positions = new class(app(LedgerService::class)) extends PositionsService
+        {
+            public int $replays = 0;
+
+            public function stockForCraft(User $user, int $ts, string $game, int|array|null $items = null): array
+            {
+                $this->replays++;
+
+                return parent::stockForCraft($user, $ts, $game, $items);
+            }
+        };
+        $this->instance(PositionsService::class, $positions);
+
+        $page = Livewire::actingAs($user)->test(Trades::class)
+            ->set('note', 'a')
+            ->set('ingredients.0.qty', '2');
+        $this->assertSame(1, $positions->replays, 'other boxes reuse it');
+
+        $page->set('craftTime', $user->inputTime(self::T + 3 * Utc::HOUR, seconds: true))->set('made', '1');
+        $this->assertSame(2, $positions->replays, 'a new craft time replays');
+
+        $page->call('addCraftRow');
+        $this->assertSame(3, $positions->replays, 'an action replays');
     }
 
     public function test_the_form_can_use_stock_bought_earlier_in_the_same_minute(): void

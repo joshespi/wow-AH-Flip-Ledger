@@ -10,14 +10,20 @@ local function onTooltip(tooltip, data)
         return
     end
 
-    local vendor
+    -- The game's Sell Price line is missing on AH listings: add the unit price there. A Sell
+    -- Price line without a price gets nothing.
+    local sellLine, stackTotal = false, nil
     if type(data.lines) == "table" and Enum and Enum.TooltipDataLineType then
         for _, line in ipairs(data.lines) do
             if line.type == Enum.TooltipDataLineType.SellPrice then
-                vendor = ns.vendorLine(data.id, line.price)
+                sellLine, stackTotal = true, type(line.price) == "number" and line.price or nil
                 break
             end
         end
+    end
+    local vendor = nil
+    if not sellLine or stackTotal then
+        vendor = ns.vendorLine(data.id, stackTotal)
     end
 
     local lines = ns.tooltipLines(data.id)
@@ -27,9 +33,10 @@ local function onTooltip(tooltip, data)
 
     tooltip:AddLine(" ")
 
-    local function double(l)
+    local label = ns.COLOR.label
+    local function double(l, indent)
         local c = ns.color(l[3])
-        tooltip:AddDoubleLine(l[1], l[2], 0.8, 0.8, 0.8, c[1], c[2], c[3])
+        tooltip:AddDoubleLine((indent or "") .. l[1], l[2], label[1], label[2], label[3], c[1], c[2], c[3])
     end
 
     if vendor then
@@ -37,9 +44,15 @@ local function onTooltip(tooltip, data)
     end
 
     if lines then
-        tooltip:AddLine("WoW Flip Ledger", unpack(ns.COLOR.blue))
+        tooltip:AddLine("WoW Flip Ledger", unpack(ns.COLOR.gold))
+        local group = "position"
         for _, l in ipairs(lines) do
-            double(l)
+            -- Own records get a subheading so "Sold"/"Bought" read as yours, not the market's.
+            if l[4] == "history" and group ~= "history" then
+                group = "history"
+                tooltip:AddLine("  Your AH history", unpack(ns.COLOR.subhead))
+            end
+            double(l, group == "history" and "    " or "  ")
         end
     end
 end

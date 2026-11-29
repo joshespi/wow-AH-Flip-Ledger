@@ -57,6 +57,21 @@ final class MarketStats
     /** A derived column as an int, or null while the item is still collecting data (or has no value). */
     public static function derived(?object $stat, string $column): ?int
     {
-        return self::ready($stat) && $stat->{$column} !== null ? (int) $stat->{$column} : null;
+        return self::ready($stat) && ($stat->{$column} ?? null) !== null ? (int) $stat->{$column} : null;
+    }
+
+    /**
+     * Every derived number of a stats row, each null while collecting data.
+     *
+     * @return array{recent: ?int, typical: ?int, hist60: ?int, sold: ?int} sold is units per day
+     */
+    public static function numbers(?object $stat): array
+    {
+        return [
+            'recent' => self::derived($stat, 'recent'),
+            'typical' => self::derived($stat, 'typical'),
+            'hist60' => self::derived($stat, 'hist60'),
+            'sold' => self::derived($stat, 'sold_per_day_est'),
+        ];
     }
 }

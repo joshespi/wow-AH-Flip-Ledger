@@ -92,19 +92,18 @@ final class ItemName
      * Items whose shown name (forUser()'s: the user's own for the game, else the retail catalog)
      * contains $query, case-insensitively, by name then id. The rule every item box suggests by.
      *
-     * @param  list<int>  $exclude
      * @return array<int, string>
      */
-    public static function search(User $user, string $game, string $query, int $limit, array $exclude = []): array
+    public static function search(User $user, string $game, string $query, int $limit): array
     {
         $pattern = Sql::like(trim($query));
         $personal = DB::table('user_item_names')->ownedBy($user)->inGame($game);
         $matches = (clone $personal)->whereRaw(Sql::likeSql('name'), [$pattern])
-            ->whereNotIn('item_id', $exclude)->selectRaw('item_id as id, name');
+            ->selectRaw('item_id as id, name');
 
         if (Game::hasMarket($game)) {
             $matches->unionAll(DB::table('items')->whereRaw(Sql::likeSql('name'), [$pattern])
-                ->whereNotIn('id', $exclude)->whereNotIn('id', $personal->select('item_id'))->select('id', 'name'));
+                ->whereNotIn('id', $personal->select('item_id'))->select('id', 'name'));
         }
 
         $found = [];
@@ -132,16 +131,7 @@ final class ItemName
             return $id;
         }
 
-        $name = mb_strtolower($text);
-        $personal = $user === null ? null : DB::table('user_item_names')->ownedBy($user)->inGame($game);
-        $ids = $personal === null ? [] : (clone $personal)->whereRaw('lower(name) = ?', [$name])->limit(2)->pluck('item_id')->all();
-
-        if (Game::hasMarket($game)) {
-            $catalog = DB::table('items')->whereRaw('lower(name) = ?', [$name])->pluck('id')->all();
-            $renamed = $catalog === [] || $personal === null ? [] : (clone $personal)->whereIn('item_id', $catalog)->pluck('item_id')->all();
-            $shown = array_values(array_unique([...$ids, ...array_diff($catalog, $renamed)]));
-            $ids = $shown === [] && count($catalog) === 1 ? $catalog : $shown;
-        }
+        $ids = self::candidates($user, $game, [$text])[mb_strtolower($text)];
 
         if (count($ids) !== 1) {
             throw new InvalidArgumentException($ids === []
@@ -149,7 +139,52 @@ final class ItemName
                 : "\"{$text}\" matches several items. Use its item id.");
         }
 
-        return (int) $ids[0];
+        return $ids[0];
+    }
+
+    /**
+     * resolve()'s rule for many names at once: the ids each name could mean (exactly one is a
+     * match; callers check, never guess). A few queries per chunk of names, whatever their number.
+     *
+     * @param  list<string>  $names
+     * @return array<string, list<int>> lowercased trimmed name => ids
+     */
+    public static function candidates(?User $user, string $game, array $names): array
+    {
+        $names = array_values(array_unique(array_map(fn (string $n) => mb_strtolower(trim($n)), $names)));
+        $personal = fn (): ?Builder => $user === null ? null : DB::table('user_item_names')->ownedBy($user)->inGame($game);
+        $mine = [];
+
+        if ($user !== null) {
+            foreach (array_chunk($names, Bulk::CHUNK) as $chunk) {
+                foreach ($personal()->whereRaw('lower(name) in ('.Sql::placeholders(count($chunk)).')', $chunk)->get(['item_id', 'name']) as $r) {
+                    $mine[mb_strtolower($r->name)][] = (int) $r->item_id;
+                }
+            }
+        }
+
+        $catalog = Game::hasMarket($game) ? self::idsByName($names) : [];
+        $renamed = [];
+
+        if ($user !== null && $catalog !== []) {
+            foreach (array_chunk(array_merge(...array_values($catalog)), Bulk::CHUNK) as $chunk) {
+                foreach ($personal()->whereIn('item_id', $chunk)->pluck('item_id') as $id) {
+                    $renamed[(int) $id] = true;
+                }
+            }
+        }
+
+        $out = [];
+
+        foreach ($names as $name) {
+            $cat = $catalog[$name] ?? [];
+            // The shown names: the user's own, else the catalog's. A catalog name the user's own
+            // replaced still counts when nothing shows it and only one catalog item has it.
+            $shown = array_values(array_unique([...$mine[$name] ?? [], ...array_filter($cat, fn (int $id) => ! isset($renamed[$id]))]));
+            $out[$name] = $shown === [] && count($cat) === 1 ? $cat : $shown;
+        }
+
+        return $out;
     }
 
     /**

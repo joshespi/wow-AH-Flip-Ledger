@@ -10,15 +10,13 @@ use PHPUnit\Framework\TestCase;
 class TradesCsvParserTest extends TestCase
 {
     private const NAMES = [
-        'i:1' => 'Practically Pork',
-        'i:2' => 'Void-Tempered Leather',
-        'i:3' => 'Void-Tempered Leather',
-        'p:9' => 'Pet',
+        'practically pork' => [1],
+        'void-tempered leather' => [2, 3],
     ];
 
     private function parse(string $csv, string $tz = 'UTC'): array
     {
-        return (new TradesCsvParser)->parse($csv, self::NAMES, new DateTimeZone($tz));
+        return (new TradesCsvParser)->parse($csv, fn () => self::NAMES, new DateTimeZone($tz));
     }
 
     public function test_reads_ids_names_and_gold_text(): void
@@ -122,5 +120,17 @@ class TradesCsvParserTest extends TestCase
     public function test_blank_lines_are_skipped(): void
     {
         $this->assertCount(1, $this->parse("time,item,qty,cost\n\n2026-10-12T10:51Z,i:1,1,1\n\n"));
+    }
+
+    public function test_more_rows_than_the_cap_are_refused_and_blank_lines_do_not_count(): void
+    {
+        $row = "2026-10-12T10:51Z,i:1,1,1\n";
+        $parse = fn (string $csv) => (new TradesCsvParser)->parse($csv, fn () => self::NAMES, new DateTimeZone('UTC'), 2);
+
+        $this->assertCount(2, $parse("time,item,qty,cost\n{$row}\n\n{$row}"));
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Too many rows. Import at most 2 trades at a time.');
+        $parse("time,item,qty,cost\n{$row}{$row}{$row}");
     }
 }

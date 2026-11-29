@@ -258,10 +258,7 @@ class PositionsService
         $floor = $held > 0 && $stat !== null ? (int) $stat->floor : null;
         $days = $stat !== null ? (int) $stat->days_of_data : 0;
         $ready = MarketStats::ready($stat);
-        $derived = fn (string $column) => MarketStats::derived($stat, $column);
-
-        $typical = $derived('typical');
-        $sold = $derived('sold_per_day_est');
+        ['recent' => $recent, 'typical' => $typical, 'hist60' => $hist60, 'sold' => $sold] = MarketStats::numbers($stat);
 
         $priced = $floor > 0;
         $value = $priced ? Money::round($held * $floor * $cut) : null;
@@ -280,9 +277,9 @@ class PositionsService
             ownRevenue: $a['orev'],
             costBasis: $a['cost'],
             floor: $floor,
-            recent: $derived('recent'),
+            recent: $recent,
             typical: $typical,
-            hist60: $derived('hist60'),
+            hist60: $hist60,
             soldPerDay: $sold,
             daysOfData: $days,
             statsReady: $ready,
@@ -307,16 +304,17 @@ class PositionsService
      * Floor value and unrealized P/L are null for a game with no Blizzard feed until a scan has priced something.
      *
      * @param  list<PositionRow>  $rows
-     * @return array{realized: int, stock_cost: int, stock_at_floor: ?int, unrealized: ?int, own_stock_sales: int, unpriced_items: int, deposits_lost: int}
+     * @return array{realized: int, stock_cost: int, stock_at_floor: ?int, unrealized: ?int, own_stock_sales: int, unpriced_items: int, deposits_lost: int, net_worth_stock: int}
      */
     private function summary(array $rows, string $game): array
     {
-        $s = ['realized' => 0, 'stock_cost' => 0, 'stock_at_floor' => 0, 'unrealized' => 0, 'own_stock_sales' => 0, 'unpriced_items' => 0, 'deposits_lost' => 0];
+        $s = ['realized' => 0, 'stock_cost' => 0, 'stock_at_floor' => 0, 'unrealized' => 0, 'own_stock_sales' => 0, 'unpriced_items' => 0, 'deposits_lost' => 0, 'net_worth_stock' => 0];
 
         foreach ($rows as $r) {
             $s['realized'] += $r->realized;
             $s['stock_cost'] += $r->costBasis;
             $s['own_stock_sales'] += $r->ownRevenue;
+            $s['net_worth_stock'] += $r->valueAtFloor ?? $r->costBasis;
 
             if ($r->valueAtFloor !== null) {
                 $s['stock_at_floor'] += $r->valueAtFloor;

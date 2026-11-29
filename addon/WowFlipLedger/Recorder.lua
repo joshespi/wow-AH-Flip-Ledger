@@ -24,7 +24,7 @@ ns.MAX_LOTS = 2000
 local LOT_DAYS = 40
 
 local AUCTION_MAIL_DAYS = 30
-local DAY = 86400
+local DAY = ns.DAY
 local floor = math.floor
 
 local function clean(s)
@@ -130,8 +130,6 @@ end
 
 -- Items by name -------------------------------------------------------------------------------
 
-local itemName = (C_Item and C_Item.GetItemNameByID) or GetItemInfo
-
 -- Ids already learned this session (scans see the same items over and over), for the current db.
 local learned, learnedIn = {}, nil
 
@@ -149,7 +147,7 @@ function ns.learn(id, name)
         return
     end
 
-    name = name or (itemName and itemName(id))
+    name = name or ns.clientItemName(id)
     if type(name) ~= "string" or name == "" then
         return
     end
@@ -217,6 +215,7 @@ local function trim(d)
         kept[#kept + 1] = d.events[i]
     end
     d.events = kept
+    ns.forgetDecoded()
 end
 
 function ns.addEvent(kind, t, realm, id, qty, a, b)
@@ -643,8 +642,8 @@ function ns.recorderStatus()
     end
 
     return string.format(
-        "Recording: %d buys, %d sales, %d expired, %d cancelled; %d deposits lost recorded (%d expired/cancelled had no or only a partly matching post); %d sales waiting on an item name; %d records waiting on a realm; %d buys missed. Client %s (%s), interface %s, project %s, auction house API %s.",
-        counts.buy, counts.sale, counts.expired, counts.cancelled, counts.deposit, d.depositMissed, #d.unresolved, #d.pendingRealm, d.missed,
+        "Recording: %d buys, %d sales, %d expired, %d cancelled; %d deposits lost recorded (%d expired/cancelled had no or only a partly matching post); %d sales waiting on an item name; %d records waiting on a realm; %d buys missed; gold kept for %d days. Client %s (%s), interface %s, project %s, auction house API %s.",
+        counts.buy, counts.sale, counts.expired, counts.cancelled, counts.deposit, d.depositMissed, #d.unresolved, #d.pendingRealm, d.missed, #(d.gold or {}),
         tostring(c.version), tostring(c.build), tostring(c.toc), tostring(c.project), c.ah and "present" or "missing"
     )
 end

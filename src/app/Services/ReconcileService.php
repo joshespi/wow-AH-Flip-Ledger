@@ -44,7 +44,7 @@ class ReconcileService
     /**
      * Newest first, capped at LIMIT.
      *
-     * @return list<array{id: int, item_id: int, name: ?string, qty: int, cost: int, at: int, double: bool}>
+     * @return list<array{id: int, item_id: int, name: ?string, qty: int, cost: int, unit: ?int, at: int, double: bool}>
      */
     public function pending(User $user, string $game = Game::RETAIL): array
     {
@@ -127,6 +127,7 @@ class ReconcileService
                 'name' => $c->name,
                 'qty' => $qty,
                 'cost' => (int) $c->cost_copper,
+                'unit' => $qty > 0 ? Money::unit((int) $c->cost_copper, $qty) : null,
                 'at' => $at,
                 'double' => $double,
             ];

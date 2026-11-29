@@ -6,6 +6,7 @@ use App\Models\Trade;
 use App\Models\User;
 use App\Support\Csv;
 use App\Support\Money;
+use App\Support\Utc;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -94,12 +95,17 @@ class DataExportService
                     fn ($r) => [$iso($r->at), 'i:'.$r->item_id, $r->item_name, $r->qty, $r->lost_copper, $r->realm, $r->game],
                 ],
                 'price_scans.csv' => [
-                    ['time', 'item', 'item_name', 'lowest_unit_price_copper', 'quantity', 'listings', 'region', 'game'],
+                    ['time', 'item', 'item_name', 'lowest_unit_price_copper', 'quantity', 'listings', 'region', 'game', 'scanned_at'],
                     DB::table('scan_prices')->leftJoin('items', 'items.id', '=', 'scan_prices.item_id')
                         ->ownedBy($user, 'scan_prices.user_id')->orderBy('scan_prices.taken_at')->orderBy('scan_prices.item_id')
                         ->select('scan_prices.taken_at', 'scan_prices.item_id', 'items.name as item_name', 'scan_prices.floor',
-                            'scan_prices.quantity', 'scan_prices.num_auctions', 'scan_prices.region', 'scan_prices.game')->cursor(),
-                    fn ($r) => [$iso($r->taken_at), 'i:'.$r->item_id, $r->item_name, $r->floor, $r->quantity, $r->num_auctions, $r->region, $r->game],
+                            'scan_prices.quantity', 'scan_prices.num_auctions', 'scan_prices.region', 'scan_prices.game', 'scan_prices.scanned_at')->cursor(),
+                    fn ($r) => [$iso($r->taken_at), 'i:'.$r->item_id, $r->item_name, $r->floor, $r->quantity, $r->num_auctions, $r->region, $r->game, $iso($r->scanned_at)],
+                ],
+                'gold.csv' => [
+                    ['day', 'gold_copper', 'saved_at', 'game'],
+                    DB::table('gold_days')->ownedBy($user)->orderBy('game')->orderBy('day')->select('day', 'copper', 'at', 'game')->cursor(),
+                    fn ($r) => [Utc::dayOf((string) $r->day), $r->copper, $iso($r->at), $r->game],
                 ],
                 'item_names.csv' => [
                     ['item', 'item_name', 'game'],
@@ -136,7 +142,7 @@ class DataExportService
                 'activity_days.csv' => [
                     ['day'],
                     DB::table('user_activity_days')->ownedBy($user)->orderBy('day')->select('day')->cursor(),
-                    fn ($r) => [substr((string) $r->day, 0, 10)],
+                    fn ($r) => [Utc::dayOf((string) $r->day)],
                 ],
             ];
 
@@ -210,7 +216,10 @@ class DataExportService
             cancelled.csv        Cancelled auctions.
             deposits.csv         Auction deposits lost on expired or cancelled auctions (from the addon).
             price_scans.csv      Auction house prices your addon saw in Forever and Classic, one row per
-                                 item per hour (listings is 0 when only the browse list was seen).
+                                 item per hour (listings is 0 when only the browse list was seen;
+                                 scanned_at is when in that hour the scan was taken).
+            gold.csv             Your total gold (every character plus the warband bank) as your addon
+                                 saved it, one row per day (UTC) per game.
             item_names.csv       Item names your addon learned in Forever and Classic (kept for your account only).
             buy_suggestions.csv  TSM's own buy log rows, kept only as suggestions to reconcile.
             watchlist.csv        Your watchlist and targets (copper per unit).

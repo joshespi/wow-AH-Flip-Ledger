@@ -41,6 +41,15 @@ trait SeedsMarketData
         }
     }
 
+    /** One day of the Blizzard rollup (`price_daily`); the low floor defaults to the median. */
+    protected function seedDaily(int $item, string $day, int $median, ?int $min = null, string $region = 'us', int $samples = 1): void
+    {
+        DB::table('price_daily')->insert([
+            'region' => $region, 'day' => $day, 'item_id' => $item, 'floor_min' => $min ?? $median, 'floor_median' => $median,
+            'qty_avg' => 1, 'auctions_avg' => 1, 'samples' => $samples,
+        ]);
+    }
+
     /** A finished price fetch: `$snapshotAt` is Blizzard's own time, `$finishedAt` ours. */
     protected function seedFetchRun(string $status, int $finishedAt, ?int $snapshotAt = null, string $region = 'us'): void
     {

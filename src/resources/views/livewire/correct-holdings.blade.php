@@ -26,11 +26,9 @@
                                 @endif
                             </p>
                         </div>
-                        <div class="grow sm:grow-0">
-                            <x-input-label for="c-note" :value="__('Note (optional)')" />
-                            <input id="c-note" type="text" maxlength="{{ \App\Support\Bounds::MAX_NOTE }}" wire:model="note" class="mt-1 block w-full sm:w-64 field text-sm">
+                        <x-field class="grow sm:grow-0 sm:w-64" id="c-note" :label="__('Note (optional)')" maxlength="{{ \App\Support\Bounds::MAX_NOTE }}" wire:model="note">
                             <p class="mt-1 text-xs">&nbsp;</p>
-                        </div>
+                        </x-field>
                     </div>
 
                     <fieldset>
@@ -60,63 +58,60 @@
                 <div>
                     <h4 class="text-sm font-medium text-ink">{{ __('Your corrections') }}</h4>
                     <x-input-error class="mt-2" :messages="$errors->get('corrections')" />
-                    <x-table-scroll class="mt-2" :label="__('Holding corrections')">
-                        <table class="data-table">
-                            <caption class="sr-only">{{ __('Your corrections for this item, newest first.') }}</caption>
-                            <thead>
-                                <tr>
-                                    <th scope="col">{{ __('When') }}</th>
-                                    <th scope="col">{{ __('Kind') }}</th>
-                                    <th scope="col" class="num">{{ __('Removed') }}</th>
-                                    <th scope="col">{{ __('Note') }}</th>
-                                    <th scope="col"><span class="sr-only">{{ __('Actions') }}</span></th>
+                    <x-table class="mt-2" :label="__('Holding corrections')" :caption="__('Your corrections for this item, newest first.')">
+                        <thead>
+                            <tr>
+                                <th scope="col">{{ __('When') }}</th>
+                                <th scope="col">{{ __('Kind') }}</th>
+                                <th scope="col" class="num">{{ __('Removed') }}</th>
+                                <th scope="col">{{ __('Note') }}</th>
+                                <th scope="col"><span class="sr-only">{{ __('Actions') }}</span></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach ($corrections as $c)
+                                <tr wire:key="c{{ $c->id }}{{ $editing === $c->id ? '-edit' : '' }}">
+                                    <td><x-time :at="$c->traded_at" /></td>
+                                @if ($editing === $c->id)
+                                    <td>
+                                        <select wire:model="editReason" aria-label="{{ __('Kind') }}" class="field text-sm">
+                                            @foreach (\App\Models\Trade::HOLDING_CORRECTIONS as $side)
+                                                <option value="{{ $side }}">{{ \App\Models\Trade::correctionLabel($side) }}</option>
+                                            @endforeach
+                                        </select>
+                                    </td>
+                                    <td class="num">
+                                        <input type="text" inputmode="numeric" wire:model="editQty" wire:keydown.enter="saveEdit" aria-label="{{ __('Removed') }}" class="w-24 field text-sm num text-end">
+                                    </td>
+                                    <td>
+                                        <input type="text" maxlength="{{ \App\Support\Bounds::MAX_NOTE }}" wire:model="editNote" wire:keydown.enter="saveEdit" aria-label="{{ __('Note') }}" class="w-full min-w-40 field text-sm">
+                                    </td>
+                                    <td class="text-end space-x-3">
+                                        <button type="button" wire:click="saveEdit" wire:loading.attr="disabled" wire:target="saveEdit" class="link text-sm">{{ __('Save') }}</button>
+                                        <button type="button" wire:click="cancel" class="link text-sm">{{ __('Cancel') }}</button>
+                                    </td>
+                                @else
+                                    <td>
+                                        {{ \App\Models\Trade::correctionLabel($c->side) }}
+                                        @if (($proceeds = \App\Models\Trade::proceeds($c->side, (int) $c->cost_copper)) !== null)
+                                            <span class="ms-1 text-ink-secondary">{{ __('for') }} <x-money :copper="$proceeds" /></span>
+                                        @endif
+                                    </td>
+                                    <td class="num">{{ number_format($c->qty) }}</td>
+                                    <td class="text-ink-secondary">{{ $c->note }}</td>
+                                    <td class="text-end space-x-3">
+                                        @if (\App\Models\Trade::isHoldingCorrection($c->side))
+                                            <button type="button" wire:click="edit({{ $c->id }})" class="link text-sm">{{ __('Edit') }}</button>
+                                        @endif
+                                        <button type="button" wire:click="undo({{ $c->id }})" wire:confirm="{{ __('Undo this correction?') }}"
+                                                wire:loading.attr="disabled" wire:target="undo"
+                                                class="link-danger text-sm">{{ __('Undo') }}</button>
+                                    </td>
+                                @endif
                                 </tr>
-                            </thead>
-                            <tbody>
-                                @foreach ($corrections as $c)
-                                    <tr wire:key="c{{ $c->id }}{{ $editing === $c->id ? '-edit' : '' }}">
-                                        <td><x-time :at="$c->traded_at" /></td>
-                                    @if ($editing === $c->id)
-                                        <td>
-                                            <select wire:model="editReason" aria-label="{{ __('Kind') }}" class="field text-sm">
-                                                @foreach (\App\Models\Trade::HOLDING_CORRECTIONS as $side)
-                                                    <option value="{{ $side }}">{{ \App\Models\Trade::correctionLabel($side) }}</option>
-                                                @endforeach
-                                            </select>
-                                        </td>
-                                        <td class="num">
-                                            <input type="text" inputmode="numeric" wire:model="editQty" wire:keydown.enter="saveEdit" aria-label="{{ __('Removed') }}" class="w-24 field text-sm num text-end">
-                                        </td>
-                                        <td>
-                                            <input type="text" maxlength="{{ \App\Support\Bounds::MAX_NOTE }}" wire:model="editNote" wire:keydown.enter="saveEdit" aria-label="{{ __('Note') }}" class="w-full min-w-40 field text-sm">
-                                        </td>
-                                        <td class="text-end space-x-3">
-                                            <button type="button" wire:click="saveEdit" wire:loading.attr="disabled" wire:target="saveEdit" class="link text-sm">{{ __('Save') }}</button>
-                                            <button type="button" wire:click="cancel" class="link text-sm">{{ __('Cancel') }}</button>
-                                        </td>
-                                    @else
-                                        <td>
-                                            {{ \App\Models\Trade::correctionLabel($c->side) }}
-                                            @if (($proceeds = \App\Models\Trade::proceeds($c->side, (int) $c->cost_copper)) !== null)
-                                                <span class="ms-1 text-ink-secondary">{{ __('for') }} <x-money :copper="$proceeds" /></span>
-                                            @endif
-                                        </td>
-                                        <td class="num">{{ number_format($c->qty) }}</td>
-                                        <td class="text-ink-secondary">{{ $c->note }}</td>
-                                        <td class="text-end space-x-3">
-                                            @if (\App\Models\Trade::isHoldingCorrection($c->side))
-                                                <button type="button" wire:click="edit({{ $c->id }})" class="link text-sm">{{ __('Edit') }}</button>
-                                            @endif
-                                            <button type="button" wire:click="undo({{ $c->id }})" wire:confirm="{{ __('Undo this correction?') }}"
-                                                    wire:loading.attr="disabled" wire:target="undo"
-                                                    class="link-danger text-sm">{{ __('Undo') }}</button>
-                                        </td>
-                                    @endif
-                                    </tr>
-                                @endforeach
-                            </tbody>
-                        </table>
-                    </x-table-scroll>
+                            @endforeach
+                        </tbody>
+                    </x-table>
                 </div>
             @endif
             </div>

@@ -48,23 +48,20 @@
         @if ($o['audit'] === [])
             <p class="empty">{{ __('Nothing yet.') }}</p>
         @else
-            <x-table-scroll class="mt-3" :label="__('Admin activity')">
-                <table class="data-table">
-                    <caption class="sr-only">{{ __('Recent admin actions on accounts.') }}</caption>
-                    <thead><tr><th scope="col">{{ __('When') }}</th><th scope="col">{{ __('Admin') }}</th><th scope="col">{{ __('Action') }}</th><th scope="col">{{ __('Account') }}</th><th scope="col">IP</th></tr></thead>
-                    <tbody>
-                        @foreach ($o['audit'] as $a)
-                            <tr>
-                                <td><x-time :at="$a->created_at" /></td>
-                                <td>{{ $a->admin_email }}</td>
-                                <td>{{ $a->action }}</td>
-                                <td>{{ $a->target_email }}</td>
-                                <td class="text-ink-secondary">{{ $a->ip }}</td>
-                            </tr>
-                        @endforeach
-                    </tbody>
-                </table>
-            </x-table-scroll>
+            <x-table class="mt-3" :label="__('Admin activity')" :caption="__('Recent admin actions on accounts.')">
+                <thead><tr><th scope="col">{{ __('When') }}</th><th scope="col">{{ __('Admin') }}</th><th scope="col">{{ __('Action') }}</th><th scope="col">{{ __('Account') }}</th><th scope="col">IP</th></tr></thead>
+                <tbody>
+                    @foreach ($o['audit'] as $a)
+                        <tr>
+                            <td><x-time :at="$a->created_at" /></td>
+                            <td>{{ $a->admin_email }}</td>
+                            <td>{{ $a->action }}</td>
+                            <td>{{ $a->target_email }}</td>
+                            <td class="text-ink-secondary">{{ $a->ip }}</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </x-table>
         @endif
     </div>
 </x-app-layout>

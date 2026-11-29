@@ -161,10 +161,8 @@ class MarketTest extends TestCase
         $this->assertSame([], $ids('winners'));
 
         // Item 200: bought at 50, sold at 80 after the cut. Item 100: sold below cost.
-        DB::table('trades')->insert([
-            ['user_id' => $user->id, 'item_id' => 200, 'traded_at' => '2026-09-01 00:00:00', 'qty' => 10, 'cost_copper' => 500, 'side' => 'buy'],
-            ['user_id' => $user->id, 'item_id' => 100, 'traded_at' => '2026-09-01 00:00:00', 'qty' => 10, 'cost_copper' => 900, 'side' => 'buy'],
-        ]);
+        $this->seedBuy($user, 200, 10, 500, '2026-09-01 00:00:00');
+        $this->seedBuy($user, 100, 10, 900, '2026-09-01 00:00:00');
         $this->seedSale($user, 200, 10, 80, '2026-10-01 00:00:00');
         $this->seedSale($user, 100, 10, 60, '2026-10-01 00:00:00');
         $this->assertSame([200], $ids('winners'));
@@ -177,7 +175,7 @@ class MarketTest extends TestCase
         $user = $this->user();
 
         foreach ([1, 2, 3] as $i) {
-            DB::table('price_daily')->insert(['region' => $user->region, 'day' => "2026-10-0$i", 'item_id' => 100, 'floor_min' => 60, 'floor_median' => 70 + $i, 'qty_avg' => 1, 'auctions_avg' => 1, 'samples' => 1]);
+            $this->seedDaily(100, "2026-10-0$i", 70 + $i, 60, $user->region);
         }
 
         $rows = app(ScanService::class)->scan($user);

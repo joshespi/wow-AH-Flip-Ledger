@@ -43,8 +43,7 @@ class WatchlistService
                 $floor = Num::intOrNull($r->floor);
                 $buy = Num::intOrNull($r->target_buy_copper);
                 $sell = Num::intOrNull($r->target_sell_copper);
-                $recent = MarketStats::derived($r, 'recent');
-                $typical = MarketStats::derived($r, 'typical');
+                ['recent' => $recent, 'typical' => $typical, 'sold' => $sold] = MarketStats::numbers($r);
 
                 return [
                     'id' => (int) $r->id,
@@ -57,7 +56,7 @@ class WatchlistService
                     'floor' => $floor,
                     'recent' => $recent,
                     'typical' => $typical,
-                    'sold' => MarketStats::derived($r, 'sold_per_day_est'),
+                    'sold' => $sold,
                     'days' => (int) ($r->days_of_data ?? 0),
                     'ready' => $ready,
                     'at_buy' => $floor !== null && $buy !== null && $floor <= $buy,

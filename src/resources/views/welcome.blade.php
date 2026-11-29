@@ -47,7 +47,7 @@
     <div class="mt-12 grid gap-4 sm:grid-cols-3">
         <div class="card p-5">
             <h2 class="font-medium">{{ __('Your sales, recorded for you') }}</h2>
-            <p class="mt-2 text-sm text-ink-secondary">{{ __('Our in-game addon records your buys, sales, expirations and cancellations, or import TradeSkillMaster\'s saved data. Upload the saved file and it is read straight away. The file itself is never kept.') }}</p>
+            <p class="mt-2 text-sm text-ink-secondary">{{ __('Our in-game addon records your buys, sales, expirations and cancellations. Upload the saved file and it is read straight away. The file itself is never kept.') }}</p>
         </div>
         <div class="card p-5">
             <h2 class="font-medium">{{ __('Live market prices') }}</h2>

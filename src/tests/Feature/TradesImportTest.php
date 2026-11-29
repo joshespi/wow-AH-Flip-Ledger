@@ -4,8 +4,10 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use App\Services\TradesImportService;
+use App\Support\Game;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use Tests\Support\Fixtures;
 use Tests\Support\SeedsMarketData;
@@ -81,6 +83,37 @@ class TradesImportTest extends TestCase
         $this->import($user, "2026-10-12T10:51Z,practically pork,10,1,\n");
 
         $this->assertSame(100, $user->trades()->first()->item_id);
+    }
+
+    public function test_only_the_names_the_file_uses_are_looked_up(): void
+    {
+        $this->names();
+        $user = User::factory()->create();
+
+        DB::enableQueryLog();
+        $this->import($user, "2026-10-12T10:51Z,Practically Pork,10,1,\n2026-10-12T10:52Z,i:238371,1,1,\n");
+        $catalog = array_values(array_filter(DB::getQueryLog(), fn (array $q) => str_contains($q['query'], 'from "items"')));
+        DB::disableQueryLog();
+
+        $this->assertCount(1, $catalog, 'one lookup, never the whole catalog');
+        $this->assertSame(['practically pork'], $catalog[0]['bindings']);
+    }
+
+    public function test_names_resolve_by_the_games_shown_names_like_an_item_box(): void
+    {
+        $this->names();
+        $user = User::factory()->create();
+        DB::table('user_item_names')->insert([
+            ['user_id' => $user->id, 'game' => Game::FOREVER, 'item_id' => 900, 'name' => 'Practically Pork'],
+            ['user_id' => $user->id, 'game' => Game::RETAIL, 'item_id' => 201, 'name' => 'My Leather'],
+        ]);
+
+        app(TradesImportService::class)->import($user, self::HEAD."2026-10-12T10:51Z,practically pork,1,1,\n", Game::FOREVER);
+        $this->assertSame(900, $user->trades()->inGame(Game::FOREVER)->value('item_id'), 'Forever uses its own names, not the retail catalog');
+
+        $this->import($user, "2026-10-12T10:51Z,my leather,1,1,\n2026-10-12T10:52Z,void-tempered leather,1,1,\n");
+        $this->assertSame([201, 200], $user->trades()->inGame(Game::RETAIL)->orderBy('traded_at')->pluck('item_id')->all(),
+            'retail: the user\'s own name, and a catalog name now shown by one item only');
     }
 
     public function test_ambiguous_and_unknown_names_are_rejected_and_nothing_is_saved(): void

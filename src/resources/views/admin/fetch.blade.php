@@ -22,37 +22,34 @@
         @if ($runs->isEmpty())
             <p class="empty">{{ __('No fetches yet. They start once Blizzard credentials are set.') }}</p>
         @else
-            <x-table-scroll class="mt-3" :label="__('Price fetch runs')">
-                <table class="data-table">
-                    <caption class="sr-only">{{ __('Price fetch runs, newest first.') }}</caption>
-                    <thead>
+            <x-table class="mt-3" :label="__('Price fetch runs')" :caption="__('Price fetch runs, newest first.')">
+                <thead>
+                    <tr>
+                        <th scope="col">{{ __('Started') }}</th>
+                        <th scope="col">{{ __('Region') }}</th>
+                        <th scope="col">{{ __('Status') }}</th>
+                        <th scope="col" class="num">{{ __('Seconds') }}</th>
+                        <th scope="col" class="num">{{ __('Items') }}</th>
+                        <th scope="col" class="num">{{ __('Auctions') }}</th>
+                        <th scope="col">{{ __('Blizzard snapshot') }}</th>
+                        <th scope="col">{{ __('Error') }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach ($runs as $r)
                         <tr>
-                            <th scope="col">{{ __('Started') }}</th>
-                            <th scope="col">{{ __('Region') }}</th>
-                            <th scope="col">{{ __('Status') }}</th>
-                            <th scope="col" class="num">{{ __('Seconds') }}</th>
-                            <th scope="col" class="num">{{ __('Items') }}</th>
-                            <th scope="col" class="num">{{ __('Auctions') }}</th>
-                            <th scope="col">{{ __('Blizzard snapshot') }}</th>
-                            <th scope="col">{{ __('Error') }}</th>
+                            <td><x-time :at="$r->started_at" /></td>
+                            <td>{{ strtoupper($r->region) }}</td>
+                            <td><span class="{{ $r->status === 'failed' ? 'text-loss' : '' }}">{{ $r->status }}</span></td>
+                            <td class="num">{{ $r->finished_at ? $r->finished_at->diffInSeconds($r->started_at, true) : '—' }}</td>
+                            <td class="num">{{ number_format($r->items) }}</td>
+                            <td class="num">{{ number_format($r->auctions) }}</td>
+                            <td><x-time :at="$r->last_modified" /></td>
+                            <td class="text-ink-secondary break-words max-w-md">{{ $r->error }}</td>
                         </tr>
-                    </thead>
-                    <tbody>
-                        @foreach ($runs as $r)
-                            <tr>
-                                <td><x-time :at="$r->started_at" /></td>
-                                <td>{{ strtoupper($r->region) }}</td>
-                                <td><span class="{{ $r->status === 'failed' ? 'text-loss' : '' }}">{{ $r->status }}</span></td>
-                                <td class="num">{{ $r->finished_at ? $r->finished_at->diffInSeconds($r->started_at, true) : '—' }}</td>
-                                <td class="num">{{ number_format($r->items) }}</td>
-                                <td class="num">{{ number_format($r->auctions) }}</td>
-                                <td><x-time :at="$r->last_modified" /></td>
-                                <td class="text-ink-secondary break-words max-w-md">{{ $r->error }}</td>
-                            </tr>
-                        @endforeach
-                    </tbody>
-                </table>
-            </x-table-scroll>
+                    @endforeach
+                </tbody>
+            </x-table>
             <div class="mt-4">{{ $runs->links() }}</div>
         @endif
     </div>

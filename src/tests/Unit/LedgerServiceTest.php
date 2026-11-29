@@ -28,7 +28,7 @@ class LedgerServiceTest extends TestCase
     protected function setUp(): void
     {
         $this->data = (new TsmParser)->parse($this->fixture('tsm/TradeSkillMaster.lua'));
-        $this->trades = (new TradesCsvParser)->parse($this->fixture('tsm/trades.csv'), $this->data->names, new DateTimeZone('America/Denver'));
+        $this->trades = (new TradesCsvParser)->parse($this->fixture('tsm/trades.csv'), fn () => $this->data->names, new DateTimeZone('America/Denver'));
 
         $this->ledger = (new LedgerService)->build($this->trades, $this->data->rows('csvSales'));
     }

@@ -84,6 +84,26 @@ final class Game
     }
 
     /**
+     * @param  list<string>  $games
+     * @return array<string, array{token: string, dash: list<int>|null}> game => chart()
+     */
+    public static function chartStyles(array $games): array
+    {
+        return array_combine($games, array_map(self::chart(...), $games));
+    }
+
+    /**
+     * The legend names (each game and `total`) and line styles of a per-game chart.
+     *
+     * @param  list<string>  $games
+     * @return array{labels: array<string, string>, styles: array<string, array{token: string, dash: list<int>|null}>}
+     */
+    public static function chartLines(array $games): array
+    {
+        return ['labels' => self::labels($games) + ['total' => __('Total')], 'styles' => self::chartStyles($games)];
+    }
+
+    /**
      * Whether the game is backed by the shared item catalog and Blizzard's price feed (retail
      * only): the others get no market stats and never name items in the catalog.
      */

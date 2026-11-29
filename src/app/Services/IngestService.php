@@ -42,6 +42,7 @@ class IngestService
         private readonly AddonParser $addon,
         private readonly UploadGameCheck $games,
         private readonly ScanStatsService $scans,
+        private readonly GoldService $gold,
     ) {}
 
     /** One writer of a user's uploaded data at a time: ingest and undo both hold it. */
@@ -214,6 +215,11 @@ class IngestService
         // not ledger rows, so no span filter and no upload_id (undo leaves them).
         if ($addon && ! Game::hasMarket($game) && $data->rows('csvPrices') !== []) {
             $counts['prices'] = $this->scans->store($user, $game, $data->rows('csvPrices'));
+        }
+
+        // Daily gold totals: not ledger rows either (no span filter, no upload_id, undo leaves them).
+        if ($addon && $data->rows('csvGold') !== []) {
+            $counts['gold'] = $this->gold->store($user, $game, $data->rows('csvGold'));
         }
 
         if ($addon) {

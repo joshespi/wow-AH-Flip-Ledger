@@ -74,7 +74,7 @@ class SiteStatsService
         // Activity is pruned after ledger.stats.activity_days, so the oldest day only means "tracking
         // started" while it is inside the window; after that the window is full and it is null.
         $first = $this->counted('user_activity_days')->min('user_activity_days.day');
-        $first = $first === null ? null : substr((string) $first, 0, 10);
+        $first = $first === null ? null : Utc::dayOf((string) $first);
 
         return [
             'accounts' => User::counted()->count(),

@@ -103,47 +103,43 @@ class Reconcile extends Component
 
     public function acceptSelected(ReconcileService $reconcile): void
     {
-        $n = 0;
-        $ids = $this->selectedIds();
-
-        if ($ids !== [] && $this->attempt('bulk', function () use ($reconcile, $ids, &$n) {
-            $n = $reconcile->acceptMany(auth()->user(), $ids);
-        })) {
-            $this->bulkDone(count($ids), $n, ':n buy added.|:n buys added.', ':n skipped (implausible values or already handled).');
-        }
+        $this->bulk(fn (array $ids) => $reconcile->acceptMany(auth()->user(), $ids),
+            ':n buy added.|:n buys added.', ':n skipped (implausible values or already handled).');
     }
 
     public function vendorSelected(ReconcileService $reconcile): void
     {
-        $n = 0;
-        $ids = $this->selectedIds();
-
-        if ($ids !== [] && $this->attempt('bulk', function () use ($reconcile, $ids, &$n) {
-            $n = $reconcile->acceptVendoredMany(auth()->user(), $ids);
-        })) {
-            $this->bulkDone(count($ids), $n, ':n buy added and vendored.|:n buys added and vendored.',
-                ':n skipped (no vendor price known for the item, or already handled). Use Vendored on a row to set one.');
-        }
+        $this->bulk(fn (array $ids) => $reconcile->acceptVendoredMany(auth()->user(), $ids),
+            ':n buy added and vendored.|:n buys added and vendored.',
+            ':n skipped (no vendor price known for the item, or already handled). Use Vendored on a row to set one.');
     }
 
     public function ignoreSelected(ReconcileService $reconcile): void
     {
-        $n = 0;
-        $ids = $this->selectedIds();
-
-        if ($ids !== [] && $this->attempt('bulk', function () use ($reconcile, $ids, &$n) {
-            $n = $reconcile->ignoreMany(auth()->user(), $ids);
-        })) {
-            $this->bulkDone(count($ids), $n, ':n suggestion ignored.|:n suggestions ignored.');
-        }
+        $this->bulk(fn (array $ids) => $reconcile->ignoreMany(auth()->user(), $ids), ':n suggestion ignored.|:n suggestions ignored.');
     }
 
-    /** After a bulk action on $ticked ids: clears the selection and says what was done and, if given, skipped. */
-    private function bulkDone(int $ticked, int $done, string $doneText, ?string $skippedText = null): void
+    /**
+     * A bulk action on the ticked ids, through attempt(): $many does it and returns how many it
+     * handled. Then the selection is cleared and the message says what was done and, given
+     * $skippedText, what was skipped.
+     *
+     * @param  callable(list<int>): int  $many
+     */
+    private function bulk(callable $many, string $doneText, ?string $skippedText = null): void
     {
+        $ids = $this->selectedIds();
+        $done = 0;
+
+        if ($ids === [] || ! $this->attempt('bulk', function () use ($many, $ids, &$done) {
+            $done = $many($ids);
+        })) {
+            return;
+        }
+
         $this->reset('selected', 'editing');
         $this->message = trans_choice($doneText, $done, ['n' => $done])
-            .($skippedText !== null && $ticked > $done ? ' '.__($skippedText, ['n' => $ticked - $done]) : '');
+            .($skippedText !== null && count($ids) > $done ? ' '.__($skippedText, ['n' => count($ids) - $done]) : '');
     }
 
     public function selectAll(ReconcileService $reconcile, bool $skipDoubles = false): void

@@ -11,7 +11,7 @@ use App\Support\Game;
  * with anchored patterns, size, line and row caps.
  *
  * The addon writes one record per string ("kind|time|realm|item|qty|a|b"), which WoW's serializer
- * puts on its own line. Only the `events`, `prices` and `inv` lists, the `last` time and the client's
+ * puts on its own line. Only the `events`, `prices`, `gold` and `inv` lists, the `last` time and the client's
  * `interface` number (which game wrote the file) and the learned item `names` are read;
  * everything else in the file (per-character snapshots) is skipped.
  */
@@ -33,6 +33,11 @@ class AddonParser
     private const PRICE = '/^(\d{9,12})\|(\d{1,9})\|(\d{1,12})\|(\d{1,12})\|(\d{1,9})$/D';
 
     private const MAX_PRICE_ROWS = 100_000;
+
+    // "time|copper": the day's total gold (see Inventory.lua).
+    private const GOLD = '/^(\d{9,12})\|(\d{1,14})$/D';
+
+    private const MAX_GOLD_ROWS = 1_000;
 
     // `["Rough Stone"] = {` then one id per line. Names with escapes or control characters are skipped.
     private const NAME_KEY = '/^\["([^"\\\\\p{C}|]{1,120})"\] = \{$/Du';
@@ -76,7 +81,7 @@ class AddonParser
         $mode = null;
         $depth = 0;
         $rows = 0;
-        $priceRows = 0;
+        $priceRows = $goldRows = 0;
         $noRealm = 0;
         foreach (LuaLines::of($contents, $this->maxLines, 'WoW Flip Ledger') as $line) {
             $line = trim($line);
@@ -107,6 +112,10 @@ class AddonParser
                         if (preg_match(self::PRICE, $m[1], $p) && ++$priceRows <= self::MAX_PRICE_ROWS) {
                             $csv['csvPrices'][] = ['time' => $p[1], 'itemString' => 'i:'.$p[2], 'floor' => $p[3], 'quantity' => $p[4], 'auctions' => $p[5]];
                         }
+                    } elseif ($mode === 'gold') {
+                        if (preg_match(self::GOLD, $m[1], $g) && ++$goldRows <= self::MAX_GOLD_ROWS) {
+                            $csv['csvGold'][] = ['time' => $g[1], 'copper' => $g[2]];
+                        }
                     } elseif ($mode === 'inv') {
                         if (preg_match(self::INV, $m[1], $i)) {
                             $inventory['i:'.$i[1]] = ($inventory['i:'.$i[1]] ?? 0) + (int) $i[2];
@@ -127,6 +136,8 @@ class AddonParser
                     $mode = 'unresolved';
                 } elseif ($line === '["prices"] = {') {
                     $mode = 'prices';
+                } elseif ($line === '["gold"] = {') {
+                    $mode = 'gold';
                 } elseif ($line === '["inv"] = {') {
                     $mode = 'inv';
                 } elseif ($line === '["names"] = {') {

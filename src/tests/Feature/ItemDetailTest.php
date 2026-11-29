@@ -144,7 +144,7 @@ class ItemDetailTest extends TestCase
         $this->seedStats([100 => ['floor' => 700, 'recent' => 800, 'typical' => 1000, 'hist60' => 900, 'sold' => 40, 'days' => 5]]);
 
         foreach ([['2026-10-10', 900, 800], ['2026-10-11', 950, 850]] as [$day, $median, $min]) {
-            DB::table('price_daily')->insert(['region' => 'us', 'day' => $day, 'item_id' => 100, 'floor_min' => $min, 'floor_median' => $median, 'qty_avg' => 1, 'auctions_avg' => 1, 'samples' => 24]);
+            $this->seedDaily(100, $day, $median, $min, samples: 24);
         }
 
         $d = app(ItemDetailService::class)->forUser($user, 100);

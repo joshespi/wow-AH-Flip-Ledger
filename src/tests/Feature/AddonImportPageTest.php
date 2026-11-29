@@ -73,6 +73,8 @@ class AddonImportPageTest extends TestCase
     public function test_a_user_without_positions_gets_an_empty_list(): void
     {
         $user = User::factory()->create();
+        // The string carries generated_at: keep it the same for the page's encode below.
+        $this->freezeSecond();
 
         $string = AddonImportString::encode(app(AddonFeedService::class)->forUser($user));
 

@@ -58,20 +58,24 @@ class ScanService
         };
 
         $rows = $query->orderBy('s.item_id')->limit($top)->get()
-            ->map(fn ($r) => [
-                'item_id' => $id = (int) $r->item_id,
-                'name' => ItemName::display($r->name, $id),
-                'floor' => (int) $r->floor,
-                'recent' => $recent = MarketStats::derived($r, 'recent'),
-                'typical' => (int) $r->typical,
-                'sold' => MarketStats::derived($r, 'sold_per_day_est'),
-                'ratio' => $r->floor / $r->typical,
-                // Per unit: sell at typical, pay the cut, buy at the floor.
-                'margin' => $margin = Money::round($r->typical * $net) - (int) $r->floor,
-                'roi' => $margin / $r->floor,
-                'knife' => FallingKnife::is((int) $r->floor, $recent, (int) $r->typical),
-                'watched' => $watchable && $r->watched !== null,
-            ])->all();
+            ->map(function ($r) use ($net, $watchable) {
+                ['recent' => $recent, 'sold' => $sold] = MarketStats::numbers($r);
+
+                return [
+                    'item_id' => $id = (int) $r->item_id,
+                    'name' => ItemName::display($r->name, $id),
+                    'floor' => (int) $r->floor,
+                    'recent' => $recent,
+                    'typical' => (int) $r->typical,
+                    'sold' => $sold,
+                    'ratio' => $r->floor / $r->typical,
+                    // Per unit: sell at typical, pay the cut, buy at the floor.
+                    'margin' => $margin = Money::round($r->typical * $net) - (int) $r->floor,
+                    'roi' => $margin / $r->floor,
+                    'knife' => FallingKnife::is((int) $r->floor, $recent, (int) $r->typical),
+                    'watched' => $watchable && $r->watched !== null,
+                ];
+            })->all();
 
         $spark = $this->sparklines(array_column($rows, 'item_id'), $user, $game);
 

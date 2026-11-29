@@ -8,7 +8,7 @@
         <div class="card p-6 sm:p-8">
             <h3 class="card-title">{{ __('Your ledger is empty') }}</h3>
             <p class="mt-2 max-w-2xl text-sm text-ink-secondary">
-                {{ __('To track profit and loss, add your buys and upload your sales from the WoW Ledger addon or TradeSkillMaster. You can also accept recorded buys in Reconcile.') }}
+                {{ __('To track profit and loss, add your buys and upload your sales from the addon (or a TradeSkillMaster file). You can also accept recorded buys in Reconcile.') }}
             </p>
             <div class="mt-4 flex flex-wrap gap-3">
                 <x-primary-button :href="route('trades.import.create')">{{ __('Import your trades') }}</x-primary-button>
@@ -51,26 +51,15 @@
         <div class="card p-4 sm:p-6 text-ink-label"
              x-data="realizedChart(@js(['ranges' => $ranges, 'labels' => ['bucket' => __('Realized P/L'), 'total' => __('Running total')]]))">
             <h3 class="card-title">{{ __('Realized over time') }}</h3>
-            <div class="range-grid mt-4" role="group" aria-label="{{ __('Chart range') }}">
-                @foreach (\App\Services\RealizedRangesService::labels() as $key => [$name, $prevName])
-                    <button type="button" @click="select('{{ $key }}')" :aria-pressed="range === '{{ $key }}'"
-                            class="seg seg-stack">
-                        <span class="eyebrow block">{{ $name }}</span>
-                        <span class="mt-1 block font-mono text-base font-semibold"><x-money :copper="$ranges[$key]['pnl']" pnl wrap /></span>
-                        @if ($ranges[$key]['prev'] !== null)
-                            <span class="mt-0.5 block note">{{ $prevName }}: <x-money :copper="$ranges[$key]['prev']" pnl wrap /></span>
-                        @endif
-                    </button>
-                @endforeach
-            </div>
+            <x-range-buttons :ranges="\App\Services\RealizedRangesService::buttons($ranges)" />
             @if ((int) $ranges['all']['pnl'] === 0)
                 <p class="empty">{{ __('No realized profit yet. The chart fills in as your sales are matched against your buys.') }}</p>
             @endif
-            <div class="mt-4 h-72 sm:h-80" role="img" aria-label="{{ __('Chart of realized profit and loss over the selected range') }}">
-                <canvas x-ref="canvas"></canvas>
-            </div>
+            <x-chart class="mt-4 h-72 sm:h-80" :label="__('Chart of realized profit and loss over the selected range')" />
             <p class="mt-2 note">{{ __('Profit is booked when a sale is recorded, net of the AH cut, in your timezone. Weeks start on Monday.') }}</p>
         </div>
+
+        @include('partials.gold-card')
 
         <div class="card p-4 sm:p-6">
             <div class="card-head">
@@ -89,30 +78,27 @@
                         [__('vs break-even'), 'num', null], [__('Status'), 'text', null],
                     ];
                 @endphp
-                <x-table-scroll class="mt-3" :label="__('Positions')" x-data="sortableTable">
-                    <table class="data-table">
-                        <caption class="sr-only">{{ __('Largest open positions. Use the column buttons to sort.') }}</caption>
-                        <thead>
+                <x-table class="mt-3" :label="__('Positions')" x-data="sortableTable" :caption="__('Largest open positions. Use the column buttons to sort.')">
+                    <thead>
+                        <tr>
+                            <x-sort-headers :cols="$posCols" />
+                        </tr>
+                    </thead>
+                    <tbody x-ref="body">
+                        @foreach (array_slice($open, 0, $rows) as $p)
                             <tr>
-                                <x-sort-headers :cols="$posCols" />
+                                <td data-v="{{ $p->name }}"><x-item-link :id="$p->itemId" :name="$p->name" /></td>
+                                <td data-v="{{ $p->held }}" class="num">{{ number_format($p->held) }}</td>
+                                <td data-v="{{ $p->avgCost }}" class="num"><x-money :copper="$p->avgCost" /></td>
+                                <td data-v="{{ $p->breakEven }}" class="num"><x-money :copper="$p->breakEven" /></td>
+                                <td data-v="{{ $p->floor }}" class="num"><x-money :copper="$p->floor" /></td>
+                                <td data-v="{{ $p->valueAtFloor }}" class="num"><x-money :copper="$p->valueAtFloor" /></td>
+                                <td data-v="{{ $p->floorVsBreakEven }}" class="num"><x-pct :value="$p->floorVsBreakEven" /></td>
+                                <td data-v="{{ $p->status }}"><x-position-status :position="$p" /></td>
                             </tr>
-                        </thead>
-                        <tbody x-ref="body">
-                            @foreach (array_slice($open, 0, $rows) as $p)
-                                <tr>
-                                    <td data-v="{{ $p->name }}"><x-item-link :id="$p->itemId" :name="$p->name" /></td>
-                                    <td data-v="{{ $p->held }}" class="num">{{ number_format($p->held) }}</td>
-                                    <td data-v="{{ $p->avgCost }}" class="num"><x-money :copper="$p->avgCost" /></td>
-                                    <td data-v="{{ $p->breakEven }}" class="num"><x-money :copper="$p->breakEven" /></td>
-                                    <td data-v="{{ $p->floor }}" class="num"><x-money :copper="$p->floor" /></td>
-                                    <td data-v="{{ $p->valueAtFloor }}" class="num"><x-money :copper="$p->valueAtFloor" /></td>
-                                    <td data-v="{{ $p->floorVsBreakEven }}" class="num"><x-pct :value="$p->floorVsBreakEven" /></td>
-                                    <td data-v="{{ $p->status }}"><x-position-status :position="$p" /></td>
-                                </tr>
-                            @endforeach
-                        </tbody>
-                    </table>
-                </x-table-scroll>
+                        @endforeach
+                    </tbody>
+                </x-table>
                 @if (count($open) > $rows)
                     <p class="mt-3 note">{{ __('Showing the :n largest of :total.', ['n' => $rows, 'total' => count($open)]) }}</p>
                 @endif
@@ -125,39 +111,36 @@
             @if ($portfolio->recent === [])
                 <p class="empty">{{ __('No buys or sales yet.') }}</p>
             @else
-                <x-table-scroll class="mt-3" :label="__('Recent activity')">
-                    <table class="data-table">
-                        <caption class="sr-only">{{ __('Your latest buys and sales, newest first') }}</caption>
-                        <thead>
+                <x-table class="mt-3" :label="__('Recent activity')" :caption="__('Your latest buys and sales, newest first')">
+                    <thead>
+                        <tr>
+                            <th scope="col">{{ __('When') }}</th>
+                            <th scope="col">{{ __('Type') }}</th>
+                            <th scope="col">{{ __('Item') }}</th>
+                            <th scope="col" class="num">{{ __('Qty') }}</th>
+                            <th scope="col" class="num">{{ __('Unit') }}</th>
+                            <th scope="col" class="num">{{ __('Total') }}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($portfolio->recent as $e)
                             <tr>
-                                <th scope="col">{{ __('When') }}</th>
-                                <th scope="col">{{ __('Type') }}</th>
-                                <th scope="col">{{ __('Item') }}</th>
-                                <th scope="col" class="num">{{ __('Qty') }}</th>
-                                <th scope="col" class="num">{{ __('Unit') }}</th>
-                                <th scope="col" class="num">{{ __('Total') }}</th>
+                                <td class="text-ink-secondary"><x-time :at="$e['ts']" format="M j H:i" /></td>
+                                <td>
+                                    @if ($e['type'] === 'sale')
+                                        <span class="text-success">{{ __('Sale') }}</span>
+                                    @else
+                                        <span class="text-ink-label">{{ __('Buy') }}</span>
+                                    @endif
+                                </td>
+                                <td><x-item-link :id="$e['item_id']" :name="$e['name']" /></td>
+                                <td class="num">{{ number_format($e['qty']) }}</td>
+                                <td class="num"><x-money :copper="$e['unit']" /></td>
+                                <td class="num"><x-money :copper="$e['total']" /></td>
                             </tr>
-                        </thead>
-                        <tbody>
-                            @foreach ($portfolio->recent as $e)
-                                <tr>
-                                    <td class="text-ink-secondary"><x-time :at="$e['ts']" format="M j H:i" /></td>
-                                    <td>
-                                        @if ($e['type'] === 'sale')
-                                            <span class="text-success">{{ __('Sale') }}</span>
-                                        @else
-                                            <span class="text-ink-label">{{ __('Buy') }}</span>
-                                        @endif
-                                    </td>
-                                    <td><x-item-link :id="$e['item_id']" :name="$e['name']" /></td>
-                                    <td class="num">{{ number_format($e['qty']) }}</td>
-                                    <td class="num"><x-money :copper="$e['unit']" /></td>
-                                    <td class="num"><x-money :copper="$e['total']" /></td>
-                                </tr>
-                            @endforeach
-                        </tbody>
-                    </table>
-                </x-table-scroll>
+                        @endforeach
+                    </tbody>
+                </x-table>
             @endif
         </div>
     @endif

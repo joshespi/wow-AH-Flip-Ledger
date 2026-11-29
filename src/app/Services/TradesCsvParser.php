@@ -23,19 +23,15 @@ class TradesCsvParser
     private const ISO_TIME = '/^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?(?:Z|[+-]\d{2}(?::?\d{2})?)?$/D';
 
     /**
-     * @param  array<string, string>  $names  base item id => name
+     * @param  callable(list<string>): array<string, list<int>>  $names  lowercased name => the ids it could mean, given
+     *                                                                   the names the file uses (ItemName::candidates())
+     * @param  int  $maxRows  refused past this many rows, before the file is held whole
      * @return list<array{ts: int, item: string, qty: int, cost: int, note: string, line: int}>
      *
      * @throws InvalidArgumentException with the CSV line number in the message
      */
-    public function parse(string $csv, array $names, DateTimeZone $tz): array
+    public function parse(string $csv, callable $names, DateTimeZone $tz, int $maxRows = PHP_INT_MAX): array
     {
-        $byName = [];
-
-        foreach ($names as $id => $name) {
-            $byName[mb_strtolower($name)][$id] = true;
-        }
-
         $stream = fopen('php://memory', 'r+');
         fwrite($stream, $csv);
         rewind($stream);
@@ -54,7 +50,7 @@ class TradesCsvParser
             throw new InvalidArgumentException('line 1: each column may appear only once (repeated: '.implode(', ', $repeated).').');
         }
 
-        $trades = [];
+        $rows = [];
         $line = 1;
 
         while (($f = fgetcsv($stream, null, ',', '"', '')) !== false) {
@@ -64,8 +60,20 @@ class TradesCsvParser
                 continue;
             }
 
-            $row = array_combine($header, array_pad(array_slice($f, 0, count($header)), count($header), ''));
+            if (count($rows) >= $maxRows) {
+                throw new InvalidArgumentException('Too many rows. Import at most '.number_format($maxRows).' trades at a time.');
+            }
 
+            $rows[$line] = array_combine($header, array_pad(array_slice($f, 0, count($header)), count($header), ''));
+        }
+
+        fclose($stream);
+
+        $used = array_map(fn (array $r) => trim($r['item'] ?? ''), $rows);
+        $byName = $names(array_values(array_unique(array_filter($used, fn (string $i) => $i !== '' && ! str_starts_with($i, 'i:')))));
+        $trades = [];
+
+        foreach ($rows as $line => $row) {
             try {
                 // The CSV line travels with the trade so later checks report it the same way.
                 $trades[] = $this->row($row, $byName, $tz) + ['line' => $line];
@@ -74,14 +82,12 @@ class TradesCsvParser
             }
         }
 
-        fclose($stream);
-
         return $trades;
     }
 
     /**
      * @param  array<string, string>  $row
-     * @param  array<string, array<string, true>>  $byName
+     * @param  array<string, list<int>>  $byName
      * @return array{ts: int, item: string, qty: int, cost: int, note: string}
      */
     private function row(array $row, array $byName, DateTimeZone $tz): array
@@ -89,13 +95,13 @@ class TradesCsvParser
         $item = trim($row['item'] ?? '');
 
         if (! str_starts_with($item, 'i:')) {
-            $ids = array_keys($byName[mb_strtolower($item)] ?? []);
+            $ids = $byName[mb_strtolower($item)] ?? [];
 
             if (count($ids) !== 1) {
                 throw new InvalidArgumentException(sprintf('"%s" matches %d items, use i:ID', $item, count($ids)));
             }
 
-            $item = $ids[0];
+            $item = 'i:'.$ids[0];
         }
 
         $qty = trim($row['qty'] ?? '');

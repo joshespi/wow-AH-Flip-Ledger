@@ -216,8 +216,7 @@ class PositionsServiceTest extends TestCase
         $user = User::factory()->create();
         $this->seedItem(5000, 'Gift');
         $this->seedStats([5000 => ['floor' => 10_000]]);
-        DB::table('trades')->insert(['user_id' => $user->id, 'item_id' => 5000, 'traded_at' => now()->subDay(), 'qty' => 10,
-            'cost_copper' => 0, 'side' => 'buy', 'source' => 'manual', 'created_at' => now(), 'updated_at' => now()]);
+        $this->seedBuy($user, 5000, 10, 0, time() - 86400);
 
         $row = $this->rows($user)[5000];
 
@@ -239,6 +238,11 @@ class PositionsServiceTest extends TestCase
         $priced = array_filter($rows, fn (PositionRow $p) => $p->valueAtFloor !== null);
         $this->assertSame(array_sum(array_map(fn ($p) => $p->valueAtFloor, $priced)), $portfolio->summary['stock_at_floor']);
         $this->assertSame(array_sum(array_map(fn ($p) => $p->unrealized, $priced)), $portfolio->summary['unrealized']);
+
+        // Net worth counts priced stock at floor and the rest at cost.
+        $unpriced = array_filter($rows, fn (PositionRow $p) => $p->valueAtFloor === null);
+        $this->assertNotSame([], array_filter($unpriced, fn (PositionRow $p) => $p->costBasis > 0));
+        $this->assertSame($portfolio->summary['stock_at_floor'] + array_sum(array_map(fn ($p) => $p->costBasis, $unpriced)), $portfolio->summary['net_worth_stock']);
     }
 
     public function test_target_sell_uses_the_users_margin_and_break_even_the_ah_cut(): void

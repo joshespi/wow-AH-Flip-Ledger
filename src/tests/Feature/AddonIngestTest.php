@@ -37,8 +37,8 @@ class AddonIngestTest extends TestCase
     public function test_an_addon_file_alone_fills_the_ledger_tables(): void
     {
         $upload = $this->addon([
-            'buy|'.self::T.'|Area52|238371|200|8000001',
-            'sale|'.(self::T + 100).'|Area52|238371|50|2000000|100000',
+            AddonFile::buy(self::T, 238371, 200, 8000001),
+            AddonFile::sale(self::T + 100, 238371, 50, 2000000),
             'expired|'.(self::T + 200).'|Area52|238371|120',
             'cancelled|'.(self::T + 300).'|Area52|238371|15',
         ], ['238371:132']);
@@ -65,7 +65,7 @@ class AddonIngestTest extends TestCase
 
     public function test_reuploading_the_same_addon_file_adds_nothing(): void
     {
-        $events = ['sale|'.self::T.'|Area52|238371|50|2000000|100000', 'buy|'.self::T.'|Area52|238371|10|5000'];
+        $events = [AddonFile::sale(self::T, 238371, 50, 2000000), AddonFile::buy(self::T, 238371, 10, 5000)];
         $this->addon($events);
         $again = $this->addon($events);
 
@@ -76,7 +76,7 @@ class AddonIngestTest extends TestCase
 
     public function test_two_identical_addon_sales_keep_distinct_rows(): void
     {
-        $sale = 'sale|'.self::T.'|Area52|238371|50|2000000|100000';
+        $sale = AddonFile::sale(self::T, 238371, 50, 2000000);
         $this->addon([$sale, $sale]);
 
         $this->assertSame(2, $this->rowsOf('tsm_sales'));
@@ -87,8 +87,8 @@ class AddonIngestTest extends TestCase
         $this->tsm([['i:'.self::ITEM, 10, 41000, self::T + 1000, 'Auction']]);
 
         $upload = $this->addon([
-            'sale|'.(self::T + 1000).'|Area52|238371|10|450000|22500',
-            'sale|'.(self::T + 30 * self::DAY).'|Area52|238371|5|250000|12500',
+            AddonFile::sale(self::T + 1000, 238371, 10, 450000),
+            AddonFile::sale(self::T + 30 * self::DAY, 238371, 5, 250000),
         ], last: self::T + 31 * self::DAY);
 
         $this->assertSame(1, $upload->counts['covered_by_tsm'], 'the sale inside TSM span');
@@ -100,9 +100,9 @@ class AddonIngestTest extends TestCase
     public function test_a_tsm_upload_removes_addon_rows_it_now_covers(): void
     {
         $this->addon([
-            'sale|'.(self::T + 1000).'|Area52|238371|10|450000|22500',
-            'sale|'.(self::T + 30 * self::DAY).'|Area52|238371|5|250000|12500',
-            'buy|'.(self::T + 1000).'|Area52|238371|10|400000',
+            AddonFile::sale(self::T + 1000, 238371, 10, 450000),
+            AddonFile::sale(self::T + 30 * self::DAY, 238371, 5, 250000),
+            AddonFile::buy(self::T + 1000, 238371, 10, 400000),
         ]);
         $this->assertSame(2, $this->rowsOf('tsm_sales', 'addon'));
 
@@ -116,7 +116,7 @@ class AddonIngestTest extends TestCase
 
     public function test_an_ignored_addon_buy_passes_the_ignore_to_its_tsm_twin(): void
     {
-        $this->addon(['buy|'.(self::T + 1000).'|Area52|238371|10|400000', 'buy|'.(self::T + 2000).'|Area52|238371|3|90000']);
+        $this->addon([AddonFile::buy(self::T + 1000, 238371, 10, 400000), AddonFile::buy(self::T + 2000, 238371, 3, 90000)]);
         $ignored = DB::table('tsm_buy_candidates')->where('qty', 10)->value('id');
         app(ReconcileService::class)->ignore($this->user, (int) $ignored);
 
@@ -179,7 +179,7 @@ class AddonIngestTest extends TestCase
 
     public function test_a_tsm_file_without_a_file_time_ends_the_span_at_its_last_row(): void
     {
-        $this->addon(['sale|'.(self::T + 30 * self::DAY).'|Area52|238371|5|250000|12500']);
+        $this->addon([AddonFile::sale(self::T + 30 * self::DAY, 238371, 5, 250000)]);
 
         $upload = $this->tsm([['i:'.self::ITEM, 10, 41000, self::T + 1000, 'Auction']], null);
 
@@ -201,21 +201,21 @@ class AddonIngestTest extends TestCase
         $this->assertSame([Utc::sql(self::T + 1000), Utc::sql(self::T + 1000)], $this->span());
 
         // The same sale from the addon is still TSM's: not counted twice.
-        $this->addon(['sale|'.(self::T + 1000).'|Area52|238371|10|450000|22500']);
+        $this->addon([AddonFile::sale(self::T + 1000, 238371, 10, 450000)]);
         $this->assertSame(0, $this->rowsOf('tsm_sales', 'addon'));
         $this->assertSame(1, $this->rowsOf('tsm_sales', 'tsm'));
     }
 
     public function test_undoing_a_tsm_upload_lets_the_addon_rows_it_removed_come_back(): void
     {
-        $this->addon(['sale|'.(self::T + 30 * self::DAY).'|Area52|238371|5|250000|12500']);
+        $this->addon([AddonFile::sale(self::T + 30 * self::DAY, 238371, 5, 250000)]);
         $tsm = $this->tsm([['i:'.self::ITEM, 10, 41000, self::T + 1000, 'Auction']], self::T + 40 * self::DAY);
         $this->assertSame(0, $this->rowsOf('tsm_sales', 'addon'));
 
         app(UploadService::class)->undo($this->user, $tsm->id, false);
         $this->assertNull($this->span());
 
-        $this->addon(['sale|'.(self::T + 30 * self::DAY).'|Area52|238371|5|250000|12500']);
+        $this->addon([AddonFile::sale(self::T + 30 * self::DAY, 238371, 5, 250000)]);
         $this->assertSame(1, $this->rowsOf('tsm_sales', 'addon'));
     }
 
@@ -232,7 +232,7 @@ class AddonIngestTest extends TestCase
 
     public function test_a_new_upload_matches_every_legacy_account(): void
     {
-        $sale = 'sale|'.(self::T + 1000).'|Area52|238371|10|450000|22500';
+        $sale = AddonFile::sale(self::T + 1000, 238371, 10, 450000);
         $this->asLegacyAccount($this->addon([$sale]), 'acct-aaaaaa');
         $this->asLegacyAccount($this->addon([$sale.'0']), 'acct-bbbbbb');
 
@@ -251,7 +251,7 @@ class AddonIngestTest extends TestCase
 
         $this->assertNull($this->span());
         $this->assertNotNull($this->span(account: 'acct-cccccc'));
-        $this->assertSame(1, $this->addon(['sale|'.(self::T + 35 * self::DAY).'|Area52|238371|1|45000|2250'])->counts['covered_by_tsm']);
+        $this->assertSame(1, $this->addon([AddonFile::sale(self::T + 35 * self::DAY, 238371, 1, 45000)])->counts['covered_by_tsm']);
     }
 
     public function test_undo_rebuilds_each_accounts_span(): void
@@ -278,15 +278,15 @@ class AddonIngestTest extends TestCase
     public function test_records_without_a_realm_are_counted_and_reported(): void
     {
         $upload = $this->addon([
-            'sale|'.self::T.'|Area52|'.self::ITEM.'|1|45000|2250',
-            'sale|'.(self::T + 1).'||'.self::ITEM.'|1|45000|2250',
+            AddonFile::sale(self::T, self::ITEM, 1, 45000),
+            AddonFile::sale(self::T + 1, self::ITEM, 1, 45000, realm: ''),
             'expired|'.(self::T + 2).'||'.self::ITEM.'|1',
         ]);
 
         $this->assertSame(1, $upload->counts['sales']['new']);
         $this->assertSame(2, $upload->counts['no_realm']);
         $this->assertStringContainsString('2 records had no realm', Upload::summary($upload->counts));
-        $this->assertStringNotContainsString('no realm', Upload::summary($this->addon(['sale|'.(self::T + 5).'|Area52|'.self::ITEM.'|1|45000|2250'])->counts));
+        $this->assertStringNotContainsString('no realm', Upload::summary($this->addon([AddonFile::sale(self::T + 5, self::ITEM, 1, 45000)])->counts));
     }
 
     public function test_a_waiting_sale_gets_its_id_from_a_unique_catalog_name(): void

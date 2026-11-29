@@ -206,15 +206,17 @@ document.addEventListener('alpine:init', () => {
     // All screen: running realized P/L per game and in total on one axis (`d.ranges[range]` is
     // RealizedRangesService::buildSplit()). Each game's colour and dash come from Support\Game::chart(),
     // so lines differ without colour too; the total is thick and neutral.
+    const gameLines = (d) => [
+        ...d.games.map((g) => line(d.labels[g], chartColor(d.styles[g].token), d.styles[g].dash ? { borderDash: d.styles[g].dash } : {})),
+        line(d.labels.total, chartText, { borderWidth: 3 }),
+    ];
+
     window.Alpine.data('combinedChart', (d) => rangeChart(d,
         () => ({
             type: 'line',
             data: {
                 labels: [],
-                datasets: [
-                    ...d.games.map((g) => line(d.labels[g], chartColor(d.styles[g].token), d.styles[g].dash ? { borderDash: d.styles[g].dash } : {})),
-                    line(d.labels.total, chartText, { borderWidth: 3 }),
-                ],
+                datasets: gameLines(d),
             },
             options: rangeOptions(),
         }),
@@ -222,6 +224,36 @@ document.addEventListener('alpine:init', () => {
             chart.data.labels = r.labels;
             [...d.games, 'total'].forEach((k, i) => { chart.data.datasets[i].data = r.cum[k].map(gold); });
         }));
+
+    // Gold per day (GoldService::chart()): `d.days`, `d.series[game]` and `d.total` are sent once;
+    // `d.ranges[range]` is where the range starts (`from`) and whether its labels show the year.
+    // One line for one game; in All, one line per game (Game::chart() styles) and the total.
+    // Days are UTC dates, so they are formatted in UTC, not the browser's zone.
+    const dayFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
+    const dayYearFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+    const dayLabel = (day, year) => (year ? dayYearFormat : dayFormat).format(new Date(`${day}T00:00:00Z`));
+
+    window.Alpine.data('goldChart', (d) => {
+        const several = d.games.length > 1;
+        const keys = several ? [...d.games, 'total'] : ['total'];
+        return rangeChart(d,
+            () => ({
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: several ? gameLines(d) : [line(d.labels.gold, GOLD)],
+                },
+                options: rangeOptions(),
+            }),
+            (chart, r) => {
+                chart.data.labels = d.days.slice(r.from).map((day) => dayLabel(day, r.year));
+                keys.forEach((k, i) => {
+                    const v = k === 'total' ? d.total : d.series[k];
+                    chart.data.datasets[i].data = v.slice(r.from).map((c) => (c === null ? null : gold(c)));
+                });
+            },
+            'quarter');
+    });
 
     // Daily counts on /stats (`d.labels` days, `d.series[key] = {label, data}`): whole numbers, so
     // the ticks are counts, not gold. One series at a time, picked by the buttons.

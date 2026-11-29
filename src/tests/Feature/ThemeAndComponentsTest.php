@@ -141,4 +141,19 @@ class ThemeAndComponentsTest extends TestCase
     {
         $this->assertSame('collecting data (3/14)', $this->text(Blade::render('<x-collecting :days="3" />')));
     }
+
+    public function test_range_buttons_render_one_pressed_aware_button_per_range_with_its_notes(): void
+    {
+        $html = Blade::render('<x-range-buttons :ranges="$r" label="Gold range" />', ['r' => [
+            'week' => ['label' => 'This week', 'value' => 10_000, 'lines' => [['Last week:', -20_000]]],
+            'month' => ['label' => 'This month', 'value' => null, 'lines' => []],
+        ]]);
+
+        $this->assertStringContainsString('role="group" aria-label="Gold range"', $html);
+        $this->assertSame(2, substr_count($html, '<button type="button"'));
+        $this->assertStringContainsString("@click=\"select('month')\"", $html);
+        $this->assertStringContainsString(":aria-pressed=\"range === 'week'\"", $html);
+        $text = $this->text($html);
+        $this->assertStringContainsString('This week +1g 00s 00c Last week: −2g 00s 00c This month —', $text);
+    }
 }

@@ -5,6 +5,7 @@
 set -eu
 
 cd "$(dirname "$0")/.."
+. scripts/env.sh
 
 [ -f .env ] || cp .env.example .env
 
@@ -29,4 +30,4 @@ if [ "${1:-}" = "--no-start" ]; then
 fi
 
 docker compose up -d --build
-echo "Up at $(grep -m1 '^APP_URL=' .env | cut -d= -f2-) (first start installs dependencies and builds assets; watch: docker compose logs -f app)"
+echo "Up at $(env_value APP_URL) (first start installs dependencies and builds assets; watch: docker compose logs -f app)"

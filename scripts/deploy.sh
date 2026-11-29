@@ -1,10 +1,11 @@
 #!/bin/sh
 # Pulls the repo and brings the running stack up to date: rebuilds images only when Docker files
-# changed, then composer, npm, build, migrate, addon zip and caches.
+# changed, then composer, npm, build, migrate and caches.
 # Usage: scripts/deploy.sh [--no-pull] [--rebuild]
 set -eu
 
 cd "$(dirname "$0")/.."
+. scripts/env.sh
 
 pull=1
 force_build=0
@@ -16,10 +17,7 @@ for arg in "$@"; do
     esac
 done
 
-if [ ! -f .env ]; then
-    echo "No .env found in $(pwd). Run scripts/setup.sh first." >&2
-    exit 1
-fi
+require_env
 
 # Paths whose change means the images or service definitions need rebuilding.
 BUILD_PATHS="docker docker-compose.yml"
@@ -60,7 +58,7 @@ done
 
 app() { docker compose exec -T app "$@"; }
 
-app_env=$(grep -m1 '^APP_ENV=' .env | cut -d= -f2- | tr -d '"' || true)
+app_env=$(env_value APP_ENV)
 
 echo "==> composer install"
 if [ "$app_env" = "production" ]; then
@@ -77,7 +75,6 @@ app npm run build
 
 echo "==> migrate"
 app php artisan migrate --force
-
 
 echo "==> optimize:clear"
 app php artisan optimize:clear

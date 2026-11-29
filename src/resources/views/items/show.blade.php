@@ -40,10 +40,7 @@
                                 class="seg py-1 text-xs" x-text="r + 'd'"></button>
                     </template>
                 </div>
-                <div class="mt-3 h-80 sm:h-[28rem]" role="img"
-                     aria-label="{{ __('Chart of daily floor prices with your buys and sales') }}">
-                    <canvas x-ref="canvas"></canvas>
-                </div>
+                <x-chart class="mt-3 h-80 sm:h-[28rem]" :label="__('Chart of daily floor prices with your buys and sales')" />
             </div>
             <p class="mt-2 note">{{ __('Dot and triangle size follow quantity; hover for details. Sales are plotted after the AH cut. Click a legend entry to hide a line.') }}</p>
         @endif
@@ -54,38 +51,35 @@
         @if ($d['timeline'] === [])
             <p class="empty">{{ __('You have no buys, sales or listings for this item.') }}</p>
         @else
-            <x-table-scroll class="mt-3" :label="__('Timeline')">
-                <table class="data-table">
-                    <caption class="sr-only">{{ __('Your buys, sales, expired and cancelled auctions, newest first.') }}</caption>
-                    <thead>
+            <x-table class="mt-3" :label="__('Timeline')" :caption="__('Your buys, sales, expired and cancelled auctions, newest first.')">
+                <thead>
+                    <tr>
+                        <th scope="col">{{ __('When') }}</th>
+                        <th scope="col">{{ __('Event') }}</th>
+                        <th scope="col" class="num">{{ __('Qty') }}</th>
+                        <th scope="col" class="num">{{ __('Per unit') }}</th>
+                        <th scope="col" class="num">{{ __('Profit') }}</th>
+                        <th scope="col" class="num">{{ __('Held after') }}</th>
+                        <th scope="col" class="num">{{ __('Avg after') }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach ($d['timeline'] as $e)
                         <tr>
-                            <th scope="col">{{ __('When') }}</th>
-                            <th scope="col">{{ __('Event') }}</th>
-                            <th scope="col" class="num">{{ __('Qty') }}</th>
-                            <th scope="col" class="num">{{ __('Per unit') }}</th>
-                            <th scope="col" class="num">{{ __('Profit') }}</th>
-                            <th scope="col" class="num">{{ __('Held after') }}</th>
-                            <th scope="col" class="num">{{ __('Avg after') }}</th>
+                            <td><x-time :at="$e['ts']" /></td>
+                            <td>
+                                {{ match ($e['kind']) { 'buy' => __('Bought'), 'sale' => __('Sold'), 'expired' => __('Expired'), 'cancelled' => __('Cancelled'), 'deposit' => __('Deposit lost'), 'recipe' => __('Recipe bought'), default => \App\Models\Trade::correctionLabel($e['kind']) } }}
+                                @if (! $e['tracked'])<span class="text-xs text-ink-muted" title="{{ __('Profit tracking starts with your first recorded buy or craft for this item.') }}">({{ __('untracked') }})</span>@endif
+                            </td>
+                            <td class="num">{{ $e['kind'] === 'recipe' ? '' : number_format($e['qty']) }}</td>
+                            <td class="num"><x-money :copper="$e['unit']" /></td>
+                            <td class="num"><x-money :copper="$e['pnl']" pnl /></td>
+                            <td class="num">{{ isset($e['held']) ? number_format($e['held']) : '' }}</td>
+                            <td class="num">@if (isset($e['held']))<x-money :copper="$e['avg'] === null ? null : (int) round($e['avg'])" />@endif</td>
                         </tr>
-                    </thead>
-                    <tbody>
-                        @foreach ($d['timeline'] as $e)
-                            <tr>
-                                <td><x-time :at="$e['ts']" /></td>
-                                <td>
-                                    {{ match ($e['kind']) { 'buy' => __('Bought'), 'sale' => __('Sold'), 'expired' => __('Expired'), 'cancelled' => __('Cancelled'), 'deposit' => __('Deposit lost'), 'recipe' => __('Recipe bought'), default => \App\Models\Trade::correctionLabel($e['kind']) } }}
-                                    @if (! $e['tracked'])<span class="text-xs text-ink-muted" title="{{ __('Profit tracking starts with your first recorded buy or craft for this item.') }}">({{ __('untracked') }})</span>@endif
-                                </td>
-                                <td class="num">{{ $e['kind'] === 'recipe' ? '' : number_format($e['qty']) }}</td>
-                                <td class="num"><x-money :copper="$e['unit']" /></td>
-                                <td class="num"><x-money :copper="$e['pnl']" pnl /></td>
-                                <td class="num">{{ isset($e['held']) ? number_format($e['held']) : '' }}</td>
-                                <td class="num">@if (isset($e['held']))<x-money :copper="$e['avg'] === null ? null : (int) round($e['avg'])" />@endif</td>
-                            </tr>
-                        @endforeach
-                    </tbody>
-                </table>
-            </x-table-scroll>
+                    @endforeach
+                </tbody>
+            </x-table>
             <p class="mt-3 note">{{ __('Lost deposits are counted from addon 0.3.0 on, matched to the post they came from. TradeSkillMaster does not record them.') }}</p>
             @if ($d['timeline_total'] > count($d['timeline']))
                 <p class="mt-3 note">{{ __('Showing the newest :n of :total events.', ['n' => count($d['timeline']), 'total' => number_format($d['timeline_total'])]) }}</p>

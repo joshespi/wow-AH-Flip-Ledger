@@ -18,8 +18,8 @@ local ADDON, ns = ...
 ns.MAX_PRICES = 20000
 ns.PRICE_SLACK = 500
 local KEEP_DAYS = 14
-local HOUR = 3600
-local DAY = 86400
+local HOUR = ns.HOUR
+local DAY = ns.DAY
 local MAX_RESULTS = 2000
 ns.MAX_SEEN_ITEMS = 5000
 local SEEN_DAYS = 30
@@ -27,8 +27,7 @@ local floor = math.floor
 
 -- Retail interface numbers have six digits; every other client has no Blizzard feed.
 function ns.scansPrices()
-    local _, _, _, toc = (GetBuildInfo or function() end)()
-    toc = tonumber(toc)
+    local toc = ns.interface()
     return toc ~= nil and toc < 100000
 end
 
@@ -38,9 +37,7 @@ local whole = ns.whole
 -- replaces the earlier row.
 local index, indexFor = {}, nil
 
-local function rowTime(s)
-    return tonumber(s:match("^(%d+)|"))
-end
+local rowTime = ns.rowTime
 
 local function reindex(d)
     index, indexFor = {}, d.prices
@@ -107,7 +104,7 @@ function ns.noteSeen(id, t, lowest)
     end
     local d = ns.db()
     local old = d.ahSeen[id]
-    local oldT = old and tonumber(old:match("^(%d+)|"))
+    local oldT = old and rowTime(old)
     if not oldT or oldT <= t then
         d.ahSeen[id] = string.format("%d|%d", t, lowest)
     end
@@ -131,7 +128,7 @@ local function trimSeen(d, now)
     local cutoff = now - SEEN_DAYS * DAY
     local kept = {}
     for id, s in pairs(d.ahSeen) do
-        local t = type(s) == "string" and tonumber(s:match("^(%d+)|"))
+        local t = type(s) == "string" and rowTime(s)
         if t and t >= cutoff then
             kept[#kept + 1] = { id = id, t = t }
         else

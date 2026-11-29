@@ -29,7 +29,11 @@ class LivewireWriteGuardTest extends TestCase
         'cancelCraftTime',
         'updatingIngredients',
         'updatingProduct',
+        'updatedCraftTime',
     ];
+
+    /** Private helpers that run their action through attempt(); a public method may call one instead. Each is checked too. */
+    private const THROUGH_ATTEMPT = ['bulk'];
 
     public function test_every_write_action_goes_through_attempt(): void
     {
@@ -54,7 +58,14 @@ class LivewireWriteGuardTest extends TestCase
 
                 $body = implode('', array_slice($lines, $method->getStartLine() - 1, $method->getEndLine() - $method->getStartLine() + 1));
 
-                $this->assertStringContainsString('$this->attempt(', $body, "{$class->getShortName()}::{$method->getName()}() writes without attempt(), so read-only sessions are not refused");
+                $helpers = array_filter(self::THROUGH_ATTEMPT, fn (string $h) => str_contains($body, '$this->'.$h.'(') && $class->hasMethod($h));
+                $this->assertTrue(str_contains($body, '$this->attempt(') || $helpers !== [], "{$class->getShortName()}::{$method->getName()}() writes without attempt(), so read-only sessions are not refused");
+
+                foreach ($helpers as $h) {
+                    $helper = $class->getMethod($h);
+                    $helperBody = implode('', array_slice($lines, $helper->getStartLine() - 1, $helper->getEndLine() - $helper->getStartLine() + 1));
+                    $this->assertStringContainsString('$this->attempt(', $helperBody, "{$class->getShortName()}::{$h}() must run its action through attempt()");
+                }
                 $checked++;
             }
         }

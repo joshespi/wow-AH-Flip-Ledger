@@ -20,31 +20,18 @@
             @endswitch
         </p>
         <div class="mt-4 flex flex-wrap items-end gap-4">
-            <div>
-                <x-input-label for="s-disc" :value="__('Min % under typical')" />
-                <input id="s-disc" type="text" inputmode="decimal" wire:model.live.debounce.400ms="minDiscount" placeholder="e.g. 25"
-                       class="mt-1 block w-32 field text-sm">
+            <x-field class="w-32" id="s-disc" :label="__('Min % under typical')" inputmode="decimal" wire:model.live.debounce.400ms="minDiscount" placeholder="e.g. 25">
                 <p class="mt-1 note">{{ __('Floor at least this far below typical') }}</p>
-            </div>
+            </x-field>
             @if ($volume)
-            <div>
-                <x-input-label for="s-sold" :value="__('Min sold / day')" />
-                <input id="s-sold" type="text" inputmode="numeric" wire:model.live.debounce.400ms="minSold" placeholder="e.g. 20"
-                       class="mt-1 block w-32 field text-sm">
+            <x-field class="w-32" id="s-sold" :label="__('Min sold / day')" inputmode="numeric" wire:model.live.debounce.400ms="minSold" placeholder="e.g. 20">
                 <p class="mt-1 note">{{ __('Skip slow sellers') }}</p>
-            </div>
+            </x-field>
             @endif
-            <div>
-                <x-input-label for="s-id" :value="__('Min item ID')" />
-                <input id="s-id" type="text" inputmode="numeric" wire:model.live.debounce.400ms="minItemId"
-                       class="mt-1 block w-32 field text-sm">
+            <x-field class="w-32" id="s-id" :label="__('Min item ID')" inputmode="numeric" wire:model.live.debounce.400ms="minItemId">
                 <p class="mt-1 note">{{ __('Higher IDs are newer items') }}</p>
-            </div>
-            <div>
-                <x-input-label for="s-top" :value="__('Show top')" />
-                <input id="s-top" type="text" inputmode="numeric" wire:model.live.debounce.400ms="top" placeholder="{{ config('ledger.market.scan_default_top') }}"
-                       class="mt-1 block w-24 field text-sm">
-            </div>
+            </x-field>
+            <x-field class="w-24" id="s-top" :label="__('Show top')" inputmode="numeric" wire:model.live.debounce.400ms="top" :placeholder="config('ledger.market.scan_default_top')" />
         </div>
         <x-input-error class="mt-2" :messages="$errors->get('add')" />
     </x-section>
@@ -59,49 +46,46 @@
                 <p class="empty">{{ __('Nothing matches. Try clearing the filters above, or pick a different ranking.') }}</p>
             @endif
         @else
-            <x-table-scroll :label="__('Scan results')">
-                <table class="data-table">
-                    <caption class="sr-only">{{ __('Items cheapest against their typical price.') }}</caption>
-                    <thead>
-                        <tr>
-                            @foreach (['name' => __('Item'), 'floor' => __('Floor'), 'recent' => __('Recent'), 'typical' => __('Typical'), 'ratio' => __('Floor / typical'), 'margin' => __('Margin / unit'), 'roi' => __('ROI'), 'sold' => __('Sold / day')] as $col => $label)
-                                @continue($col === 'sold' && ! $volume)
-                                <th scope="col" @class(['num' => $col !== 'name']) aria-sort="{{ $sort === $col ? ($dir === 'asc' ? 'ascending' : 'descending') : 'none' }}">
-                                    <button type="button" wire:click="sortBy('{{ $col }}')">{{ $label }}{{ $sort === $col ? ($dir === 'asc' ? ' ▲' : ' ▼') : '' }}</button>
-                                </th>
-                            @endforeach
-                            <th scope="col">{{ __(':n days', ['n' => \App\Services\ScanService::SPARK_DAYS]) }}</th>
-                            <th scope="col">{{ __('Signal') }}</th>
-                            @if ($watchable)<th scope="col"><span class="sr-only">{{ __('Actions') }}</span></th>@endif
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach ($rows as $r)
-                            <tr wire:key="s{{ $r['item_id'] }}">
-                                <td><x-item-link :id="$r['item_id']" :name="$r['name']" /> <span class="text-xs text-ink-muted">#{{ $r['item_id'] }}</span></td>
-                                <td class="num"><x-money :copper="$r['floor']" /></td>
-                                <td class="num"><x-money :copper="$r['recent']" /></td>
-                                <td class="num"><x-money :copper="$r['typical']" /></td>
-                                <td class="num">{{ number_format($r['ratio'], 2) }}</td>
-                                <td class="num"><x-money :copper="$r['margin']" pnl /></td>
-                                <td class="num"><x-pct :value="$r['roi']" /></td>
-                                @if ($volume)<td class="num"><x-num :value="$r['sold']" /></td>@endif
-                                <td><x-sparkline :values="$r['spark']" /></td>
-                                <td>@if ($r['knife'])<x-chip type="Falling knife" title="{{ __('Cheap versus typical, and still dropping.') }}" tone="red" />@endif</td>
-                                @if ($watchable)
-                                <td class="text-end text-sm whitespace-nowrap">
-                                    @if ($r['watched'])
-                                        <span class="text-ink-secondary">{{ __('Watching') }}</span>
-                                    @else
-                                        <button type="button" wire:click="add({{ $r['item_id'] }})" class="link">{{ __('Watch') }}</button>
-                                    @endif
-                                </td>
-                                @endif
-                            </tr>
+            <x-table :label="__('Scan results')" :caption="__('Items cheapest against their typical price.')">
+                <thead>
+                    <tr>
+                        @foreach (['name' => __('Item'), 'floor' => __('Floor'), 'recent' => __('Recent'), 'typical' => __('Typical'), 'ratio' => __('Floor / typical'), 'margin' => __('Margin / unit'), 'roi' => __('ROI'), 'sold' => __('Sold / day')] as $col => $label)
+                            @continue($col === 'sold' && ! $volume)
+                            <th scope="col" @class(['num' => $col !== 'name']) aria-sort="{{ $sort === $col ? ($dir === 'asc' ? 'ascending' : 'descending') : 'none' }}">
+                                <button type="button" wire:click="sortBy('{{ $col }}')">{{ $label }}{{ $sort === $col ? ($dir === 'asc' ? ' ▲' : ' ▼') : '' }}</button>
+                            </th>
                         @endforeach
-                    </tbody>
-                </table>
-            </x-table-scroll>
+                        <th scope="col">{{ __(':n days', ['n' => \App\Services\ScanService::SPARK_DAYS]) }}</th>
+                        <th scope="col">{{ __('Signal') }}</th>
+                        @if ($watchable)<th scope="col"><span class="sr-only">{{ __('Actions') }}</span></th>@endif
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach ($rows as $r)
+                        <tr wire:key="s{{ $r['item_id'] }}">
+                            <td><x-item-link :id="$r['item_id']" :name="$r['name']" /> <span class="text-xs text-ink-muted">#{{ $r['item_id'] }}</span></td>
+                            <td class="num"><x-money :copper="$r['floor']" /></td>
+                            <td class="num"><x-money :copper="$r['recent']" /></td>
+                            <td class="num"><x-money :copper="$r['typical']" /></td>
+                            <td class="num">{{ number_format($r['ratio'], 2) }}</td>
+                            <td class="num"><x-money :copper="$r['margin']" pnl /></td>
+                            <td class="num"><x-pct :value="$r['roi']" /></td>
+                            @if ($volume)<td class="num"><x-num :value="$r['sold']" /></td>@endif
+                            <td><x-sparkline :values="$r['spark']" /></td>
+                            <td>@if ($r['knife'])<x-chip type="Falling knife" title="{{ __('Cheap versus typical, and still dropping.') }}" tone="red" />@endif</td>
+                            @if ($watchable)
+                            <td class="text-end text-sm whitespace-nowrap">
+                                @if ($r['watched'])
+                                    <span class="text-ink-secondary">{{ __('Watching') }}</span>
+                                @else
+                                    <button type="button" wire:click="add({{ $r['item_id'] }})" class="link">{{ __('Watch') }}</button>
+                                @endif
+                            </td>
+                            @endif
+                        </tr>
+                    @endforeach
+                </tbody>
+            </x-table>
         @endif
     </div>
 </div>

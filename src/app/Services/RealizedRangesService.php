@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\User;
+use App\Support\Game;
 use Carbon\CarbonImmutable;
 
 /**
@@ -27,7 +28,7 @@ class RealizedRangesService
      *
      * @return array<string, array{string, string}>
      */
-    public static function labels(): array
+    private static function labels(): array
     {
         return [
             'day' => [__('Today'), __('Yesterday')],
@@ -36,6 +37,41 @@ class RealizedRangesService
             'quarter' => [__('This quarter'), __('Last quarter')],
             'all' => [__('All time'), ''],
         ];
+    }
+
+    /**
+     * `<x-range-buttons>` data for build(): this period's P/L, with the previous period under it.
+     *
+     * @return array<string, array{label: string, value: int, lines: list<array{string, int}>}>
+     */
+    public static function buttons(array $ranges): array
+    {
+        $out = [];
+
+        foreach (self::labels() as $key => [$name, $prevName]) {
+            $prev = $ranges[$key]['prev'];
+            $out[$key] = ['label' => $name, 'value' => $ranges[$key]['pnl'], 'lines' => $prev === null ? [] : [[$prevName.':', $prev]]];
+        }
+
+        return $out;
+    }
+
+    /**
+     * `<x-range-buttons>` data for buildSplit(): the total, with each game's P/L under it.
+     *
+     * @param  list<string>  $games
+     * @return array<string, array{label: string, value: int, lines: list<array{string, int}>}>
+     */
+    public static function splitButtons(array $ranges, array $games): array
+    {
+        $out = [];
+
+        foreach (self::labels() as $key => [$name]) {
+            $pnl = $ranges[$key]['pnl'];
+            $out[$key] = ['label' => $name, 'value' => $pnl['total'], 'lines' => array_map(fn ($g) => [Game::label($g), $pnl[$g]], $games)];
+        }
+
+        return $out;
     }
 
     /**

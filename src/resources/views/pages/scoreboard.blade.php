@@ -40,31 +40,28 @@
             @if ($rows === [])
                 <p class="empty">{{ __('Nobody is listed here yet.') }}</p>
             @else
-                <x-table-scroll class="max-h-[75vh]" :label="__('Scoreboard')" x-data="sortableTable">
-                    <table class="data-table data-table-sticky">
-                        <caption class="sr-only">{{ __('Scoreboard. Use the column buttons to sort.') }}</caption>
-                        <thead>
-                            <tr><x-sort-headers :cols="$cols" /></tr>
-                        </thead>
-                        <tbody x-ref="body">
-                            @foreach ($rows as $r)
-                                <tr>
-                                    <td data-v="{{ $r['rank'] }}" class="num">{{ $r['rank'] }}</td>
-                                    <td data-v="{{ $r['nickname'] }}" class="text-ink">
-                                        {{ $r['nickname'] }}
-                                        @if ($r['user_id'] === $me)
-                                            <x-chip :type="__('you')" tone="indigo" class="ms-1" />
-                                        @endif
-                                    </td>
-                                    <td data-v="{{ $r['pnl'] }}" class="num"><x-money :copper="$r['pnl']" pnl /></td>
-                                    <td data-v="{{ $r['sales'] }}" class="num"><x-money :copper="$r['sales']" /></td>
-                                    <td data-v="{{ $r['units'] }}" class="num">{{ number_format($r['units']) }}</td>
-                                    <td data-v="{{ $r['flips'] }}" class="num">{{ number_format($r['flips']) }}</td>
-                                </tr>
-                            @endforeach
-                        </tbody>
-                    </table>
-                </x-table-scroll>
+                <x-table class="max-h-[75vh]" :label="__('Scoreboard')" x-data="sortableTable" :caption="__('Scoreboard. Use the column buttons to sort.')" sticky>
+                    <thead>
+                        <tr><x-sort-headers :cols="$cols" /></tr>
+                    </thead>
+                    <tbody x-ref="body">
+                        @foreach ($rows as $r)
+                            <tr>
+                                <td data-v="{{ $r['rank'] }}" class="num">{{ $r['rank'] }}</td>
+                                <td data-v="{{ $r['nickname'] }}" class="text-ink">
+                                    {{ $r['nickname'] }}
+                                    @if ($r['user_id'] === $me)
+                                        <x-chip :type="__('you')" tone="indigo" class="ms-1" />
+                                    @endif
+                                </td>
+                                <td data-v="{{ $r['pnl'] }}" class="num"><x-money :copper="$r['pnl']" pnl /></td>
+                                <td data-v="{{ $r['sales'] }}" class="num"><x-money :copper="$r['sales']" /></td>
+                                <td data-v="{{ $r['units'] }}" class="num">{{ number_format($r['units']) }}</td>
+                                <td data-v="{{ $r['flips'] }}" class="num">{{ number_format($r['flips']) }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </x-table>
             @endif
         </div>
 

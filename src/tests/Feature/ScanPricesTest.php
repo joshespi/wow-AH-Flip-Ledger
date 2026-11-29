@@ -47,9 +47,9 @@ class ScanPricesTest extends TestCase
     }
 
     /** "time|item|lowest|qty|auctions" a number of hours after T. */
-    private function scan(int $hours, int $floor, int $qty = 100, int $item = self::ITEM, int $auctions = 3): string
+    private function scan(int $hours, int $floor, int $qty = 100, int $item = self::ITEM, int $auctions = 3, int $seconds = 120): string
     {
-        return implode('|', [self::T + $hours * Utc::HOUR + 120, $item, $floor, $qty, $auctions]);
+        return implode('|', [self::T + $hours * Utc::HOUR + $seconds, $item, $floor, $qty, $auctions]);
     }
 
     private function scans(string $game = Game::FOREVER): int
@@ -120,16 +120,35 @@ class ScanPricesTest extends TestCase
 
     public function test_one_row_per_item_per_hour_and_a_later_upload_replaces_it(): void
     {
-        $first = $this->addon([], prices: [$this->scan(0, 150, auctions: 0), $this->scan(0, 140, auctions: 0)], game: Game::FOREVER);
+        $first = $this->addon([], prices: [$this->scan(0, 150, auctions: 0), $this->scan(0, 140, auctions: 0, seconds: 300)], game: Game::FOREVER);
         $this->assertSame(1, $first->counts['prices']['seen'], 'two scans in an hour are one row');
+        $this->assertSame(140, (int) DB::table('scan_prices')->value('floor'), 'the newer scan of the hour');
 
         // The addon replaced the hour's browse with a full search after the first sync.
-        $this->addon([], prices: [$this->scan(0, 130, 999, auctions: 7)], game: Game::FOREVER);
+        $this->addon([], prices: [$this->scan(0, 130, 999, auctions: 7, seconds: 600)], game: Game::FOREVER);
 
         $this->assertSame(1, $this->scans());
         $row = DB::table('scan_prices')->first();
         $this->assertSame([130, 999, 7], [(int) $row->floor, (int) $row->quantity, (int) $row->num_auctions]);
         $this->assertSame(130, (int) $this->stat()->floor);
+    }
+
+    public function test_an_older_upload_does_not_replace_a_newer_scan_of_the_hour(): void
+    {
+        $this->addon([], prices: [$this->scan(0, 130, seconds: 600)], game: Game::FOREVER);
+        $this->addon([], prices: [$this->scan(0, 150, seconds: 120)], game: Game::FOREVER);
+
+        $this->assertSame(130, (int) DB::table('scan_prices')->value('floor'));
+    }
+
+    public function test_a_scan_stored_before_scan_times_is_replaced(): void
+    {
+        $this->addon([], prices: [$this->scan(0, 130, seconds: 600)], game: Game::FOREVER);
+        DB::table('scan_prices')->update(['scanned_at' => DB::raw('taken_at')]); // the migration's backfill
+
+        $this->addon([], prices: [$this->scan(0, 150, seconds: 120)], game: Game::FOREVER);
+
+        $this->assertSame(150, (int) DB::table('scan_prices')->value('floor'));
     }
 
     public function test_implausible_scans_are_dropped(): void
@@ -201,7 +220,7 @@ class ScanPricesTest extends TestCase
 
         // Bought at 10, sold at 20 in Forever. The other item is a winner only in Retail.
         foreach ([[self::ITEM, Game::FOREVER], [$other, Game::RETAIL]] as [$item, $game]) {
-            DB::table('trades')->insert(['user_id' => $this->user->id, 'game' => $game, 'item_id' => $item, 'traded_at' => '2026-09-01 00:00:00', 'qty' => 10, 'cost_copper' => 100, 'side' => 'buy']);
+            $this->seedBuy($this->user, $item, 10, 100, '2026-09-01 00:00:00', $game);
             $this->seedSale($this->user, $item, 10, 20, '2026-10-01 00:00:00', $game);
         }
 
@@ -245,9 +264,10 @@ class ScanPricesTest extends TestCase
         unlink($path);
 
         $lines = array_values(array_filter(explode("\n", str_replace("\r", '', $csv))));
-        $this->assertSame('time,item,item_name,lowest_unit_price_copper,quantity,listings,region,game', $lines[0]);
+        $this->assertSame('time,item,item_name,lowest_unit_price_copper,quantity,listings,region,game,scanned_at', $lines[0]);
         $this->assertCount(2, $lines, 'only this user\'s scan');
-        $this->assertSame(['i:2770', 'Copper Ore', '150', '40', '2', 'us', 'forever'], array_slice(str_getcsv($lines[1]), 1));
+        $this->assertSame(['i:2770', 'Copper Ore', '150', '40', '2', 'us', 'forever'], array_slice(str_getcsv($lines[1]), 1, 7));
+        $this->assertNotSame('', str_getcsv($lines[1])[8], 'the scan time');
 
         $this->user->delete();
 
@@ -344,8 +364,8 @@ class ScanPricesTest extends TestCase
         $now = time();
         $row = ['user_id' => $this->user->id, 'region' => 'us', 'game' => 'forever', 'item_id' => 1, 'floor' => 5, 'quantity' => 5, 'num_auctions' => 1];
         DB::table('scan_prices')->insert([
-            $row + ['taken_at' => Utc::sql($now - 100 * Utc::DAY)],
-            $row + ['taken_at' => Utc::sql($now - Utc::DAY)],
+            $row + ['taken_at' => Utc::sql($now - 100 * Utc::DAY), 'scanned_at' => Utc::sql($now - 100 * Utc::DAY)],
+            $row + ['taken_at' => Utc::sql($now - Utc::DAY), 'scanned_at' => Utc::sql($now - Utc::DAY)],
         ]);
 
         $this->assertSame(1, app(PricePruner::class)->prune()['scans']);

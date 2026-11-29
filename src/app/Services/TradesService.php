@@ -273,10 +273,13 @@ class TradesService
             $this->keepLaterCrafts($user, $game, $items, function () use ($user, $craftId, $ts, $held, $game, $rows): Trade {
                 Trade::ownedBy($user)->where('craft_id', $craftId)->update(['traded_at' => Utc::sql($ts)]);
 
+                // One replay for every held ingredient.
+                $stock = $held->isEmpty() ? [] : $this->positions->stockForCraft($user, $ts - 1, $game, $held->map(fn (Trade $t): int => (int) $t->item_id)->values()->all());
+
                 foreach ($held as $out) {
                     $item = (int) $out->item_id;
 
-                    if ($this->positions->heldForCraft($user, $item, $ts - 1, $game) < $out->qty) {
+                    if (($stock[$item] ?? 0) < $out->qty) {
                         $name = ItemName::display(ItemName::forUser($user, $game, [$item])[$item] ?? null, $item);
 
                         throw new InvalidArgumentException('The ledger has fewer than '.number_format($out->qty).' of '.$name.' before that time. Check when you recorded the ingredient buy.');

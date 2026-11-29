@@ -2,7 +2,7 @@
 
 namespace App\Support;
 
-/** Database times are UTC `Y-m-d H:i:s` strings; these are the only two conversions the app needs. */
+/** Database times are UTC `Y-m-d H:i:s` strings; these are the only conversions the app needs. */
 final class Utc
 {
     public const HOUR = 3600;
@@ -25,6 +25,12 @@ final class Utc
     public static function day(?int $ts = null): string
     {
         return gmdate('Y-m-d', $ts ?? time());
+    }
+
+    /** A DATE (or DATETIME) column as read back from the database, as its `Y-m-d` day. MariaDB may add a time. */
+    public static function dayOf(string $db): string
+    {
+        return substr($db, 0, 10);
     }
 
     /** A UTC database string as epoch seconds. */

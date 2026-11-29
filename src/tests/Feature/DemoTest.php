@@ -14,12 +14,14 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 use Tests\Support\SeedsMarketData;
+use Tests\Support\SeedsUserRows;
 use Tests\TestCase;
 
 class DemoTest extends TestCase
 {
     use RefreshDatabase;
     use SeedsMarketData;
+    use SeedsUserRows;
 
     private function demo(): User
     {
@@ -36,6 +38,7 @@ class DemoTest extends TestCase
         $this->assertGreaterThan(0, Trade::where('user_id', $demo->id)->count());
         $this->assertGreaterThan(0, DB::table('tsm_sales')->where('user_id', $demo->id)->count());
         $this->assertGreaterThan(0, WatchlistItem::where('user_id', $demo->id)->count());
+        $this->assertSame(90, DB::table('gold_days')->where('user_id', $demo->id)->count());
 
         $this->artisan('demo:seed')->assertSuccessful();
 
@@ -114,8 +117,7 @@ class DemoTest extends TestCase
             ->call('remove', $watch->id)->assertHasErrors('list')
             ->call('move', $watch->id, 1)->assertHasErrors('list');
 
-        DB::table('tsm_buy_candidates')->insert(['user_id' => $demo->id, 'tsm_ref' => sha1('x'), 'realm' => 'R', 'item_id' => $trade->item_id, 'qty' => 5, 'cost_copper' => 5, 'at' => '2020-01-01 00:00:00', 'status' => 'pending']);
-        $id = DB::table('tsm_buy_candidates')->value('id');
+        $id = $this->seedCandidate($demo, $trade->item_id, 5, 5, '2020-01-01 00:00:00', 'x');
 
         Livewire::actingAs($demo)->test(Reconcile::class)->call('accept', $id)->assertHasErrors('row'.$id)->call('ignore', $id)->assertHasErrors('row'.$id);
 

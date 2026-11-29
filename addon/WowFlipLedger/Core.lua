@@ -3,7 +3,9 @@
 -- Records the addon made after the import are replayed on top (ns.positions).
 local ADDON, ns = ...
 
-ns.STALE_AFTER = 24 * 3600
+ns.HOUR = 3600
+ns.DAY = 86400
+ns.STALE_AFTER = ns.DAY
 
 -- Rounds to a whole number; non-numbers are 0.
 function ns.whole(n)
@@ -14,9 +16,12 @@ ns.COLOR = {
     green = { 0.3, 1, 0.3 },
     red = { 1, 0.3, 0.3 },
     amber = { 1, 0.8, 0.2 },
-    gray = { 0.6, 0.6, 0.6 },
+    gray = { 0.7, 0.7, 0.7 },
     blue = { 0.4, 0.8, 1 },
     white = { 1, 1, 1 },
+    gold = { 1, 0.82, 0 },
+    label = { 0.85, 0.85, 0.85 },
+    subhead = { 0.85, 0.72, 0.35 },
 }
 
 -- The color for a name, white when unknown.
@@ -74,10 +79,20 @@ function ns.feed()
     end
 end
 
--- The client's name for an item; imported positions carry ids only.
+-- The client's name for an item, or nil while it doesn't know it.
+function ns.clientItemName(id)
+    return (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)) or (GetItemInfo and (GetItemInfo(id)))
+end
+
+-- The client's name for an item, "Item #id" when unknown; imported positions carry ids only.
 function ns.itemName(id)
-    local name = (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)) or (GetItemInfo and GetItemInfo(id))
-    return name or ("Item #" .. tostring(id))
+    return ns.clientItemName(id) or ("Item #" .. tostring(id))
+end
+
+-- This client's interface number (120105 retail, 16001 Forever, 11509 Classic Era), or nil.
+function ns.interface()
+    local _, _, _, toc = (GetBuildInfo or function() end)()
+    return tonumber(toc)
 end
 
 -- Import string ---------------------------------------------------------------------------------
@@ -119,11 +134,42 @@ function ns.split(s, sep)
 end
 local split = ns.split
 
+-- The leading time of a "time|..." row (d.prices, d.gold, d.ahSeen), or nil.
+function ns.rowTime(s)
+    return tonumber(s:match("^(%d+)|"))
+end
+
 local function num(s)
     if s == nil or s == "" then
         return nil
     end
     return tonumber(s)
+end
+
+-- The record log, decoded once ---------------------------------------------------------------
+-- d.events rows (`kind|time|realm|item|qty|a|b`) as parallel arrays, shared by ns.merge and
+-- ns.history. The log only grows at its end (ns.addEvent); a trim replaces the table, so a new
+-- table, or one shorter than what was decoded, is decoded again in full and bumps `gen`.
+local log = { events = nil, gen = 0, n = 0, kind = {}, t = {}, id = {}, qty = {}, a = {}, b = {} }
+
+-- Drops the decoded rows when a trim replaced d.events, so the old log is not kept until next use.
+function ns.forgetDecoded()
+    log.events, log.n = nil, 0
+    log.kind, log.t, log.id, log.qty, log.a, log.b = {}, {}, {}, {}, {}, {}
+end
+
+function ns.decoded(events)
+    if log.events ~= events or log.n > #events then
+        log.events, log.gen, log.n = events, log.gen + 1, 0
+        log.kind, log.t, log.id, log.qty, log.a, log.b = {}, {}, {}, {}, {}, {}
+    end
+    for i = log.n + 1, #events do
+        local e = split(events[i], "|")
+        log.kind[i], log.t[i], log.id[i] = e[1], num(e[2]), num(e[4])
+        log.qty[i], log.a[i], log.b[i] = num(e[5]) or 0, num(e[6]) or 0, num(e[7]) or 0
+    end
+    log.n = #events
+    return log
 end
 
 local STATUS = { p = "profit", u = "underwater" }
@@ -226,38 +272,41 @@ end
 
 -- The feed's positions and summary with the addon's own buys, sales and lost deposits after
 -- feed.through replayed on top at weighted average cost (Support\Holding's rules). Changed
--- positions carry `delta` = { bought, sold, realized }.
-function ns.merge(feed, events)
-    local through = feed.through or 0
-    local byId, order = {}, {}
+-- positions carry `delta` = { bought, sold, realized }. A merge state is replayed up to a row of
+-- the decoded log and resumes from there (ns.positions); ns.merge does it all at once.
+local function mergeState(feed)
+    local m = { feed = feed, byId = {}, order = {}, n = 0, total = { bought = 0, sold = 0, realized = 0 } }
     for _, p in ipairs(feed.positions or {}) do
         local q = {}
         for k, v in pairs(p) do
             q[k] = v
         end
         q.cost = (p.avg_cost or 0) * p.held
-        byId[p.item_id] = q
-        order[#order + 1] = q
+        m.byId[p.item_id] = q
+        m.order[#m.order + 1] = q
     end
+    return m
+end
 
-    local total = { bought = 0, sold = 0, realized = 0, unrealized = 0 }
-    local function touch(p)
-        if not p.delta then
-            p.delta = { bought = 0, sold = 0, realized = 0, before = p.unrealized or 0 }
-        end
-        return p.delta
+local function touch(p)
+    if not p.delta then
+        p.delta = { bought = 0, sold = 0, realized = 0, before = p.unrealized or 0 }
     end
+    return p.delta
+end
 
-    for _, row in ipairs(events or {}) do
-        local e = split(row, "|")
-        local kind, t, id, qty, a, b = e[1], num(e[2]), num(e[4]), num(e[5]) or 0, num(e[6]) or 0, num(e[7]) or 0
+-- Replays the decoded rows m.n+1 .. L.n into the state.
+local function replay(m, L)
+    local through, total = m.feed.through or 0, m.total
+    for i = m.n + 1, L.n do
+        local kind, t, id, qty, a, b = L.kind[i], L.t[i], L.id[i], L.qty[i], L.a[i], L.b[i]
         if t and id and t > through then
-            local p = byId[id]
+            local p = m.byId[id]
             if kind == "buy" and qty > 0 then
                 if not p then
                     p = { item_id = id, held = 0, cost = 0, stats_ready = false }
-                    byId[id] = p
-                    order[#order + 1] = p
+                    m.byId[id] = p
+                    m.order[#m.order + 1] = p
                 end
                 p.held = p.held + qty
                 p.cost = p.cost + a
@@ -280,15 +329,21 @@ function ns.merge(feed, events)
             end
         end
     end
+    m.n = L.n
+end
 
+-- A state's open positions, summary and since-import totals (nil when nothing changed).
+local function mergeResult(m)
+    local feed, total = m.feed, m.total
+    local unrealized = 0
     local out = {}
-    for _, p in ipairs(order) do
+    for _, p in ipairs(m.order) do
         if p.delta then
             revalue(p, feed.margin or 0)
             if p.held == 0 then
                 p.unrealized = nil
             end
-            total.unrealized = total.unrealized + (p.unrealized or 0) - p.delta.before
+            unrealized = unrealized + (p.unrealized or 0) - p.delta.before
         end
         if p.held > 0 then
             out[#out + 1] = p
@@ -298,15 +353,26 @@ function ns.merge(feed, events)
     local s = feed.summary or {}
     local summary = {
         realized = round((s.realized or 0) + total.realized),
-        unrealized = s.unrealized and round(s.unrealized + total.unrealized),
+        unrealized = s.unrealized and round(s.unrealized + unrealized),
         stock_at_floor = s.stock_at_floor,
     }
-    local delta = (total.bought > 0 or total.sold > 0 or total.realized ~= 0) and total or nil
+    local delta = nil
+    if total.bought > 0 or total.sold > 0 or total.realized ~= 0 then
+        delta = { bought = total.bought, sold = total.sold, realized = total.realized, unrealized = unrealized }
+    end
     return out, summary, delta
 end
 
--- Merged positions, summary and the since-import totals (nil when nothing changed). Rebuilt when
--- the feed or the record log changes.
+function ns.merge(feed, events)
+    local m = mergeState(feed)
+    replay(m, ns.decoded(events or {}))
+    return mergeResult(m)
+end
+
+-- Merged positions, summary and the since-import totals (nil when nothing changed). Started over
+-- for a new feed or a newly decoded log (L.gen); otherwise only new records are replayed.
+local merged
+
 function ns.positions()
     local feed = ns.feed()
     if not feed then
@@ -314,16 +380,17 @@ function ns.positions()
     end
 
     local d = WowFlipLedgerDB
-    local events = type(d) == "table" and d.events or {}
-    local key = tostring(feed) .. ":" .. #events .. ":" .. tostring(type(d) == "table" and d.last)
-    local m = ns._merged
-    if not (m and m.key == key and ns._index) then
-        local positions, summary, delta = ns.merge(feed, events)
-        m = { key = key, positions = positions, summary = summary, delta = delta }
-        ns._merged = m
+    local L = ns.decoded(type(d) == "table" and d.events or {})
+    if not (merged and merged.feed == feed and merged.gen == L.gen) then
+        merged = mergeState(feed)
+        merged.gen = L.gen
+    end
+    if not merged.result or merged.n < L.n then
+        replay(merged, L)
+        merged.result = { mergeResult(merged) }
         ns._index = nil
     end
-    return m.positions, m.summary, m.delta
+    return unpack(merged.result)
 end
 
 -- Positions by item id, rebuilt with ns.positions().
@@ -358,12 +425,12 @@ end
 function ns.ageText(seconds)
     if seconds < 90 then
         return "just now"
-    elseif seconds < 3600 then
+    elseif seconds < ns.HOUR then
         return math.floor(seconds / 60) .. " min ago"
-    elseif seconds < 86400 then
-        return math.floor(seconds / 3600) .. " h ago"
+    elseif seconds < ns.DAY then
+        return math.floor(seconds / ns.HOUR) .. " h ago"
     end
-    return math.floor(seconds / 86400) .. " d ago"
+    return math.floor(seconds / ns.DAY) .. " d ago"
 end
 
 -- One line saying how fresh the data is, and a color name for it.
@@ -433,11 +500,16 @@ function ns.vendorUnit(id)
 end
 
 -- The tooltip's own sell price is the whole stack's; this line adds the per-item price.
--- nil unless the stack holds more than one item.
+-- stackTotal is that price in copper, or nil when the tooltip has no Sell Price line (e.g. AH
+-- listings): then it shows the unit price. nil when the price is unknown, or the game already
+-- shows it for a single item.
 function ns.vendorLine(id, stackTotal)
     local unit = ns.vendorUnit(id)
-    if not unit or type(stackTotal) ~= "number" then
+    if not unit then
         return nil
+    end
+    if stackTotal == nil then
+        return { "Vendor sell", ns.money(unit), "gray" }
     end
     local count = ns.whole(stackTotal / unit)
     if count > 1 then
@@ -450,44 +522,59 @@ end
 local HISTORY_DAYS = 30
 
 -- Per item: units and copper bought, sold (gross, as listed) all time and in the last 30 days, and
--- the newest sale. Only what this addon recorded. Rebuilt when the log changes or the hour turns.
+-- the newest sale. Only what this addon recorded. New records are added as they come (ns.decoded);
+-- an item's 30-day figures are recounted from its own sales when the hour turns or it sells again.
+local hist = { gen = nil, n = 0, items = {} }
+
 function ns.history(id)
     local d = WowFlipLedgerDB
-    local events = type(d) == "table" and d.events or {}
-    local now = time()
-    local key = #events .. ":" .. tostring(type(d) == "table" and d.last) .. ":" .. math.floor(now / 3600)
-    local h = ns._history
-    if not (h and h.key == key and h.events == events) then
-        h = { key = key, events = events, items = {} }
-        local cutoff = now - HISTORY_DAYS * 86400
-        for _, row in ipairs(events) do
-            local e = split(row, "|")
-            local kind, t, item, qty, a = e[1], num(e[2]), num(e[4]), num(e[5]) or 0, num(e[6]) or 0
-            if t and item and qty > 0 and (kind == "buy" or kind == "sale") then
-                local s = h.items[item]
-                if not s then
-                    s = { bought = 0, boughtCopper = 0, sold = 0, soldCopper = 0, sold30 = 0, soldCopper30 = 0 }
-                    h.items[item] = s
-                end
-                if kind == "buy" then
-                    s.bought = s.bought + qty
-                    s.boughtCopper = s.boughtCopper + a
-                else
-                    s.sold = s.sold + qty
-                    s.soldCopper = s.soldCopper + a
-                    if t >= cutoff then
-                        s.sold30 = s.sold30 + qty
-                        s.soldCopper30 = s.soldCopper30 + a
-                    end
-                    if not s.lastSoldAt or t >= s.lastSoldAt then
-                        s.lastSoldAt, s.lastSoldUnit = t, a / qty
-                    end
+    local L = ns.decoded(type(d) == "table" and d.events or {})
+    if hist.gen ~= L.gen then
+        hist.gen, hist.n, hist.items = L.gen, 0, {}
+    end
+
+    for i = hist.n + 1, L.n do
+        local kind, t, item, qty, a = L.kind[i], L.t[i], L.id[i], L.qty[i], L.a[i]
+        if t and item and qty > 0 and (kind == "buy" or kind == "sale") then
+            local s = hist.items[item]
+            if not s then
+                s = { bought = 0, boughtCopper = 0, sold = 0, soldCopper = 0, sold30 = 0, soldCopper30 = 0, sales = {} }
+                hist.items[item] = s
+            end
+            if kind == "buy" then
+                s.bought = s.bought + qty
+                s.boughtCopper = s.boughtCopper + a
+            else
+                s.sold = s.sold + qty
+                s.soldCopper = s.soldCopper + a
+                s.sales[#s.sales + 1] = i
+                if not s.lastSoldAt or t >= s.lastSoldAt then
+                    s.lastSoldAt, s.lastSoldUnit = t, a / qty
                 end
             end
         end
-        ns._history = h
     end
-    return h.items[id]
+    hist.n = L.n
+
+    local s = hist.items[id]
+    if not s then
+        return nil
+    end
+
+    local now = time()
+    local hour = math.floor(now / ns.HOUR)
+    if s.windowHour ~= hour or s.windowSales ~= #s.sales then
+        local cutoff = now - HISTORY_DAYS * ns.DAY
+        s.sold30, s.soldCopper30 = 0, 0
+        for _, i in ipairs(s.sales) do
+            if L.t[i] >= cutoff then
+                s.sold30 = s.sold30 + L.qty[i]
+                s.soldCopper30 = s.soldCopper30 + L.a[i]
+            end
+        end
+        s.windowHour, s.windowSales = hour, #s.sales
+    end
+    return s
 end
 
 -- "120 @ 11g avg"
@@ -524,14 +611,16 @@ local function historyLines(id, add)
     end
 end
 
--- Lines for an item's tooltip: { left, right, colorName }. nil when there is nothing to show.
+-- Lines for an item's tooltip: { left, right, colorName, group }; group is "position" or "history".
+-- nil when there is nothing to show.
 function ns.tooltipLines(id)
     local idx = ns.index()
     local p = idx.pos[id]
 
     local lines = {}
+    local group = "position"
     local function add(left, right, color)
-        lines[#lines + 1] = { left, right, color or "white" }
+        lines[#lines + 1] = { left, right, color or "white", group }
     end
 
     if p then
@@ -564,6 +653,7 @@ function ns.tooltipLines(id)
         end
     end
 
+    group = "history"
     historyLines(id, add)
 
     return #lines > 0 and lines or nil
@@ -629,8 +719,7 @@ function ns.db()
     d.ahSeen = d.ahSeen or {}
     -- Which client wrote the file (120105 retail, 16001 Forever, 11509 Classic Era): the server
     -- refuses a file uploaded as another game.
-    local _, _, _, toc = (GetBuildInfo or function() end)()
-    d.interface = tonumber(toc) or d.interface
+    d.interface = ns.interface() or d.interface
 
     ready = d
     if ns.repairRealms then

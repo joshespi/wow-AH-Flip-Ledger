@@ -8,6 +8,7 @@ use App\Services\PriceStatsService;
 use App\Support\Utc;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Tests\Support\SeedsMarketData;
 use Tests\TestCase;
 
 /**
@@ -17,6 +18,7 @@ use Tests\TestCase;
 class PriceRollupAndStatsTest extends TestCase
 {
     use RefreshDatabase;
+    use SeedsMarketData;
 
     private const ANCHOR = '2026-10-20 12:00:00';
 
@@ -32,7 +34,7 @@ class PriceRollupAndStatsTest extends TestCase
 
     private function daily(string $day, int $item, int $median, string $region = 'us'): void
     {
-        DB::table('price_daily')->insert(['region' => $region, 'day' => $day, 'item_id' => $item, 'floor_min' => $median, 'floor_median' => $median, 'qty_avg' => 1, 'auctions_avg' => 1, 'samples' => 1]);
+        $this->seedDaily($item, $day, $median, region: $region);
     }
 
     private function dayBefore(int $days): string
@@ -251,7 +253,7 @@ class PriceRollupAndStatsTest extends TestCase
         $recentAt = Utc::sql(time() - 3600);
         $this->snap($recentAt, 7, 555);
 
-        DB::table('price_daily')->insert(['region' => 'us', 'day' => gmdate('Y-m-d', time() - 500 * 86400), 'item_id' => 7, 'floor_min' => 1, 'floor_median' => 1, 'qty_avg' => 1, 'auctions_avg' => 1, 'samples' => 1]);
+        $this->seedDaily(7, gmdate('Y-m-d', time() - 500 * 86400), 1);
         DB::table('fetch_runs')->insert([
             ['region' => 'us', 'started_at' => Utc::sql(time() - 40 * 86400), 'status' => 'ok'],
             ['region' => 'us', 'started_at' => Utc::sql(time() - 3600), 'status' => 'ok'],

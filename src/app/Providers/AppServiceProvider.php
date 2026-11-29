@@ -30,10 +30,10 @@ class AppServiceProvider extends ServiceProvider
             return $this->where($column, $user instanceof User ? $user->id : $user);
         });
 
-        // `DB::table('tsm_sales')->inGame($game)` (Eloquent too: `Trade::ownedBy($u)->inGame($game)`): one economy's rows. Pass the qualified column when joining.
-        QueryBuilder::macro('inGame', function (string $game, string $column = 'game') {
+        // `DB::table('tsm_sales')->inGame($game)` (Eloquent too: `Trade::ownedBy($u)->inGame($game)`): one economy's rows (a list: any of them). Pass the qualified column when joining.
+        QueryBuilder::macro('inGame', function (string|array $game, string $column = 'game') {
             /** @var QueryBuilder $this */
-            return $this->where($column, $game);
+            return is_array($game) ? $this->whereIn($column, $game) : $this->where($column, $game);
         });
 
         $this->rateLimiters();

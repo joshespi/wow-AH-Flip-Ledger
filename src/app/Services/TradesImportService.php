@@ -53,11 +53,7 @@ class TradesImportService
         // Excel's "CSV UTF-8" export starts with a BOM, which would corrupt the first header.
         $csv = preg_replace('/^\xEF\xBB\xBF/', '', $csv);
 
-        $trades = $this->parser->parse($csv, $this->names(), new DateTimeZone($user->timezone));
-
-        if (count($trades) > self::MAX_ROWS) {
-            throw new InvalidArgumentException('Too many rows. Import at most '.number_format(self::MAX_ROWS).' trades at a time.');
-        }
+        $trades = $this->parser->parse($csv, fn (array $names) => ItemName::candidates($user, $game, $names), new DateTimeZone($user->timezone), self::MAX_ROWS);
 
         $rows = [];
         $occurrence = [];
@@ -95,21 +91,5 @@ class TradesImportService
         $new = DB::transaction(fn () => Bulk::insertOrIgnore('trades', $rows));
 
         return ['new' => $new, 'duplicates' => count($rows) - $new];
-    }
-
-    /**
-     * Names the CSV may use instead of ids, as the parser's base-id map.
-     *
-     * @return array<string, string>
-     */
-    private function names(): array
-    {
-        $names = [];
-
-        foreach (DB::table('items')->whereNotNull('name')->select('id', 'name')->cursor() as $item) {
-            $names['i:'.(int) $item->id] = $item->name;
-        }
-
-        return $names;
     }
 }

@@ -132,7 +132,7 @@ local tt = tooltip()
 hook(tt, { id = 238371 })
 check(#tt.lines > 3, "hook adds lines for a ledger item")
 eq(tt.lines[2], "WoW Flip Ledger", "hook adds a heading")
-
+eq(tt.lines[3], "  Held=20 (avg 38g00s00c)", "ledger lines are indented under the heading")
 tt = tooltip(); hook(tt, { id = 1 })
 eq(#tt.lines, 0, "hook ignores other items")
 tt = tooltip(); hook(tt, {})
@@ -163,8 +163,17 @@ check(not tt.lines[3], "no ledger heading for a non-ledger item")
 
 tt = tooltip(); hook(tt, sellData(999, 3))
 eq(#tt.lines, 0, "single item adds nothing")
+tt = tooltip(); hook(tt, sellData(999, nil))
+eq(#tt.lines, 0, "a Sell Price line without a price adds nothing")
 tt = tooltip(); hook(tt, { id = 999, lines = { { type = 0 } } })
-eq(#tt.lines, 0, "no SellPrice line adds nothing")
+eq(#tt.lines, 2, "no SellPrice line: spacer and vendor line")
+eq(tt.lines[2], "Vendor sell=0g00s03c", "no SellPrice line shows the unit price")
+tt = tooltip(); hook(tt, { id = 999 })
+eq(tt.lines[2], "Vendor sell=0g00s03c", "no lines at all shows the unit price")
+tt = tooltip(); hook(tt, { id = 555, lines = { { type = 0 } } })
+eq(#tt.lines, 0, "no SellPrice line, zero sell price adds nothing")
+tt = tooltip(); hook(tt, { id = 777, lines = { { type = 0 } } })
+eq(#tt.lines, 0, "no SellPrice line, unknown sell price adds nothing")
 tt = tooltip(); hook(tt, sellData(555, 15))
 eq(#tt.lines, 0, "zero sell price adds nothing")
 tt = tooltip(); hook(tt, sellData(777, 15))
@@ -398,11 +407,18 @@ check(ns.index().pos[12345] == nil, "a sale of something never held adds nothing
 eq(ns.deltaText(wy.delta), "+10 bought, 20 sold, 12g20s00c realized", "since-import text")
 check(lineMap(ns.tooltipLines(238371))["Since import"] ~= nil, "tooltip says what changed")
 
+local firstMerge = positions
 ns.addEvent("sale", through + 100, "R", 238371, 30, 1500000, 75000)
 eq(ns.index().pos[238371], nil, "a new record updates the numbers without a reload")
 eq(#(ns.positions()), 2, "sold out positions close")
 -- 238371 is gone (its 24000 from the site leaves); 238365 untouched; 999 has no floor.
 eq(select(2, ns.positions()).unrealized, -5000 - 24000, "a closed position's unrealized leaves the summary")
+eq(ns.index().pos[999], firstMerge[3], "only the new record was replayed: same position tables")
+local _, fullSummary, fullDelta = ns.merge(WowFlipLedgerDB.feed, WowFlipLedgerDB.events)
+local _, incSummary, incDelta = ns.positions()
+eq(incSummary.realized, fullSummary.realized, "the resumed merge matches a full one (realized)")
+eq(incSummary.unrealized, fullSummary.unrealized, "and unrealized")
+eq(incDelta.sold, fullDelta.sold, "and the since-import totals")
 
 texts = {}
 ns.refreshPanel()
@@ -464,10 +480,39 @@ T.now = H + 30 * 86400
 eq(ns.history(777).sold30, 1, "the 30-day window moves with the clock")
 T.now = H
 
+-- The log is decoded once: a new record is added on top, a trim (a new table) decodes it again.
+local L = ns.decoded(WowFlipLedgerDB.events)
+local gen = L.gen
+ns.addEvent("buy", H, "R", 777, 2, 30000)
+eq(ns.history(777).bought, 22, "a new buy is added to the decoded log")
+eq(L.gen, gen, "without decoding the old rows again")
+eq(L.n, #WowFlipLedgerDB.events, "every row decoded")
+
+local maxEvents, slack = ns.MAX_EVENTS, ns.TRIM_SLACK
+ns.MAX_EVENTS, ns.TRIM_SLACK = 3, 0
+ns.addEvent("sale", H, "R", 777, 1, 10000, 500)
+ns.MAX_EVENTS, ns.TRIM_SLACK = maxEvents, slack
+eq(#WowFlipLedgerDB.events, 3, "the log was trimmed")
+eq(L.n, 0, "a trim drops the decoded rows of the old log at once")
+local trimmed = ns.history(777)
+check(ns.decoded(WowFlipLedgerDB.events).gen > gen, "a trimmed log is decoded again")
+eq(trimmed.bought, 2, "history counts only the rows left")
+eq(trimmed.sold, 2, "both kept sales")
+eq(trimmed.sold30, 2, "and its 30-day window")
+
 reset(dofile(FEED_FILE))
 WowFlipLedgerDB.ahSeen = { [238371] = string.format("%d|%d", H, 400000) }
 local both = lineMap(ns.tooltipLines(238371))
 check(both["Held"] ~= nil and both["AH seen"] ~= nil, "ledger and history lines together")
+eq(both["Held"][4], "position", "ledger lines are the position group")
+eq(both["AH seen"][4], "history", "own records are the history group")
+tt = tooltip(); hook(tt, { id = 238371 })
+local sub
+for i, s in ipairs(tt.lines) do
+    if s == "  Your AH history" then sub = i end
+end
+check(sub ~= nil, "history gets a subheading")
+eq(tt.lines[sub + 1], "    AH seen=40g00s00c (just now)", "history lines nest under it")
 
 WowFlipLedgerDB = nil
 

@@ -4,13 +4,16 @@ namespace App\Console\Commands;
 
 use App\Models\Upload;
 use App\Models\User;
+use App\Services\GoldService;
 use App\Services\IngestService;
 use App\Services\TradesImportService;
 use App\Services\TsmParser;
 use App\Services\WatchlistService;
 use App\Support\Bounds;
 use App\Support\Bulk;
+use App\Support\Game;
 use App\Support\ItemName;
+use App\Support\Money;
 use App\Support\Utc;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -24,7 +27,7 @@ class DemoSeed extends Command
 
     protected $description = 'Create (or reset) the read-only demo account from the anonymized sample data';
 
-    public function handle(IngestService $ingest, TsmParser $parser, TradesImportService $trades, WatchlistService $watchlist): int
+    public function handle(IngestService $ingest, TsmParser $parser, TradesImportService $trades, WatchlistService $watchlist, GoldService $gold): int
     {
         $lua = database_path('demo/TradeSkillMaster.lua');
         $csv = database_path('demo/trades.csv');
@@ -37,7 +40,7 @@ class DemoSeed extends Command
 
         // The `.invalid` TLD cannot receive mail and the password is random and thrown away, so
         // nobody can sign in as the demo user except through the demo button.
-        $user = DB::transaction(function () use ($lua, $csv, $ingest, $parser, $trades) {
+        $user = DB::transaction(function () use ($lua, $csv, $ingest, $parser, $trades, $gold) {
             User::where('email', self::EMAIL)->get()->each->delete();
 
             $user = new User(['name' => 'Demo trader', 'email' => self::EMAIL, 'password' => Str::random(64), 'timezone' => 'UTC']);
@@ -63,6 +66,13 @@ class DemoSeed extends Command
 
             $ingest->ingest($user, $contents, Upload::SOURCE_MANUAL);
             $trades->import($user, (string) file_get_contents($csv));
+
+            // 90 days of gold so the dashboard chart has a line: a slow climb with some swing.
+            $day = Utc::daysAgo(89);
+            $gold->store($user, Game::RETAIL, array_map(fn (int $i) => [
+                'time' => (string) ($day + $i * Utc::DAY),
+                'copper' => (string) Money::round((180_000 + 1_400 * $i + 25_000 * sin($i / 6)) * Money::COPPER_PER_GOLD),
+            ], range(0, 89)));
 
             return $user;
         });
