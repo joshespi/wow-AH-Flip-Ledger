@@ -13,7 +13,7 @@ return [
     |
     */
 
-    'name' => env('APP_NAME', 'Laravel'),
+    'name' => env('APP_NAME', 'WoW Flip Ledger'),
 
     'version' => trim(file_get_contents(__DIR__.'/../VERSION')),
 
