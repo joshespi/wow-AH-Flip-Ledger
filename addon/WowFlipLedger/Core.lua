@@ -48,6 +48,41 @@ function ns.newFrame(name)
     return f
 end
 
+-- A hidden, centered window that Escape closes, and `body`, the child everything is drawn on: text
+-- placed on the window itself is hidden behind the template's inset, a child frame too.
+-- opts: drag (movable by dragging), strata (default DIALOG). Returns frame, body.
+function ns.newDialog(name, w, h, title, opts)
+    opts = opts or {}
+    local f = ns.newFrame(name)
+    f:SetSize(w, h)
+    f:SetPoint("CENTER")
+    f:SetFrameStrata(opts.strata or "DIALOG")
+    if opts.drag then
+        f:SetMovable(true)
+        f:EnableMouse(true)
+        f:RegisterForDrag("LeftButton")
+        f:SetScript("OnDragStart", f.StartMoving)
+        f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    end
+    f:Hide()
+    tinsert(UISpecialFrames, name)
+
+    local body = CreateFrame("Frame", nil, f)
+    body:SetAllPoints(f)
+    body:SetFrameLevel(f:GetFrameLevel() + 5)
+
+    local t = body:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    t:SetPoint("TOPLEFT", 12, -6)
+    t:SetText(title)
+    return f, body
+end
+
+-- "|cffrrggbb" for a color name, to tint part of a string.
+function ns.colorCode(name)
+    local c = ns.color(name)
+    return string.format("|cff%02x%02x%02x", ns.whole(c[1] * 255), ns.whole(c[2] * 255), ns.whole(c[3] * 255))
+end
+
 -- Item names come from the server; keep a stray "|" from being read as a chat escape code.
 function ns.esc(s)
     return (tostring(s):gsub("|", "||"))
@@ -186,9 +221,12 @@ function ns.parseImport(s, interface)
         return nil, "The text is cut off or changed. Copy it again from the site."
     end
 
+    -- Fields and position entries past the 12th are ignored, so a later site can add some.
     local f = split(body, ":")
-    if f[1] ~= "WFL1" or #f ~= 12 then
+    if f[1] ~= "WFL1" then
         return nil, "This text is from a newer version of the site. Update the addon."
+    elseif #f < 12 then
+        return nil, "The text is damaged. Copy it again from the site."
     end
 
     local here = ns.gameOf(interface)
@@ -208,29 +246,40 @@ function ns.parseImport(s, interface)
         summary = { realized = num(f[8]) or 0, unrealized = num(f[9]), stock_at_floor = num(f[10]) },
         truncated = f[11] == "1",
         positions = {},
+        expiries = {},
     }
 
     if f[12] ~= "" then
         for _, entry in ipairs(split(f[12], ";")) do
             local p = split(entry, ",")
             local id = num(p[1])
-            if not id or #p ~= 12 then
+            if not id or #p < 12 then
                 return nil, "The text is damaged. Copy it again from the site."
             end
-            feed.positions[#feed.positions + 1] = {
-                item_id = id,
-                held = num(p[2]) or 0,
-                avg_cost = num(p[3]),
-                break_even = num(p[4]),
-                target_sell = num(p[5]),
-                floor = num(p[6]),
-                recent = num(p[7]),
-                typical = num(p[8]),
-                unrealized = num(p[9]),
-                status = STATUS[p[10]],
-                market = MARKET[p[11]],
-                stats_ready = p[12] == "1",
-            }
+            -- A negative id is an item's expiry counts up to through: -id,,since,total,ago,sold
+            -- (1.2.0 reads it as a held-0 position it never shows).
+            if id < 0 then
+                local since, total, ago = num(p[3]), num(p[4]), num(p[5])
+                if not (since and total and ago and feed.through) then
+                    return nil, "The text is damaged. Copy it again from the site."
+                end
+                feed.expiries[-id] = { since = since, total = total, last_expired_at = feed.through - ago, sold = p[6] == "1" }
+            else
+                feed.positions[#feed.positions + 1] = {
+                    item_id = id,
+                    held = num(p[2]) or 0,
+                    avg_cost = num(p[3]),
+                    break_even = num(p[4]),
+                    target_sell = num(p[5]),
+                    floor = num(p[6]),
+                    recent = num(p[7]),
+                    typical = num(p[8]),
+                    unrealized = num(p[9]),
+                    status = STATUS[p[10]],
+                    market = MARKET[p[11]],
+                    stats_ready = p[12] == "1",
+                }
+            end
         end
     end
 
@@ -480,11 +529,14 @@ local function marketText(p)
     end
 end
 
+-- Profit green, loss red, zero white, unknown gray.
 local function pnlColor(v)
     if v == nil then
         return "gray"
+    elseif v == 0 then
+        return "white"
     end
-    return v >= 0 and "green" or "red"
+    return v > 0 and "green" or "red"
 end
 
 -- Vendor sell price of one item in copper; nil when unknown or 0.
@@ -521,35 +573,92 @@ end
 
 local HISTORY_DAYS = 30
 
--- Per item: units and copper bought, sold (gross, as listed) all time and in the last 30 days, and
+-- Per item: units and copper bought, sold (gross, as listed) all time and in the last 30 days, the
+-- highest and lowest sale per unit, expiries (auctions, all time and since the newest sale) and
 -- the newest sale. Only what this addon recorded. New records are added as they come (ns.decoded);
 -- an item's 30-day figures are recounted from its own sales when the hour turns or it sells again.
+-- With an imported feed, `after` holds the same expiry times and newest sale for records after
+-- its through.
 local hist = { gen = nil, n = 0, items = {} }
+
+-- One record per auction (mail attachment), whatever its stack size. Times are kept and counted
+-- against the newest sale when read: mail is back-dated, so log order is not time order.
+local function addExpired(e, t)
+    e.expiredAt[#e.expiredAt + 1] = t
+    if not e.lastExpiredAt or t > e.lastExpiredAt then
+        e.lastExpiredAt = t
+    end
+end
+
+local function addSold(e, t)
+    if not e.lastSoldAt or t > e.lastSoldAt then
+        e.lastSoldAt = t
+    end
+end
+
+-- Expiries after soldAt (all of them when nil).
+local function expiredSince(times, soldAt)
+    if not soldAt then
+        return #times
+    end
+    local n = 0
+    for _, t in ipairs(times) do
+        if t > soldAt then
+            n = n + 1
+        end
+    end
+    return n
+end
 
 function ns.history(id)
     local d = WowFlipLedgerDB
     local L = ns.decoded(type(d) == "table" and d.events or {})
-    if hist.gen ~= L.gen then
-        hist.gen, hist.n, hist.items = L.gen, 0, {}
+    local feed = ns.feed()
+    local cut = feed and feed.expiries and (feed.through or 0)
+    if hist.gen ~= L.gen or hist.cut ~= cut then
+        hist.gen, hist.cut, hist.n, hist.items = L.gen, cut, 0, {}
     end
 
     for i = hist.n + 1, L.n do
         local kind, t, item, qty, a = L.kind[i], L.t[i], L.id[i], L.qty[i], L.a[i]
-        if t and item and qty > 0 and (kind == "buy" or kind == "sale") then
+        local trade = qty > 0 and (kind == "buy" or kind == "sale")
+        if t and item and (trade or kind == "expired") then
             local s = hist.items[item]
             if not s then
-                s = { bought = 0, boughtCopper = 0, sold = 0, soldCopper = 0, sold30 = 0, soldCopper30 = 0, sales = {} }
+                s = { bought = 0, boughtCopper = 0, sold = 0, soldCopper = 0, sold30 = 0, soldCopper30 = 0, sales = {}, expired = 0, expiredAt = {} }
                 hist.items[item] = s
             end
             if kind == "buy" then
                 s.bought = s.bought + qty
                 s.boughtCopper = s.boughtCopper + a
-            else
+            elseif kind == "sale" then
+                local unit = a / qty
                 s.sold = s.sold + qty
                 s.soldCopper = s.soldCopper + a
                 s.sales[#s.sales + 1] = i
                 if not s.lastSoldAt or t >= s.lastSoldAt then
-                    s.lastSoldAt, s.lastSoldUnit = t, a / qty
+                    s.lastSoldAt, s.lastSoldUnit = t, unit
+                end
+                if not s.soldHigh or unit > s.soldHigh then
+                    s.soldHigh, s.soldHighAt = unit, t
+                end
+                if not s.soldLow or unit < s.soldLow then
+                    s.soldLow, s.soldLowAt = unit, t
+                end
+            else
+                s.expired = s.expired + 1
+                addExpired(s, t)
+            end
+            if cut and t > cut and kind ~= "buy" then
+                local a = s.after
+                if not a then
+                    a = { expiredAt = {} }
+                    s.after = a
+                end
+                if kind == "sale" then
+                    addSold(a, t)
+                else
+                    addExpired(a, t)
                 end
             end
         end
@@ -574,6 +683,10 @@ function ns.history(id)
         end
         s.windowHour, s.windowSales = hour, #s.sales
     end
+    if s.sinceN ~= s.expired or s.sinceSold ~= s.lastSoldAt then
+        s.expiredSince = expiredSince(s.expiredAt, s.lastSoldAt)
+        s.sinceN, s.sinceSold = s.expired, s.lastSoldAt
+    end
     return s
 end
 
@@ -582,7 +695,45 @@ local function avgText(qty, copper)
     return qty .. " @ " .. ns.money(copper / qty) .. " avg"
 end
 
--- AH seen, last sold, sold and bought averages; appended to lines through add.
+-- An item's expiry counts (expired, expiredSince, lastExpiredAt, sold) or nil. When the import
+-- names the item: the site's counts up to feed.through plus own records after it (an own sale
+-- after it starts the count over); own records at or before it are the site's already. Otherwise
+-- the addon's own records alone (the site had no expiry of it).
+local function expiryCounts(id, s)
+    local feed = ns.feed()
+    local e = feed and feed.expiries and feed.expiries[id]
+    if not e then
+        return s and { expired = s.expired, expiredSince = s.expiredSince, lastExpiredAt = s.lastExpiredAt, sold = s.lastSoldAt ~= nil }
+    end
+    local x = { expired = e.total, expiredSince = e.since, lastExpiredAt = e.last_expired_at, sold = e.sold }
+    local a = s and s.after
+    if a then
+        x.expired = x.expired + #a.expiredAt
+        if a.lastSoldAt then
+            x.expiredSince, x.sold = expiredSince(a.expiredAt, a.lastSoldAt), true
+        else
+            x.expiredSince = x.expiredSince + #a.expiredAt
+        end
+        if a.lastExpiredAt and a.lastExpiredAt > x.lastExpiredAt then
+            x.lastExpiredAt = a.lastExpiredAt
+        end
+    end
+    return x
+end
+
+local function expiryLines(x, now, add)
+    if not x or x.expiredSince <= 0 then
+        return
+    end
+    local since = x.sold and " since last sale" or ", never sold"
+    local age = ns.ageText(math.max(0, now - x.lastExpiredAt))
+    add("Expired", x.expiredSince .. "×" .. since .. " (last " .. age .. ")", x.expiredSince >= 3 and "amber" or "white")
+    if x.expired ~= x.expiredSince then
+        add("Expired all time", x.expired .. "×", "gray")
+    end
+end
+
+-- AH seen, last sold, sold and bought averages, expiries; appended to lines through add.
 local function historyLines(id, add)
     local now = time()
     local seenAt, seen
@@ -594,7 +745,9 @@ local function historyLines(id, add)
     end
 
     local s = ns.history(id)
+    local x = expiryCounts(id, s)
     if not s then
+        expiryLines(x, now, add)
         return
     end
     if s.lastSoldAt then
@@ -603,9 +756,13 @@ local function historyLines(id, add)
     if s.sold > 0 then
         add("Sold", avgText(s.sold, s.soldCopper))
     end
+    if #s.sales >= 2 and s.soldLow ~= s.soldHigh then
+        add("Sold range", ns.money(s.soldLow) .. " – " .. ns.money(s.soldHigh))
+    end
     if s.sold30 > 0 then
         add("Sold " .. HISTORY_DAYS .. "d", avgText(s.sold30, s.soldCopper30))
     end
+    expiryLines(x, now, add)
     if s.bought > 0 then
         add("Bought", avgText(s.bought, s.boughtCopper))
     end
@@ -669,8 +826,12 @@ function ns.rows()
         elseif p.status == "underwater" then
             state, color = "underwater", "red"
         end
-        local market = marketText(p)
+        -- The market part keeps its own tint (above typical is amber) when the state's differs.
+        local market, marketColor = marketText(p)
         if market then
+            if marketColor ~= color then
+                market = ns.colorCode(marketColor) .. market .. "|r"
+            end
             state = state .. ", " .. market
         end
 

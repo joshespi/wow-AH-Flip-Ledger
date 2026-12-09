@@ -123,7 +123,61 @@ class ItemDetailService
             'sales' => $this->fills($events, 'sale'),
             'market' => $this->market($stat),
             'daily' => $daily,
+            'sale_range' => $this->saleRange($sales),
+            'expired_after_sale' => $this->expiredAfterSale($sales, $expired),
         ];
+    }
+
+    /**
+     * Highest, lowest and units-weighted average gross unit price of every sale, plus the average net of the AH cut.
+     *
+     * @param  iterable<object>  $sales
+     * @return ?array{high: int, low: int, avg: int}
+     */
+    private function saleRange(iterable $sales): ?array
+    {
+        $high = $low = null;
+        $total = $qty = 0;
+
+        foreach ($sales as $s) {
+            $unit = (int) $s->unit_price_copper;
+            $high = max($high ?? $unit, $unit);
+            $low = min($low ?? $unit, $unit);
+            $total += (int) $s->qty * $unit;
+            $qty += (int) $s->qty;
+        }
+
+        if ($high === null || $qty <= 0) {
+            return null;
+        }
+
+        return ['high' => $high, 'low' => $low, 'avg' => Money::unit($total, $qty)];
+    }
+
+    /**
+     * Expired auctions (rows, not units) after the newest sale; all of them when never sold.
+     *
+     * @param  iterable<object>  $sales
+     * @param  iterable<object>  $expired
+     * @return array{count: int, sold: bool}
+     */
+    private function expiredAfterSale(iterable $sales, iterable $expired): array
+    {
+        $last = null;
+
+        foreach ($sales as $s) {
+            $last = max($last ?? 0, Utc::ts($s->sold_at));
+        }
+
+        $n = 0;
+
+        foreach ($expired as $e) {
+            if ($last === null || Utc::ts($e->at) > $last) {
+                $n++;
+            }
+        }
+
+        return ['count' => $n, 'sold' => $last !== null];
     }
 
     /**

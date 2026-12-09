@@ -40,12 +40,20 @@ local function said(fn, ...)
 end
 
 local texts = {}
+-- Every font string made, so tests can read a header's color.
+local strings = {}
 
 local function mock()
     local o = { _scripts = {}, _shown = false }
     return setmetatable(o, {
         __index = function(t, k)
-            if k == "CreateFontString" or k == "CreateTexture" then
+            if k == "CreateFontString" then
+                return function()
+                    local fs = mock()
+                    strings[#strings + 1] = fs
+                    return fs
+                end
+            elseif k == "CreateTexture" then
                 return function() return mock() end
             elseif k == "SetText" then
                 return function(self, s) self._text = s; texts[#texts + 1] = s end
@@ -61,6 +69,12 @@ local function mock()
                 return function(self) return self._text end
             elseif k == "GetFrameLevel" then
                 return function() return 1 end
+            elseif k == "SetColorTexture" then
+                return function(self, r, g, b, a) self._texture = { r, g, b, a or 1 } end
+            elseif k == "SetTextColor" then
+                return function(self, r, g, b) self._textColor = { r, g, b } end
+            elseif k == "SetFrameStrata" then
+                return function(self, strata) self._strata = strata end
             end
             return function(self) return self end
         end,
@@ -70,16 +84,35 @@ end
 -- Newest frame of each type, so tests can reach unnamed children (edit box, button).
 local newest = {}
 
+-- Every frame made, in order, so tests can find the panel's pooled rows.
+local frames = {}
+
 function CreateFrame(kind, name)
     local f = mock()
     if name then _G[name] = f end
     newest[kind] = f
+    f._kind = kind
+    frames[#frames + 1] = f
     return f
+end
+
+-- The panel's pooled rows (frames with cells), in order.
+local function panelRows()
+    local out = {}
+    for _, f in ipairs(frames) do
+        if rawget(f, "cells") then out[#out + 1] = f end
+    end
+    return out
 end
 
 -- Load the addon the way WoW does: every file gets the addon name and a shared table -----------
 
-local ns = T.load(ADDON_DIR, { "Core.lua", "Recorder.lua", "Prices.lua", "Inventory.lua", "Tooltip.lua", "Panel.lua", "Import.lua", "Alerts.lua" })
+local ns = T.load(ADDON_DIR, { "Core.lua", "Recorder.lua", "Prices.lua", "Scan.lua", "Inventory.lua", "Tooltip.lua", "Panel.lua", "Import.lua", "Support.lua", "Alerts.lua" })
+
+local function sameColor(got, name)
+    local want = ns.COLOR[name]
+    return got ~= nil and got[1] == want[1] and got[2] == want[2] and got[3] == want[3]
+end
 
 -- Fresh saved variables holding `feed`, as after a /wfl import.
 local FEED
@@ -197,6 +230,20 @@ eq(pos[3].cells[4], "-", "missing floor is a dash")
 eq(pos[3].cells[6], "no price", "unpriced status")
 
 eq(pos[3].cells[1], "Item #242639", "an unknown name falls back to the id")
+eq(pos[2].colors[5], "red", "a loss is red")
+eq(pos[3].colors[5], "gray", "no P/L yet is gray")
+
+-- Zero P/L stays neutral; above typical keeps its amber inside another state's color.
+local rowFeed = FEED
+reset({ generated_at = T.now, summary = { realized = 0, unrealized = 0 }, positions = {
+    { item_id = 238371, held = 1, avg_cost = 100, floor = 105, unrealized = 0, status = "profit", stats_ready = true },
+    { item_id = 238365, held = 1, avg_cost = 100, floor = 90, unrealized = -15, status = "underwater", market = "above", stats_ready = true },
+} })
+local tinted = ns.rows()
+eq(tinted[1].colors[5], "white", "zero P/L is neutral")
+eq(tinted[2].cells[6], "underwater, " .. ns.colorCode("amber") .. "above typical|r", "above typical stays amber")
+eq(ns.colorCode("amber"), "|cffffcc33", "color code from the shared palette")
+reset(rowFeed)
 
 -- Freshness ----------------------------------------------------------------------------------
 
@@ -252,6 +299,28 @@ check(has("Wyrmfish"), "panel shows a position")
 check(has("Held"), "positions header")
 check(select(1, ns.freshness()) ~= nil, "freshness text")
 
+-- Panel look: stripes, hover, colored figures, gold headers.
+local prow = panelRows()
+eq(#prow, 3, "one pooled row per position")
+eq(prow[1].stripe._texture[4], 0.04, "odd rows are striped")
+eq(prow[2].stripe._texture[4], 0, "even rows are plain")
+eq(prow[3].stripe._texture[4], 0.04, "stripes alternate")
+check(not prow[1].hover:IsShown(), "no hover band at rest")
+prow[1]._scripts.OnEnter(prow[1])
+check(prow[1].hover:IsShown(), "hover band under the mouse")
+prow[1]._scripts.OnLeave(prow[1])
+check(not prow[1].hover:IsShown(), "hover band goes with the mouse")
+check(sameColor(prow[1].cells[5]._textColor, "green"), "profit cell is green")
+check(sameColor(prow[2].cells[5]._textColor, "red"), "loss cell is red")
+check(sameColor(prow[3].cells[5]._textColor, "gray"), "unknown P/L is gray")
+check(sameColor(prow[2].cells[3]._textColor, "white"), "neutral figures stay white")
+local header
+for _, fs in ipairs(strings) do
+    if fs._text == "Unrealized" then header = fs end
+end
+check(header and sameColor(header._textColor, "gold"), "column headers are gold")
+eq(WowFlipLedgerFrame._strata, "MEDIUM", "the panel stays below its dialogs")
+
 SlashCmdList["WOWFLIPLEDGER"]("")
 check(not WowFlipLedgerFrame:IsShown(), "/wfl again closes it")
 
@@ -281,8 +350,37 @@ SlashCmdList["WOWFLIPLEDGER"]("")
 check(not WowFlipLedgerFrame:IsShown(), "closed again")
 
 eq(#said(SlashCmdList["WOWFLIPLEDGER"], "status"), 1, "/wfl status")
-eq(#said(SlashCmdList["WOWFLIPLEDGER"], "help"), 2, "/wfl help")
+eq(#said(SlashCmdList["WOWFLIPLEDGER"], "help"), 3, "/wfl help")
 eq(said(SlashCmdList["WOWFLIPLEDGER"], "  STATUS  ")[1], said(SlashCmdList["WOWFLIPLEDGER"], "status")[1], "commands are trimmed and case-insensitive")
+
+local supportButton = newest.Button
+eq(supportButton:GetText(), "Support", "ledger panel offers support")
+texts = {}
+supportButton._scripts.OnClick()
+check(WowFlipLedgerSupport:IsShown(), "Support button opens the support window")
+check(#ns.SUPPORT_LINKS > 0, "support links listed")
+for _, link in ipairs(ns.SUPPORT_LINKS) do
+    check(type(link[1]) == "string" and link[1] ~= "" and type(link[2]) == "string" and link[2] ~= "", "support link has a label and value")
+    check(has(link[1]), "support window labels " .. tostring(link[1]))
+    check(table.concat(texts, "\n"):find(link[2], 1, true) ~= nil, "support window has " .. tostring(link[2]))
+end
+eq(WowFlipLedgerSupport._strata, "DIALOG", "support window is a dialog")
+-- Each value sits in a box that selects itself and undoes typing, so it can only be copied.
+local boxes = {}
+for _, f in ipairs(frames) do
+    if f._kind == "EditBox" then boxes[#boxes + 1] = f end
+end
+eq(#boxes, #ns.SUPPORT_LINKS, "one copy box per support link")
+for i, link in ipairs(ns.SUPPORT_LINKS) do
+    local box = boxes[i]
+    eq(box:GetText(), link[2], "copy box holds " .. link[1])
+    box:SetText("typed")
+    box._scripts.OnTextChanged(box, true)
+    eq(box:GetText(), link[2], "typing into the " .. link[1] .. " box restores it")
+end
+WowFlipLedgerSupport:Hide()
+SlashCmdList["WOWFLIPLEDGER"]("support")
+check(WowFlipLedgerSupport:IsShown(), "/wfl support opens the support window")
 
 -- Import string (golden line from the site's AddonImportStringTest) ---------------------------
 
@@ -299,6 +397,104 @@ eq(feed.positions[1].market, "below", "market")
 eq(feed.positions[1].unrealized, 24000, "unrealized")
 check(feed.positions[1].stats_ready, "stats ready")
 check(feed.positions[2].floor == nil and feed.positions[2].status == nil, "nulls stay nil")
+local fx = feed.expiries[238371]
+check(fx and fx.since == 3 and fx.total == 5 and fx.last_expired_at == 1764280000 and fx.sold, "expiry counts of a held item")
+fx = feed.expiries[801]
+check(fx and fx.since == 2 and fx.total == 2 and fx.last_expired_at == 1764250000 and not fx.sold, "expiry counts of a never sold item")
+check(feed.expiries[238365] == nil, "no entry, no counts")
+
+-- The released 1.2.0 parser, verbatim: it must accept the new line and leave the expiry entries inert.
+local function oldParseImport(s, interface)
+    local split, adler32, gameOf, GAME_LABEL = ns.split, ns.adler32, ns.gameOf, ns.GAME_LABEL
+    local STATUS = { p = "profit", u = "underwater" }
+    local MARKET = { b = "below", a = "above" }
+    local function num(v)
+        if v == nil or v == "" then
+            return nil
+        end
+        return tonumber(v)
+    end
+
+    s = tostring(s or ""):gsub("%s", "")
+    local body, sum = s:match("^(WFL%d+:.*):(%x+)$")
+    if not body then
+        return nil, "That is not ledger text. Copy it again from the site (Send to addon)."
+    end
+    if adler32(body) ~= sum:lower() then
+        return nil, "The text is cut off or changed. Copy it again from the site."
+    end
+
+    local f = split(body, ":")
+    if f[1] ~= "WFL1" or #f ~= 12 then
+        return nil, "This text is from a newer version of the site. Update the addon."
+    end
+
+    local here = gameOf(interface)
+    if not GAME_LABEL[f[2]] then
+        return nil, "This text names an unknown game."
+    elseif here and here ~= f[2] then
+        return nil, "This text is for " .. GAME_LABEL[f[2]] .. " and this is " .. GAME_LABEL[here] .. ". Switch game on the site and copy again."
+    end
+
+    local feed = {
+        game = f[2],
+        generated_at = num(f[3]),
+        through = num(f[4]),
+        prices_at = num(f[5]),
+        prices_stale = f[6] == "1",
+        margin = num(f[7]) or 0,
+        summary = { realized = num(f[8]) or 0, unrealized = num(f[9]), stock_at_floor = num(f[10]) },
+        truncated = f[11] == "1",
+        positions = {},
+    }
+
+    if f[12] ~= "" then
+        for _, entry in ipairs(split(f[12], ";")) do
+            local p = split(entry, ",")
+            local id = num(p[1])
+            if not id or #p ~= 12 then
+                return nil, "The text is damaged. Copy it again from the site."
+            end
+            feed.positions[#feed.positions + 1] = {
+                item_id = id,
+                held = num(p[2]) or 0,
+                avg_cost = num(p[3]),
+                break_even = num(p[4]),
+                target_sell = num(p[5]),
+                floor = num(p[6]),
+                recent = num(p[7]),
+                typical = num(p[8]),
+                unrealized = num(p[9]),
+                status = STATUS[p[10]],
+                market = MARKET[p[11]],
+                stats_ready = p[12] == "1",
+            }
+        end
+    end
+
+    return feed
+end
+
+local old, oldErr = oldParseImport(golden, 120105)
+check(old ~= nil, "the 1.2.0 parser accepts the new line: " .. tostring(oldErr))
+eq(#old.positions, 4, "1.2.0 sees the expiry entries as two more positions")
+check(old.positions[3].item_id < 0 and old.positions[3].held == 0, "with a negative id and nothing held")
+-- 1.2.0's merge is the current ns.merge (unchanged since): records after through on the held item
+-- and on an expiry-only item, including a lost deposit, give the same result either way.
+local after = {
+    "buy|1764295000|R|801|2|10000",
+    "sale|1764295100|R|238371|5|300000|15000",
+    "deposit|1764295200|R|801|1|500",
+    "deposit|1764295300|R|238365|1|700",
+}
+local op, osum = ns.merge(old, after)
+local np, nsum = ns.merge(feed, after)
+eq(#op, #np, "1.2.0 shows the same positions")
+for i, p in ipairs(np) do
+    check(op[i].item_id == p.item_id and op[i].held == p.held and op[i].avg_cost == p.avg_cost, "same position " .. p.item_id)
+end
+eq(osum.realized, nsum.realized, "same realized")
+eq(osum.unrealized, nsum.unrealized, "same unrealized")
 
 check(ns.parseImport(golden, nil) ~= nil, "an unknown client accepts any game")
 check(ns.parseImport("  " .. golden:sub(1, 40) .. "\n" .. golden:sub(41) .. "\r\n", 120105) ~= nil, "pasted line breaks are ignored")
@@ -323,6 +519,19 @@ local short = goldenBody:gsub(",p,b,1;", ",p,1;")
 check(short ~= goldenBody, "short position built")
 _, why = ns.parseImport(signed(short), 120105)
 check(why and why:find("damaged"), "a position with 11 fields is refused: " .. tostring(why))
+_, why = ns.parseImport(signed((goldenBody:gsub("%-801,,2,2,", "-801,,x,2,"))), 120105)
+check(why and why:find("damaged"), "an expiry entry without its count is refused: " .. tostring(why))
+local fewer = goldenBody:gsub(":[^:]*$", "")
+_, why = ns.parseImport(signed(fewer), 120105)
+check(why and why:find("damaged"), "11 fields are refused: " .. tostring(why))
+
+-- A later site may add fields and position entries; this version ignores them.
+local wider = goldenBody:gsub(",p,b,1;", ",p,b,1,extra;") .. ":later"
+check(wider ~= goldenBody .. ":later", "wider position built")
+local wide, wideErr = ns.parseImport(signed(wider), 120105)
+check(wide ~= nil, "extra fields and entries are ignored: " .. tostring(wideErr))
+eq(#wide.positions, #feed.positions, "same positions from the wider text")
+eq(wide.positions[1].stats_ready, feed.positions[1].stats_ready, "12th entry still read")
 
 -- ns.merge edge cases on small feeds ----------------------------------------------------------
 
@@ -432,6 +641,11 @@ SlashCmdList["WOWFLIPLEDGER"]("")
 
 SlashCmdList["WOWFLIPLEDGER"]("import")
 check(WowFlipLedgerImport ~= nil and WowFlipLedgerImport:IsShown(), "/wfl import opens the paste box")
+eq(WowFlipLedgerImport._strata, "DIALOG", "the paste box is a dialog")
+local special = table.concat(UISpecialFrames, " ")
+for _, name in ipairs({ "WowFlipLedgerFrame", "WowFlipLedgerSupport", "WowFlipLedgerImport" }) do
+    check(special:find(name, 1, true) ~= nil, name .. " closes on Escape")
+end
 
 -- The Import button: the paste box and button are the newest of their kind.
 local box, button = newest.EditBox, newest.Button
@@ -499,6 +713,110 @@ check(ns.decoded(WowFlipLedgerDB.events).gen > gen, "a trimmed log is decoded ag
 eq(trimmed.bought, 2, "history counts only the rows left")
 eq(trimmed.sold, 2, "both kept sales")
 eq(trimmed.sold30, 2, "and its 30-day window")
+
+-- Expired count: auctions (records), not units; since the newest sale by time, not log order.
+reset(nil)
+WowFlipLedgerDB.events = {
+    string.format("expired|%d|R|801|1", H - 5 * 86400),
+    string.format("expired|%d|R|801|1", H - 4 * 86400),
+    string.format("expired|%d|R|801|1", H - 2 * 86400),
+    string.format("cancelled|%d|R|801|1", H - 86400),
+}
+local ex = lineMap(assert(ns.tooltipLines(801), "expiries alone give lines"))
+eq(ex["Expired"][2], "3×, never sold (last 2 d ago)", "gear with three expiries, cancels not counted")
+eq(ex["Expired"][3], "amber", "three or more is amber")
+check(ex["Expired all time"] == nil, "all-time line only when it differs")
+check(ex["Sold"] == nil and ex["Bought"] == nil, "no trade lines for an expiry-only item")
+
+ns.addEvent("sale", H - 86400, "R", 801, 1, 50000, 2500)
+check(lineMap(ns.tooltipLines(801))["Expired"] == nil, "a later sale resets the count")
+eq(ns.history(801).expired, 3, "all-time count kept")
+
+-- A mail taken later but back-dated before the sale: logged after it, counted before it.
+ns.addEvent("expired", H - 3 * 86400, "R", 801, 1)
+check(lineMap(ns.tooltipLines(801))["Expired"] == nil, "back-dated expiry before the sale not counted")
+ns.addEvent("expired", H - 3600, "R", 801, 1)
+ex = lineMap(ns.tooltipLines(801))
+eq(ex["Expired"][2], "1× since last sale (last 1 h ago)", "expiry after the sale counts")
+eq(ex["Expired"][3], "white", "under three is white")
+eq(ex["Expired all time"][2], "5×", "all-time count when it differs")
+eq(ex["Expired all time"][3], "gray", "in gray")
+
+-- A sale older than the newest expiry does not reset (it arrives later in log order).
+ns.addEvent("sale", H - 2 * 3600, "R", 801, 1, 50000, 2500)
+eq(ns.history(801).expiredSince, 1, "older sale leaves the count")
+
+-- Back-dated mail in any order: only expiries after the newest sale count.
+reset(nil)
+WowFlipLedgerDB.events = {
+    string.format("expired|%d|R|808|1", H - 3600),
+    string.format("expired|%d|R|808|1", H - 3 * 3600),
+    string.format("sale|%d|R|808|1|50000|2500", H - 2 * 3600),
+}
+eq(ns.history(808).expiredSince, 1, "an expiry logged before an older sale is not counted")
+eq(ns.history(808).expired, 2, "all time counts both")
+check(ns.tooltipLines(802) == nil, "item with no records has no lines")
+
+-- Imported expiries (the site's, up to through) plus own records after through.
+local TH = H - 10 * 86400
+local function importFeed(entries)
+    local body = string.format("WFL1:retail:%d:%d::0:0:0:::0:%s", H, TH, entries)
+    return assert(ns.parseImport(body .. ":" .. ns.adler32(body), 120105))
+end
+reset(importFeed("-801,,3,5,86400,1,,,,,,;-805,,2,2,172800,,,,,,,;-806,,1,1,3600,,,,,,,"))
+WowFlipLedgerDB.events = {
+    string.format("expired|%d|R|801|1", TH - 86400),
+    string.format("expired|%d|R|805|1", TH),
+    string.format("expired|%d|R|807|1", TH - 3600),
+}
+ex = lineMap(assert(ns.tooltipLines(801)))
+eq(ex["Expired"][2], "3× since last sale (last 11 d ago)", "imported count, own record before through not added")
+eq(ex["Expired"][3], "amber", "imported three is amber")
+eq(ex["Expired all time"][2], "5×", "imported all-time count")
+eq(lineMap(ns.tooltipLines(805))["Expired"][2], "2×, never sold (last 12 d ago)", "own record at through not added")
+ex = lineMap(assert(ns.tooltipLines(806), "an imported count alone gives lines"))
+eq(ex["Expired"][2], "1×, never sold (last 10 d ago)", "import-only item")
+eq(ex["Expired"][3], "white", "under three is white")
+eq(lineMap(ns.tooltipLines(807))["Expired"][2], "1×, never sold (last 10 d ago)", "an item the import does not name keeps its own count")
+
+ns.addEvent("expired", H - 3600, "R", 801, 1)
+ex = lineMap(ns.tooltipLines(801))
+eq(ex["Expired"][2], "4× since last sale (last 1 h ago)", "own expiry after through adds on")
+eq(ex["Expired all time"][2], "6×", "and to the all-time count")
+ns.addEvent("sale", H - 1800, "R", 801, 1, 50000, 2500)
+check(lineMap(ns.tooltipLines(801))["Expired"] == nil, "own sale after through resets the imported count")
+ns.addEvent("expired", H - 60, "R", 801, 1)
+ex = lineMap(ns.tooltipLines(801))
+eq(ex["Expired"][2], "1× since last sale (last just now)", "counting starts again after it")
+eq(ex["Expired all time"][2], "7×", "all time keeps everything")
+ns.addEvent("sale", H - 600, "R", 805, 1, 50000, 2500)
+check(lineMap(ns.tooltipLines(805))["Expired"] == nil, "a first own sale after through resets a never-sold item")
+
+-- A feed stored before this addon version has no expiries: own records alone, as before.
+local plain = importFeed("")
+plain.expiries = nil
+reset(plain)
+WowFlipLedgerDB.events = { string.format("expired|%d|R|801|1", TH - 86400) }
+eq(lineMap(ns.tooltipLines(801))["Expired"][2], "1×, never sold (last 11 d ago)", "no imported counts: own records count")
+
+-- Sold range: per unit, gross, all time.
+reset(nil)
+WowFlipLedgerDB.events = {
+    string.format("sale|%d|R|803|2|30000|1500", H - 3 * 86400),
+    string.format("sale|%d|R|803|1|20000|1000", H - 2 * 86400),
+    string.format("sale|%d|R|803|1|10000|500", H - 86400),
+}
+local sr = lineMap(ns.tooltipLines(803))
+eq(sr["Sold range"][2], "1g00s00c – 2g00s00c", "low and high per unit")
+eq(sr["Sold"][2], "4 @ 1g50s00c avg", "units-weighted average kept")
+eq(ns.history(803).soldLowAt, H - 86400, "time of the low")
+eq(ns.history(803).soldHighAt, H - 2 * 86400, "time of the high")
+
+reset(nil)
+WowFlipLedgerDB.events = { string.format("sale|%d|R|804|1|20000|1000", H - 86400) }
+check(lineMap(ns.tooltipLines(804))["Sold range"] == nil, "one sale has no range")
+ns.addEvent("sale", H, "R", 804, 2, 40000, 2000)
+check(lineMap(ns.tooltipLines(804))["Sold range"] == nil, "equal unit prices have no range")
 
 reset(dofile(FEED_FILE))
 WowFlipLedgerDB.ahSeen = { [238371] = string.format("%d|%d", H, 400000) }

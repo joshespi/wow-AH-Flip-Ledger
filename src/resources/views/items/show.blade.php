@@ -22,6 +22,18 @@
                 <div class="col-span-2 sm:col-span-4"><dt class="dl-label">{{ __('Market') }}</dt><dd class="text-ink-secondary">{{ __('No price yet.') }}</dd></div>
             @endif
         </dl>
+        @if ($d['sale_range'])
+            @php($r = $d['sale_range'])
+            <dl class="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 text-sm" aria-label="{{ __('Sale prices per unit, after the AH cut') }}">
+                <div><dt class="dl-label">{{ __('Highest sale') }}</dt><dd><x-money :copper="$r['high']" /></dd></div>
+                <div><dt class="dl-label">{{ __('Lowest sale') }}</dt><dd><x-money :copper="$r['low']" /></dd></div>
+                <div><dt class="dl-label">{{ __('Avg sale') }}</dt><dd><x-money :copper="$r['avg']" /></dd></div>
+            </dl>
+            <p class="note mt-2">{{ __('Sale prices are per unit, after the AH cut.') }}</p>
+        @endif
+        @if ($d['expired_after_sale']['count'] > 0)
+            <p class="mt-3 text-sm">{{ $d['expired_after_sale']['sold'] ? __('Expired since last sale') : __('Expired, never sold') }}: <span class="num font-medium">{{ number_format($d['expired_after_sale']['count']) }}</span></p>
+        @endif
         @if ($p['own_qty'] > 0)
             <p class="mt-3 note">{{ __(':n sold units were not covered by your tracked buys (own stock) and are left out of realized profit.', ['n' => number_format($p['own_qty'])]) }}</p>
         @endif

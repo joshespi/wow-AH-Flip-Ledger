@@ -215,4 +215,65 @@ class ItemDetailTest extends TestCase
         $this->assertSame($row->realized, $d['position']['realized']);
         $this->assertSame(48_500, $d['position']['realized']);
     }
+
+    public function test_sale_range_comes_from_the_stored_sales(): void
+    {
+        $user = $this->user();
+        $this->sale($user, self::T, 10, 1000);
+        $this->sale($user, self::T + 10, 30, 2000);
+        $this->sale($user, self::T + 20, 7, 500);
+
+        $rows = DB::table('tsm_sales')->ownedBy($user)->where('item_id', 100)->get();
+        $units = (int) $rows->sum('qty');
+        $net = (int) $rows->sum(fn ($r) => $r->qty * $r->unit_price_copper); // stored after the cut
+
+        $r = app(ItemDetailService::class)->forUser($user, 100)['sale_range'];
+
+        $this->assertSame((int) $rows->max('unit_price_copper'), $r['high']);
+        $this->assertSame((int) $rows->min('unit_price_copper'), $r['low']);
+        $this->assertSame(intdiv($net, $units), $r['avg']);
+        $this->assertArrayNotHasKey('avg_net', $r, 'stored prices are already net; no second cut');
+        $this->assertSame([2000, 500], [$r['high'], $r['low']]);
+
+        $this->actingAs($user)->get('/items/100')->assertOk()->assertSee('Highest sale')->assertSee('after the AH cut');
+    }
+
+    public function test_no_sales_means_no_range(): void
+    {
+        $user = $this->user();
+        app(TradesService::class)->add($user, 100, 10, 10_000, self::T, null);
+
+        $this->assertNull(app(ItemDetailService::class)->forUser($user, 100)['sale_range']);
+        $this->actingAs($user)->get('/items/100')->assertOk()->assertDontSee('Highest sale');
+    }
+
+    public function test_expired_count_is_since_the_last_sale(): void
+    {
+        $user = $this->user();
+        $this->listing('tsm_expired', $user, self::T - 100, 50);
+        $this->listing('tsm_expired', $user, self::T - 50, 50);
+        $this->sale($user, self::T, 5, 1000);
+        $this->listing('tsm_expired', $user, self::T + 100, 900);
+        $this->listing('tsm_expired', $user, self::T + 200, 1);
+
+        $d = app(ItemDetailService::class)->forUser($user, 100);
+
+        $this->assertSame(['count' => 2, 'sold' => true], $d['expired_after_sale']);
+        $this->actingAs($user)->get('/items/100')->assertOk()->assertSee('Expired since last sale');
+    }
+
+    public function test_expired_never_sold_counts_all_and_zero_is_hidden(): void
+    {
+        $user = $this->user();
+        $this->listing('tsm_expired', $user, self::T, 20);
+        $this->listing('tsm_expired', $user, self::T + 10, 20);
+
+        $this->assertSame(['count' => 2, 'sold' => false], app(ItemDetailService::class)->forUser($user, 100)['expired_after_sale']);
+        $this->actingAs($user)->get('/items/100')->assertOk()->assertSee('Expired, never sold');
+
+        $this->sale($user, self::T + 500, 1, 100);
+
+        $this->assertSame(0, app(ItemDetailService::class)->forUser($user, 100)['expired_after_sale']['count']);
+        $this->get('/items/100')->assertOk()->assertDontSee('Expired since last sale')->assertDontSee('never sold');
+    }
 }
