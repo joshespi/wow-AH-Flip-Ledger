@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Support\Bounds;
 use App\Support\Game;
+use App\Support\Utc;
 
 /**
  * Reads WowFlipLedger.lua, the companion addon's own SavedVariables, into the same TsmData shape
@@ -29,10 +30,15 @@ class AddonParser
 
     private const INV = '/^(\d{1,9}):(\d{1,15})$/D';
 
-    // "time|item|floor|qty|auctions": one price scan of an item (see Prices.lua).
+    // Flat files store "time|item|floor|qty|auctions". Bucketed files key the same scan by
+    // hour start and item id, with "secondsOffset|floor|qty|auctions" as the value.
     private const PRICE = '/^(\d{9,12})\|(\d{1,9})\|(\d{1,12})\|(\d{1,12})\|(\d{1,9})$/D';
 
-    private const MAX_PRICE_ROWS = 100_000;
+    private const PRICE_HOUR = '/^\[(\d{9,12})\] = \{$/D';
+
+    private const PRICE_ITEM = '/^\["(\d{1,9})"\] = "(\d{1,4})\|(\d{1,12})\|(\d{1,12})\|(\d{1,9})",$/D';
+
+    private const MAX_PRICE_ROWS = 200_000;
 
     // "time|copper": the day's total gold (see Inventory.lua).
     private const GOLD = '/^(\d{9,12})\|(\d{1,14})$/D';
@@ -52,6 +58,7 @@ class AddonParser
         private readonly int $maxBytes = TsmParser::MAX_BYTES,
         private readonly int $maxLines = TsmParser::MAX_LINES,
         private readonly int $maxRows = TsmParser::MAX_ROWS,
+        private readonly int $maxPriceRows = self::MAX_PRICE_ROWS,
     ) {}
 
     public static function looksLike(string $contents): bool
@@ -81,7 +88,10 @@ class AddonParser
         $mode = null;
         $depth = 0;
         $rows = 0;
-        $priceRows = $goldRows = 0;
+        $prices = [];
+        $priceRows = 0;
+        $priceHour = null;
+        $goldRows = 0;
         $noRealm = 0;
         foreach (LuaLines::of($contents, $this->maxLines, 'WoW Flip Ledger') as $line) {
             $line = trim($line);
@@ -94,7 +104,13 @@ class AddonParser
             $opens = str_ends_with($line, '{');
             $closes = $line[0] === '}';
 
-            if ($mode === 'names' && $depth === 3) {
+            if ($mode === 'prices' && $depth === 3) {
+                if ($priceHour !== null && $priceRows < $this->maxPriceRows
+                    && preg_match(self::PRICE_ITEM, $line, $p) && (int) $p[2] < Utc::HOUR) {
+                    $priceRows++;
+                    $prices[$priceHour][] = ($priceHour + (int) $p[2])."|{$p[1]}|{$p[3]}|{$p[4]}|{$p[5]}";
+                }
+            } elseif ($mode === 'names' && $depth === 3) {
                 // The ids a learned name belongs to: "2835," under ["Rough Stone"] = {
                 if (preg_match(self::NAME_ID, $line, $m) && $nameKey !== null && count($names) < self::MAX_NAMES) {
                     $id = (int) $m[1];
@@ -107,10 +123,16 @@ class AddonParser
                     $mode = null;
                 } elseif ($mode === 'names') {
                     $nameKey = preg_match(self::NAME_KEY, $line, $m) ? $m[1] : null;
+                } elseif ($mode === 'prices' && $opens) {
+                    $priceHour = preg_match(self::PRICE_HOUR, $line, $m) && (int) $m[1] % Utc::HOUR === 0
+                        ? (int) $m[1]
+                        : null;
                 } elseif (preg_match(self::ENTRY, $line, $m)) {
                     if ($mode === 'prices') {
-                        if (preg_match(self::PRICE, $m[1], $p) && ++$priceRows <= self::MAX_PRICE_ROWS) {
-                            $csv['csvPrices'][] = ['time' => $p[1], 'itemString' => 'i:'.$p[2], 'floor' => $p[3], 'quantity' => $p[4], 'auctions' => $p[5]];
+                        if ($priceRows < $this->maxPriceRows && preg_match(self::PRICE, $m[1], $p)) {
+                            $priceRows++;
+                            $hour = intdiv((int) $p[1], Utc::HOUR) * Utc::HOUR;
+                            $prices[$hour][] = $m[1];
                         }
                     } elseif ($mode === 'gold') {
                         if (preg_match(self::GOLD, $m[1], $g) && ++$goldRows <= self::MAX_GOLD_ROWS) {
@@ -164,6 +186,7 @@ class AddonParser
             takenAt: $last !== null && Bounds::plausibleTime($last) ? $last : null,
             game: $interface === null ? null : Game::fromInterface($interface),
             noRealm: $noRealm,
+            priceRecords: $prices,
         );
     }
 

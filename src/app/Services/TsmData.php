@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Support\Bounds;
+use Generator;
 
 /**
  * What TsmParser extracts. Everything here is untrusted user input: names are raw (sanitize
@@ -25,6 +26,7 @@ final readonly class TsmData
      * @param  int|null  $takenAt  when the inventory snapshot was taken (epoch), when the file says
      * @param  string|null  $game  the game whose client wrote the file, when it says (the addon's `interface`; TSM files never do)
      * @param  int  $noRealm  addon log records dropped for having no realm
+     * @param  array<int, list<string>>  $priceRecords  addon price records grouped by hour
      */
     public function __construct(
         public array $names,
@@ -34,6 +36,7 @@ final readonly class TsmData
         public ?int $takenAt = null,
         public ?string $game = null,
         public int $noRealm = 0,
+        private array $priceRecords = [],
     ) {}
 
     /**
@@ -62,5 +65,23 @@ final readonly class TsmData
     public function rows(string $section): array
     {
         return $this->csv[$section] ?? [];
+    }
+
+    /** @return Generator<int, iterable<array<string, string>>> */
+    public function priceHours(): Generator
+    {
+        foreach ($this->priceRecords as $hour => $records) {
+            yield $hour => self::priceRows($records);
+        }
+    }
+
+    /** @param list<string> $records */
+    private static function priceRows(array $records): Generator
+    {
+        foreach ($records as $price) {
+            [$time, $item, $floor, $quantity, $auctions] = explode('|', $price);
+
+            yield ['time' => $time, 'item' => $item, 'floor' => $floor, 'quantity' => $quantity, 'auctions' => $auctions];
+        }
     }
 }

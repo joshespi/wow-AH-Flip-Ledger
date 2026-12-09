@@ -1,6 +1,6 @@
 ## Interface: 120007, 120100, 120105, 16001
 ## Title: WoW Flip Ledger
-## Notes: Records your auction house buys, sales and stock for WoW Flip Ledger, and shows your positions in game.
+## Notes: Records your auction house buys, sales and stock and shows your positions in game. Type /wfl support for Discord and donation links.
 ## Version: @VERSION@
 ## Author: Josh Espinoza
 ## X-Curse-Project-ID: 1783753
@@ -11,8 +11,10 @@
 Core.lua
 Recorder.lua
 Prices.lua
+Scan.lua
 Inventory.lua
 Tooltip.lua
 Panel.lua
 Import.lua
+Support.lua
 Alerts.lua

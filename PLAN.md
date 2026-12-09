@@ -134,6 +134,18 @@ Every derived field is gated on `days_of_data >= ledger.prices.min_days` (14); b
 
 Dashboard (per game, or the combined All view), Positions, Item detail, Trades (add, paste, crafts, CSV import/export, corrections), Reconcile, Recipes, Market (watchlist) and Scan (Retail), Calculator, Uploads (with undo and the wrong-game check), Send to addon (`/addon/import`), Setup, Settings, Profile (scoreboard opt-in), Admin, public Stats and Scoreboard, demo, About/Privacy/Terms. Dark-first, table-first, readable at phone width.
 
+## Phase 23: CI and deploy runner
+
+Same pattern as tv-tracking: checks on GitHub's runners, deploy on a self-hosted homelab runner that SSHes to core-services and runs `deploy-app ledger <ref>`. Steps in `docs/deploy-runner.md`.
+
+- [x] `.github/workflows/ci.yml` builds the Docker image and runs phpunit, Pint, Composer audit and the asset build in it, plus the addon tests. A `v*` tag on main or a merged PR labelled `deploy` deploys. Failures flag the deploy step for manual recovery.
+- [x] `scripts/deploy.sh` locks the checkout, verifies a database dump before switching refs, and records the dump with both commit hashes. `--status` reports a failed attempt's record (`--rollback` is a deprecated alias; nothing rolls back automatically, migrations may have run). A successful deploy clears the record; an older `--ref` needs `ALLOW_DOWNGRADE=1`. The script restarts scheduler, nginx and backup and checks `/up`.
+- [ ] GitHub: `production` environment and `deploy` label (mine).
+- [ ] Register a second runner on the homelab for this repo, labels `homelab,ledger` (mine).
+- [ ] Add the `ledger` case to `/usr/local/bin/deploy-app` on core-services (mine).
+- [ ] Verify the pre-deploy dump and `--status` on a non-production homelab deployment, then run the first CI deploy.
+- [ ] GitHub: required reviewer on `production` and a `v*` tag ruleset (mine; see `docs/deploy-runner.md`).
+
 ## Open work
 
 **Deploy and launch** (mine unless noted)
@@ -155,7 +167,9 @@ Dashboard (per game, or the combined All view), Positions, Item detail, Trades (
 - [ ] Forever: buys, sales, mail and banks; whether its AH is per realm (Phases 12, 17).
 - [ ] Lost deposits: which event confirms a post, `CalculateCommodityDeposit` vs gold taken, `GetCancelCost`, the refund on a partial sale (Phase 16).
 - [ ] Forever scans: `COMMODITY_SEARCH_RESULTS_UPDATED`/`_ADDED`, `HasFullCommoditySearchResults`, browse results (Phase 17).
-- [ ] Classic on a real client; Classic Era may still use `QueryAuctionItems`, which `Prices.lua` doesn't read (Phase 17).
+- [ ] Classic on a real client; Classic Era may still use `QueryAuctionItems` for browsing, which `Prices.lua` doesn't read (only the full scan's getAll is read) (Phase 17).
+- [ ] Full AH scan (Phase 22): verify commodity coverage on Forever and legacy getAll on Classic Era, and check the button on both auction house frames. Record auction and commodity counts and the longest frame during a scan.
+- [ ] Measure a player's full-scan SavedVariables file after two weeks of use: retained price rows, serialized size, and login/reload time. If that cost warrants reducing retention, compare the resulting hourly coverage and derived price history before changing the 150k cap or sampling frequency.
 - [ ] Import string: paste a real one, compare tooltip and panel with Positions, buy one item and see "since import" move (Phase 20).
 - [ ] Tooltip history: browse the AH, collect a sale mail, hover the item, Retail and Forever (Phase 20).
 - [ ] Gold: `PLAYER_MONEY` / `ACCOUNT_MONEY` timing, `C_Bank.FetchDepositedMoney(Enum.BankType.Account)`, Forever and Classic (Phase 21).
@@ -222,16 +236,24 @@ Addon 0.3.0 keeps each post as an open lot; expired or cancelled mail consumes l
 No Blizzard feed for Forever or Classic, so addon 0.4.0 records commodity searches and browse results hourly (`d.prices`). Stored **per user** in `scan_prices` / `scan_stats` (pooled scans would let one upload fake everyone's floor); `MarketStats::forItems()` picks Blizzard or scans. `sold_per_day_est` is always null for scans. Assumes Forever's AH is region-wide; add `realm` if not.
 
 ### Phase 18: Crafting
-`craftout` / `craftin` rows grouped by `craft_id`; one time-ordered replay costs the product at the ingredients' average cost; vendor ingredients are `buy` rows with `source = craft`; `keepLaterCrafts()` refuses a write that leaves a later craft shorter of stock.
+`craftout` / `craftin` rows grouped by `craft_id`; one time-ordered replay costs the product at the ingredients' average cost; vendor ingredients are `buy` rows with `source = craft`; `keepLaterCrafts()` refuses a write that leaves a later craft shorter of stock. `PositionsService::estimateCraft()` uses the ledger replay to preview the batch's booked cost, including same-second craft uses and vendor purchases of an ingredient already held.
 
 ### Phase 19: Recipes and ROI
 `recipes` table; the cost is a realized loss on the product; crafted units are FIFO-tagged so their sales credit the recipe; `/recipes` ROI table.
 
 ### Phase 20: Site data in game (import string)
-`/addon/import` shows `AddonImportString::encode(AddonFeedService::forUser())` (`WFL1:...:adler32`) for the active game; `/wfl import` stores it, and `ns.merge` replays the addon's own records after `through` ("since import"). Watchlist and alerts are not in the string. Tooltip history from the addon's own events and `d.ahSeen`. Known limits: `through` is per game, not per WoW account; buys since the import count before Reconcile accepts them; a lost deposit on an item with no open position is missing from the in-game total; numbers refresh only on a new paste.
+`/addon/import` shows `AddonImportString::encode(AddonFeedService::forUser())` (`WFL1:...:adler32`) for the active game; `/wfl import` stores it, and `ns.merge` replays the addon's own records after `through` ("since import"). Watchlist and alerts are not in the string. Per-item expiry counts (auctions since the newest auction sale, all time, age of the newest, sold or not) ride as negative-id 12-entry positions so 1.2.0 still parses the line; 1.3.0+ ignores fields and entries past the 12th. Tooltip history from the addon's own events and `d.ahSeen`. Known limits: `through` is per game, not per WoW account; buys since the import count before Reconcile accepts them; a lost deposit on an item with no open position is missing from the in-game total; numbers refresh only on a new paste.
 
 ### Phase 21: TSM de-branding and gold over time
 TSM promo removed (file support, stock-mismatch warnings and disclaimers kept). Addon 1.2.0 records gold per character plus the warband bank into `d.gold`; `gold_days` keeps the newest sample per day per game; dashboard gold card with net worth (gold + stock at floor, else cost). Known limit: no account key, so with two WoW accounts a day holds the last uploaded account's total.
+
+### Phase 22: Full AH scan
+Addon 1.3.0 adds a full AH scan on Forever and Classic, available from the auction house button or `/wfl scan` every 15 minutes. It reads modern replicate results in chunks and captures the legacy getAll list before it can change. Both paths spread commodity classification and price writes across frames. The addon migrates flat prices to hourly buckets on login and trims whole buckets by age and count. Release the addon and the updated upload parser together. The parser continues to accept flat files and expands one hour at a time for SQLite or MariaDB writes.
+
+A synthetic two-week fixture with 14 daily 10,000-item scans occupied 4.90 MB flat and 4.76 MB bucketed. A separate 200,000-row parse and SQLite store used 223.2 MiB peak before the change, then 65.2 MiB flat and 63.0 MiB bucketed. See Open work for live-client measurements.
+
+### Tip jar
+`/donate` page (404 unless a method is set) with Venmo (`LEDGER_VENMO` and `public/venmo-qr.png`), GitHub Sponsors (`LEDGER_GITHUB_SPONSORS`) and Bitcoin (`LEDGER_BITCOIN_ADDRESS`). The shared footer links to the tip jar when any donation method is set, and to Discord when `LEDGER_DISCORD_URL` is set. The addon Support panel (`/wfl support`) offers copyable links and the Bitcoin address.
 
 ## Out of scope (v1)
 

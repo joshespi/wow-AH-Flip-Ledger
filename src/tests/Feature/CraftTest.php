@@ -357,6 +357,21 @@ class CraftTest extends TestCase
         $this->assertSame([$new], Trade::where('craft_id', $id)->get()->map(fn (Trade $t) => $t->traded_at->getTimestamp())->unique()->values()->all());
     }
 
+    public function test_the_form_keeps_only_whole_ingredient_rows_up_to_the_cap(): void
+    {
+        $user = $this->crafted();
+        $rows = array_fill(0, 25, ['item' => '', 'qty' => '1']);
+
+        $page = Livewire::actingAs($user)->test(Trades::class)
+            ->set('ingredients.0', 'not a row')
+            ->assertOk();
+        $this->assertSame([['item' => '', 'qty' => '', 'vendor' => false, 'price' => '']], $page->get('ingredients'));
+
+        $page->set('ingredients', $rows)->assertOk();
+        $this->assertCount(20, $page->get('ingredients'));
+        $this->assertSame(['item' => '', 'qty' => '1', 'vendor' => false, 'price' => ''], $page->get('ingredients')[19]);
+    }
+
     public function test_repeating_a_batch_scales_stock_and_vendor_buys_and_checks_the_remaining_stock(): void
     {
         $user = $this->crafted();
@@ -556,11 +571,11 @@ class CraftTest extends TestCase
         {
             public int $replays = 0;
 
-            public function stockForCraft(User $user, int $ts, string $game, int|array|null $items = null): array
+            public function holdingsForCraft(User $user, int $ts, string $game): array
             {
                 $this->replays++;
 
-                return parent::stockForCraft($user, $ts, $game, $items);
+                return parent::holdingsForCraft($user, $ts, $game);
             }
         };
         $this->instance(PositionsService::class, $positions);
@@ -575,6 +590,100 @@ class CraftTest extends TestCase
 
         $page->call('addCraftRow');
         $this->assertSame(3, $positions->replays, 'an action replays');
+    }
+
+    public function test_the_form_estimates_the_batch_cost(): void
+    {
+        $user = $this->crafted(); // 80 Ore held at 10s each
+        $page = Livewire::actingAs($user)->test(Trades::class)
+            ->set('craftTime', $user->inputTime(self::T + Utc::HOUR, seconds: true))
+            ->set('made', '5')
+            ->call('pickCraftItem', 100, 0)
+            ->set('ingredients.0.qty', '8')
+            ->call('addCraftRow')
+            ->set('ingredients.1.vendor', true)
+            ->set('ingredients.1.item', 'i:300')
+            ->set('ingredients.1.price', '50c')
+            ->set('ingredients.1.qty', '10');
+
+        $this->assertSame([
+            'rows' => [['each' => 1_000, 'total' => 8_000], ['each' => 50, 'total' => 500]],
+            'total' => 8_500, 'missing' => 0, 'per' => 1_700,
+        ], $page->instance()->craftEstimate);
+
+        $short = $page->set('ingredients.0.qty', '81')->instance()->craftEstimate;
+        $this->assertSame(['each' => 1_000, 'total' => null], $short['rows'][0], 'units beyond the holding have no cost');
+        $this->assertSame([500, 1, null], [$short['total'], $short['missing'], $short['per']]);
+
+        $bad = $page->set('ingredients.0.qty', '8')->set('ingredients.1.price', 'lots')->instance()->craftEstimate;
+        $this->assertSame(['each' => null, 'total' => null], $bad['rows'][1], 'an unreadable vendor price has no cost');
+        $this->assertSame([8_000, 1, null], [$bad['total'], $bad['missing'], $bad['per']]);
+    }
+
+    public function test_the_form_estimates_an_item_on_several_rows_in_turn(): void
+    {
+        $user = $this->crafted(); // 80 Ore held at 10s each
+        $page = Livewire::actingAs($user)->test(Trades::class)
+            ->set('craftTime', $user->inputTime(self::T + Utc::HOUR, seconds: true))
+            ->set('made', '5')
+            ->set('ingredients.0.item', 'i:100')
+            ->set('ingredients.0.qty', '2')
+            ->call('addCraftRow')
+            ->set('ingredients.1.vendor', true)
+            ->set('ingredients.1.item', 'i:300')
+            ->set('ingredients.1.price', '50c')
+            ->set('ingredients.1.qty', '10')
+            ->call('addCraftRow')
+            ->set('ingredients.2.item', 'Ore')
+            ->set('ingredients.2.qty', '5')
+            ->call('addCraftRow')
+            ->set('ingredients.3.vendor', true)
+            ->set('ingredients.3.item', 'i:100')
+            ->set('ingredients.3.price', '40s')
+            ->set('ingredients.3.qty', '20');
+
+        // The vendor Ore joins the 80 held first: 100 at 16s each, used in turn.
+        $this->assertSame([
+            'rows' => [
+                ['each' => 1_600, 'total' => 3_200], ['each' => 50, 'total' => 500],
+                ['each' => 1_600, 'total' => 8_000], ['each' => 1_600, 'total' => 32_000],
+            ],
+            'total' => 43_700, 'missing' => 0, 'per' => 8_740,
+        ], $page->instance()->craftEstimate);
+
+        $short = $page->set('ingredients.3.vendor', false)->set('ingredients.0.qty', '76')->instance()->craftEstimate;
+        $this->assertSame([null, 500, 5_000, 20_000], array_column($short['rows'], 'total'), 'the rows that fit take the stock first');
+    }
+
+    public function test_the_form_estimate_matches_booked_cost_for_same_second_and_vendor_stock(): void
+    {
+        $user = User::factory()->create(['timezone' => 'UTC']);
+        $trades = app(TradesService::class);
+        $ts = self::T + 10;
+        $trades->add($user, 100, 5, 8, self::T, null);
+        $trades->add($user, 300, 10, 1_000, self::T, null);
+        $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 3, 'vendor' => null]], $ts);
+
+        $page = Livewire::actingAs($user)->test(Trades::class)
+            ->set('craftTime', $user->inputTime($ts, seconds: true))
+            ->set('made', '1')
+            ->set('ingredients.0.item', 'i:100')
+            ->set('ingredients.0.qty', '1')
+            ->call('addCraftRow')
+            ->set('ingredients.1.vendor', true)
+            ->set('ingredients.1.item', 'i:300')
+            ->set('ingredients.1.price', '50c')
+            ->set('ingredients.1.qty', '10');
+        $estimate = $page->instance()->craftEstimate;
+
+        $craft = $trades->addCraft($user, 401, 1, [
+            ['item' => 100, 'qty' => 1, 'vendor' => null],
+            ['item' => 300, 'qty' => 10, 'vendor' => 50],
+        ], $ts);
+
+        $this->assertSame([1, 750], array_column($estimate['rows'], 'total'));
+        $this->assertSame(751, $estimate['total']);
+        $this->assertSame(app(PositionsService::class)->craftCosts($user)[$craft->id], $estimate['total']);
     }
 
     public function test_the_form_can_use_stock_bought_earlier_in_the_same_minute(): void

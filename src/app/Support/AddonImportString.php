@@ -9,8 +9,11 @@ namespace App\Support;
  *
  * Positions are `;`-separated, each `id,held,avg,break_even,target_sell,floor,recent,typical,unrealized,status,market,ready`
  * (status p/u, market b/a, ready 1/0). Empty means null. No names: the addon asks the client, so
- * nothing here can carry a chat escape. The checksum (hex Adler-32 of everything before it) refuses
- * a cut-off paste. The addon's parser (Core.lua `ns.parseImport`) must stay in step.
+ * nothing here can carry a chat escape. Expiry counts follow in the same field, one per item:
+ * `-id,,since,total,ago,sold,,,,,,` (ago = through minus the newest expiry, sold 1 or empty). The
+ * negative id and empty held keep it backward compatible: the 1.2.0 parser needs 12 fields and reads
+ * it as a held-0 position no record can touch, which it never shows. The checksum (hex Adler-32 of
+ * everything before it) refuses a cut-off paste. The addon's parser (Core.lua `ns.parseImport`) must stay in step.
  */
 final class AddonImportString
 {
@@ -37,6 +40,12 @@ final class AddonImportString
             self::MARKET[$p['market'] ?? ''] ?? '',
             $p['stats_ready'] ? 1 : 0,
         ]), $feed['positions']);
+
+        foreach ($feed['expiries'] ?? [] as $e) {
+            $positions[] = implode(',', [
+                -$e['item_id'], '', $e['since'], $e['total'], $feed['through'] - $e['last_expired_at'], $e['sold'] ? 1 : '', '', '', '', '', '', '',
+            ]);
+        }
 
         $body = implode(':', [
             self::PREFIX,

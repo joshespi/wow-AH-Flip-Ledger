@@ -92,6 +92,7 @@ class AdminTest extends TestCase
 
     public function test_overview_shows_counts_failures_and_fetch_health(): void
     {
+        $this->blizzardConfigured();
         $admin = $this->admin();
         $user = User::factory()->create(['email_verified_at' => null]);
         $this->artisan('demo:seed');

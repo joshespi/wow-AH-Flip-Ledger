@@ -21,26 +21,8 @@ local function import()
 end
 
 local function build()
-    frame = ns.newFrame("WowFlipLedgerImport")
-    frame:SetSize(520, 300)
-    frame:SetPoint("CENTER")
-    frame:SetFrameStrata("DIALOG")
-    frame:SetMovable(true)
-    frame:EnableMouse(true)
-    frame:RegisterForDrag("LeftButton")
-    frame:SetScript("OnDragStart", frame.StartMoving)
-    frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
-    frame:Hide()
-    tinsert(UISpecialFrames, "WowFlipLedgerImport")
-
-    -- Drawn on a child above the template's inset, as in Panel.lua.
-    local body = CreateFrame("Frame", nil, frame)
-    body:SetAllPoints(frame)
-    body:SetFrameLevel(frame:GetFrameLevel() + 5)
-
-    local title = body:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    title:SetPoint("TOPLEFT", 12, -6)
-    title:SetText("WoW Flip Ledger: import")
+    local body
+    frame, body = ns.newDialog("WowFlipLedgerImport", 520, 300, "WoW Flip Ledger: import", { drag = true })
 
     local help = body:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     help:SetPoint("TOPLEFT", 12, -32)

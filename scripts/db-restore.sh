@@ -6,7 +6,8 @@ set -eu
 file="${1:-}"
 confirmed="${2:-}"
 
-. "$(dirname "$0")/lib.sh"
+cd "$(dirname "$0")/.."
+. scripts/lib.sh
 
 if [ -z "$file" ] || [ ! -f "$file" ]; then
     echo "Usage: scripts/db-restore.sh <backups/file.sql.gz> [--yes]" >&2

@@ -20,8 +20,9 @@ dump() {
     file="$OUT/${DB_DATABASE}-${ts}.sql"
 
     # Password via the environment, not argv, so it never shows in a process listing.
+    # Flags and checks match db_dump_gz in scripts/lib.sh; change both together.
     if MYSQL_PWD="$DB_PASSWORD" mariadb-dump -h "${DB_HOST:-db}" -u "$DB_USERNAME" \
-            --single-transaction --quick --default-character-set=utf8mb4 "$DB_DATABASE" > "$file" \
+            --single-transaction --quick --routines --default-character-set=utf8mb4 "$DB_DATABASE" > "$file" \
         && tail -c 300 "$file" | grep -q 'Dump completed' \
         && gzip "$file" && gzip -t "$file.gz"; then
         date -u +%s > "$OUT/LAST_OK"

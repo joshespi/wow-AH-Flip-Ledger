@@ -11,6 +11,8 @@ local COLS = {
     { x = 574, w = 130 },
 }
 local HEADERS = { "Item", "Held", "Avg cost", "Floor", "Unrealized", "Status" }
+local STRIPE_ALPHA = 0.04
+local HOVER_ALPHA = 0.1
 
 local frame, body, content, summary, empty
 local pool = {}
@@ -26,6 +28,19 @@ local function row(i)
     r:SetSize(710, ROW_H)
     r:SetPoint("TOPLEFT", 0, -(i - 1) * ROW_H)
     r.cells = {}
+
+    -- Faint stripe on odd rows; a brighter band under the mouse. The pool keeps each row's index,
+    -- so stripes stay put as the list changes.
+    r.stripe = r:CreateTexture(nil, "BACKGROUND")
+    r.stripe:SetAllPoints(r)
+    r.stripe:SetColorTexture(1, 1, 1, i % 2 == 1 and STRIPE_ALPHA or 0)
+    r.hover = r:CreateTexture(nil, "BORDER")
+    r.hover:SetAllPoints(r)
+    r.hover:SetColorTexture(1, 1, 1, HOVER_ALPHA)
+    r.hover:Hide()
+    r:EnableMouse(true)
+    r:SetScript("OnEnter", function(self) self.hover:Show() end)
+    r:SetScript("OnLeave", function(self) self.hover:Hide() end)
 
     for c, col in ipairs(COLS) do
         local fs = r:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
@@ -81,36 +96,37 @@ local function refresh()
 end
 
 local function build()
-    frame = ns.newFrame("WowFlipLedgerFrame")
-    frame:SetSize(760, 470)
-    frame:SetPoint("CENTER")
-    frame:SetMovable(true)
-    frame:EnableMouse(true)
-    frame:RegisterForDrag("LeftButton")
-    frame:SetScript("OnDragStart", frame.StartMoving)
-    frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
-    frame:Hide()
-    tinsert(UISpecialFrames, "WowFlipLedgerFrame")
-
-    -- Everything we draw lives on `body`, a child frame above the template's. Text placed on the
-    -- window frame itself is hidden behind the template's inset, which is a child frame too.
-    body = CreateFrame("Frame", nil, frame)
-    body:SetAllPoints(frame)
-    body:SetFrameLevel(frame:GetFrameLevel() + 5)
-
-    local title = body:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    title:SetPoint("TOPLEFT", 12, -6)
-    title:SetText("WoW Flip Ledger")
+    -- MEDIUM, as before: the Support and import dialogs open above it.
+    frame, body = ns.newDialog("WowFlipLedgerFrame", 760, 470, "WoW Flip Ledger", { drag = true, strata = "MEDIUM" })
 
     summary = body:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     summary:SetPoint("TOPLEFT", 12, -32)
     summary:SetWidth(600)
     summary:SetJustifyH("LEFT")
 
+    local support = CreateFrame("Button", nil, body, "UIPanelButtonTemplate")
+    support:SetSize(92, 22)
+    support:SetPoint("TOPRIGHT", -28, -28)
+    support:SetText("Support")
+    support:SetScript("OnClick", function() ns.showSupport() end)
+
     empty = body:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     empty:SetPoint("CENTER", body, "CENTER", 0, -20)
     empty:SetWidth(560)
     empty:SetJustifyH("CENTER")
+
+    -- Header bar: gold labels on a darker band, a thin gold rule under it.
+    local band = body:CreateTexture(nil, "BACKGROUND")
+    band:SetPoint("TOPLEFT", 12, -54)
+    band:SetPoint("TOPRIGHT", -32, -54)
+    band:SetHeight(20)
+    band:SetColorTexture(0, 0, 0, 0.35)
+    local rule = body:CreateTexture(nil, "ARTWORK")
+    rule:SetPoint("TOPLEFT", band, "BOTTOMLEFT")
+    rule:SetPoint("TOPRIGHT", band, "BOTTOMRIGHT")
+    rule:SetHeight(1)
+    local gold = ns.color("gold")
+    rule:SetColorTexture(gold[1], gold[2], gold[3], 0.4)
 
     for c, col in ipairs(COLS) do
         local fs = body:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -118,6 +134,7 @@ local function build()
         fs:SetWidth(col.w)
         fs:SetJustifyH("LEFT")
         fs:SetText(HEADERS[c])
+        setColor(fs, "gold")
     end
 
     local scroll = CreateFrame("ScrollFrame", nil, body, "UIPanelScrollFrameTemplate")

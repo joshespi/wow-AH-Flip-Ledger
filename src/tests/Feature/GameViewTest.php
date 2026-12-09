@@ -151,10 +151,12 @@ class GameViewTest extends TestCase
         $this->buy($user, Game::RETAIL, 111, 10, 1000);
         $this->buy($user, Game::FOREVER, 222, 5, 500);
 
-        $this->actingAs($user)->get(route('trades.index'))->assertOk()->assertSee('111')->assertDontSee('222');
+        $this->actingAs($user)->get(route('trades.index'))->assertOk()
+            ->assertSee('>Item #111</a>', false)->assertDontSee('>Item #222</a>', false);
 
         $user->forceFill(['game_view' => 'forever'])->save();
-        $this->actingAs($user->fresh())->get(route('trades.index'))->assertOk()->assertSee('222');
+        $this->actingAs($user->fresh())->get(route('trades.index'))->assertOk()
+            ->assertSee('>Item #222</a>', false)->assertDontSee('>Item #111</a>', false);
     }
 
     public function test_a_user_who_plays_one_game_sees_no_switcher_or_picker(): void

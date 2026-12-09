@@ -76,10 +76,56 @@ class ScanPricesTest extends TestCase
             self::T.'|2770|150|5',
         ], interface: 16001));
 
+        $rows = [];
+        foreach ($data->priceHours() as $hour) {
+            array_push($rows, ...$hour);
+        }
+
         $this->assertSame([[
-            'time' => (string) (self::T + 120), 'itemString' => 'i:2770', 'floor' => '150', 'quantity' => '100', 'auctions' => '3',
-        ]], $data->rows('csvPrices'));
+            'time' => (string) (self::T + 120), 'item' => '2770', 'floor' => '150', 'quantity' => '100', 'auctions' => '3',
+        ]], $rows);
         $this->assertSame(Game::FOREVER, $data->game);
+    }
+
+    public function test_an_upload_counts_only_the_first_valid_price_rows_up_to_the_cap(): void
+    {
+        $this->app->instance(AddonParser::class, new AddonParser(maxPriceRows: 2));
+
+        $upload = $this->addon([], prices: [
+            $this->scan(0, 100), self::T.'|2770|bad|5|1', $this->scan(1, 110), $this->scan(2, 120),
+        ], game: Game::FOREVER);
+
+        $this->assertSame(['seen' => 2], $upload->counts['prices']);
+        $this->assertSame([100, 110], DB::table('scan_prices')->orderBy('taken_at')->pluck('floor')->all());
+    }
+
+    public function test_bucketed_prices_keep_their_scan_time_and_share_one_cap_across_hours(): void
+    {
+        $this->app->instance(AddonParser::class, new AddonParser(maxPriceRows: 2));
+        $hour = intdiv(self::T, Utc::HOUR) * Utc::HOUR;
+        $next = $hour + Utc::HOUR;
+
+        $upload = app(IngestService::class)->ingest($this->user, <<<LUA
+            WowFlipLedgerDB = {
+            ["prices"] = {
+            [$hour] = {
+            ["2770"] = "3600|999|100|3",
+            ["2771"] = "175|150|100|3",
+            },
+            [$next] = {
+            ["2771"] = "3500|160|90|5",
+            ["2772"] = "500|170|80|3",
+            },
+            },
+            ["interface"] = 16001,
+            }
+            LUA, 'manual', self::T + 10 * self::DAY, game: Game::FOREVER);
+
+        $this->assertSame(['seen' => 2], $upload->counts['prices']);
+        $rows = DB::table('scan_prices')->orderBy('taken_at')->get();
+        $this->assertSame([2771, 2771], $rows->pluck('item_id')->all());
+        $this->assertSame([Utc::sql($hour + 175), Utc::sql($next + 3500)], $rows->pluck('scanned_at')->all());
+        $this->assertSame([150, 160], $rows->pluck('floor')->all());
     }
 
     public function test_a_forever_upload_stores_scans_and_stats(): void
@@ -131,6 +177,17 @@ class ScanPricesTest extends TestCase
         $row = DB::table('scan_prices')->first();
         $this->assertSame([130, 999, 7], [(int) $row->floor, (int) $row->quantity, (int) $row->num_auctions]);
         $this->assertSame(130, (int) $this->stat()->floor);
+    }
+
+    public function test_a_full_scan_larger_than_one_chunk_is_stored_whole(): void
+    {
+        $rows = array_map(fn (int $i) => $this->scan(0, 100 + $i, item: 10_000 + $i), range(1, 1200));
+
+        $result = $this->addon([], prices: $rows, game: Game::FOREVER);
+
+        $this->assertSame(1200, $result->counts['prices']['seen']);
+        $this->assertSame(1200, $this->scans());
+        $this->assertSame(1300, (int) DB::table('scan_prices')->where('item_id', 11_200)->value('floor'), 'the last chunk too');
     }
 
     public function test_an_older_upload_does_not_replace_a_newer_scan_of_the_hour(): void

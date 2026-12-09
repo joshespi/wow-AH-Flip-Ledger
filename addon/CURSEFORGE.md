@@ -14,31 +14,25 @@ No TradeSkillMaster needed. The addon quietly notes:
 
 It saves this in a file in your WoW folder when you log out or `/reload`. Addons cannot send data anywhere, so you upload the file yourself on the site. Nothing leaves your computer until you do.
 
-
 **See your ledger in game:** on the site, open Send to addon and copy the text, then `/wfl import` and paste. Tooltips and the `/wfl` panel show your positions, break-even, target sell, floor and P/L, and add what you buy and sell after that.
 
-**Commands:** `/wfl` panel, `/wfl import`, `/wfl status`, `/wfl recorder` (what has been recorded).
+**Commands:** `/wfl` panel, `/wfl import`, `/wfl status`, `/wfl recorder` (what has been recorded), `/wfl support` (copy Discord and donation links).
 
 **Privacy:** the file holds item ids, quantities, prices, times and your realm. It has no character names (characters are an anonymous hash), and the site never stores the raw file.
 
 Site and help: https://wowledger.joshespi.com
 
+## Discord and donations
+
+Join the [Discord server](https://discord.gg/6QXzmaSjW) for help, bug reports, or feature requests.
+
+If you’d like to support the project, you can donate through [Venmo](https://venmo.com/u/Josh-Espinoza-18) or [GitHub Sponsors](https://github.com/sponsors/joshespi).
+
+Bitcoin (BTC) address `bc1q3742790fs0xe93nlcj3e4ta5m0fenykkt5euqq`
+
 Not affiliated with Blizzard Entertainment or TradeSkillMaster. World of Warcraft is a trademark of Blizzard Entertainment.
 
 ---
-
-## Before the first release (you, once)
-
-1. Create the project on CurseForge (game: World of Warcraft, category: Auction & Economy). Pick a license (the repo has none yet, and CurseForge requires one), add a logo and a screenshot of the `/wfl` panel.
-2. Done: project id 1783753 is the default in `scripts/publish-curseforge.sh` and in `WowFlipLedger.toc` (`X-Curse-Project-ID`).
-3. Create an API token at https://www.curseforge.com/account/api-tokens and export it as `CURSEFORGE_TOKEN` when you publish. Never commit it.
-
-## Each release
-
-1. Bump the shared release number in [`src/VERSION`](../src/VERSION) and add a matching `## x.y.z` section to `CHANGELOG.md`. The build writes that version into the packaged TOC.
-2. Check the `## Interface:` numbers against the live clients (`/dump (select(4, GetBuildInfo()))`).
-3. `addon/tests/run.sh`, then `scripts/build-addon.sh`. It writes `addon/dist/wowflipledger-addon-<version>.zip`.
-4. Upload it with `scripts/publish-curseforge.sh`, the Publish addon workflow, or the web form. Deploy the same release to update the web footer. `/setup` links to the project through `LEDGER_ADDON_URL`.
 
 ## Game versions
 

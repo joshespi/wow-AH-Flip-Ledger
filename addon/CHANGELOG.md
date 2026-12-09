@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.3.0
+
+- The ledger panel's Support button and /wfl support show copyable Discord, Venmo, GitHub Sponsors and Bitcoin details.
+- New: full auction house scan on Forever (Classic is not checked yet). Press "Full scan" on the auction house (or type /wfl scan while it is open) to record the lowest price, quantity and number of auctions of every commodity at once, instead of only the items you search. The server allows one full scan every 15 minutes; the button counts down. Upload the file as usual and the site uses the scan for floors and history. The scan also updates the tooltip's last seen price (up to 20,000 items). Retail is unchanged: its prices come from Blizzard.
+- The addon now keeps up to 150,000 price rows, for about two weeks: one full scan a day of 10,000 commodities. A larger auction house keeps fewer days.
+- A search the game has only partly loaded no longer replaces a complete search or full scan of the same hour.
+- /wfl recorder says when you last ran a full scan.
+- Prices are saved by hour, so the addon can drop old hours together. Existing price history is converted the first time you log in after updating.
+- Browse results and full scans now agree on what counts as a commodity: the game's own answer first, else the item's class (gear and pets are skipped).
+- A full scan ignores an auction list that is not the scan's answer, and records nothing when the auction house closes and the game drops the rows before they are read.
+- New: item tooltips say how many of your auctions of the item expired since you last sold one (or that it never sold), and when the last one expired; amber at 3 or more, with the all-time count in grey when it differs. Gear included. Cancelled auctions don't count. Versions of an item at other item levels share one count, and a commodity stack the game returned in several attachments counts once per attachment.
+- /wfl import also brings the expiries the site knows (from TradeSkillMaster, or older uploads), so the tooltip's expired count includes auctions from before you used the addon. Your own expiries and sales after the import are added on top. Older addon versions accept the new text and ignore the counts. From this version on, /wfl import also accepts text from a newer site that adds fields, and ignores what it does not know.
+- New: item tooltips show the lowest and highest price per item you sold it for ("Sold range"), next to the average, once you have sold it at two different prices.
+- The ledger panel (/wfl) is easier to read: gold column headers on a darker bar, faint striped rows with a highlight under the mouse, and an amber "above typical" in the Status column. A zero unrealized P/L is now white instead of green, in the panel and the tooltip.
+
 ## 1.2.0
 
 - New: the addon remembers each character's gold (and the warband bank's on Retail) and saves your total once a day. Upload the file and the site's dashboard shows your gold and net worth over time. Characters count from the first time you log into them after updating.

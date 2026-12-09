@@ -22,6 +22,17 @@ trait SeedsUserRows
         ]);
     }
 
+    /** An expired auction as TSM logs it; `$at` epoch seconds. */
+    protected function seedExpired(User $user, int $item, int $at, string $game = Game::RETAIL, int $qty = 1): void
+    {
+        static $n = 0;
+
+        DB::table('tsm_expired')->insert([
+            'user_id' => $user->id, 'game' => $game, 'realm' => 'R', 'item_id' => $item, 'qty' => $qty,
+            'at' => Utc::sql($at), 'dedupe_key' => sha1('seeded expiry '.++$n),
+        ]);
+    }
+
     /**
      * A buy row written straight to `trades` (no TradesService checks, so any time or cost works).
      *

@@ -4,12 +4,13 @@
 set -eu
 umask 077
 
-. "$(dirname "$0")/lib.sh"
+cd "$(dirname "$0")/.."
+. scripts/lib.sh
 
 mkdir -p backups
 out="backups/${DB_DATABASE}-$(date +%Y%m%d_%H%M%S).sql.gz"
 
 echo "Backing up '$DB_DATABASE' to $out ..."
-db_exec mariadb-dump --single-transaction --routines | gzip > "$out"
+db_dump_gz "$out" || { echo "ERROR: dump failed" >&2; exit 1; }
 
 echo "Done: $out ($(du -h "$out" | cut -f1))"

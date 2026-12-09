@@ -84,6 +84,13 @@ class GoldTest extends TestCase
         $this->assertSame(2, $upload->counts['gold']);
     }
 
+    public function test_the_first_of_two_samples_at_the_same_time_wins(): void
+    {
+        $this->addon([], gold: [$this->sample(0, 100, 60), $this->sample(0, 120, 60)]);
+
+        $this->assertSame([Utc::day(self::T) => 100 * self::G], $this->stored());
+    }
+
     public function test_an_older_upload_does_not_overwrite_a_newer_total(): void
     {
         $this->addon([], gold: [$this->sample(0, 120, 7200)]);

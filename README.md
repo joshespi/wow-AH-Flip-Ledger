@@ -35,7 +35,7 @@ docker-compose.yml   app (php-fpm), scheduler, nginx, db (MariaDB), backup
 docker/              image, nginx and backup config
 scripts/             setup, backup/restore, addon build, CurseForge publish
 src/                 the Laravel app
-addon/               in-game recorder addon (Lua); see addon/CURSEFORGE.md
+addon/               in-game recorder addon (Lua); see docs/addon-release.md
 legacy/              original Python CLI, kept as a test oracle
 ```
 
@@ -73,7 +73,7 @@ The same `docker-compose.yml` serves local and production; only `.env` differs. 
    ```
 
 
-5. **Update.** `git pull && docker compose up -d --build`. Back up first if the release has migrations.
+5. **Update.** CI deploys a `v*` tag on main, or a merged PR labelled `deploy`, through the homelab runner ([docs/deploy-runner.md](docs/deploy-runner.md)). By hand: `scripts/deploy.sh` (tip of main), `--ref <tag|sha>`, or `--status` (prints the last attempt's recovery record; it never switches code; `--rollback` is a deprecated alias, see [docs/deploy-runner.md](docs/deploy-runner.md)). It dumps and verifies the database before changing refs, and fails unless `/up` answers.
 
    Set the shared web app and addon release number in [`src/VERSION`](src/VERSION). The footer, addon ZIP and packaged TOC all use it.
 

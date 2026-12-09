@@ -1,0 +1,133 @@
+name: CI
+
+# Checks run on every PR and push. A deploy happens only when the checks pass
+# AND one of these is true:
+#   - a v* tag was pushed (and that tag's commit is on main), or
+#   - a push to main came from a merged PR that carried the "deploy" label.
+# addon-v* tags don't match v* and only publish the addon (publish-addon.yml).
+#
+# Checks run on GitHub's runners, so PR code never touches the homelab. Only
+# the deploy job runs on the self-hosted runner, and all it does is one SSH
+# call to the server's restricted deploy-app script. See docs/deploy-runner.md.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: read
+  pull-requests: read
+
+# PRs share a group per branch so a new push cancels the old run. Pushes get one
+# group per commit: a shared group would cancel a pending run on main, which can
+# be the labelled merge that should deploy. The deploy job has its own group.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Lint, audit, test
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: wow-flip-ledger-php:ci
+    steps:
+      - uses: actions/checkout@v7
+
+      # The checks run in the same image the app runs in, so PHP, Node and the
+      # extensions come from docker/php/Dockerfile. The entrypoint is skipped on
+      # purpose (it migrates); src/ is bind-mounted like in docker-compose.yml.
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/php/Dockerfile
+          load: true
+          push: false
+          tags: ${{ env.IMAGE }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # Dev deps included. Views use @vite, so feature tests need a built manifest.
+      # tests/bootstrap.php forces sqlite :memory: and the rest; the app only needs
+      # a key to boot. Locally the root .env is mounted over src/.env.
+      - name: Check
+        run: |
+          docker run --rm -v "$PWD/src:/var/www/html" -w /var/www/html --entrypoint sh "$IMAGE" -ec '
+            composer install --no-interaction --prefer-dist --no-progress
+            composer audit
+            vendor/bin/pint --test
+            npm ci --no-audit --no-fund
+            npm run build
+            echo "APP_KEY=base64:$(php -r "echo base64_encode(random_bytes(32));")" > .env
+            php vendor/bin/phpunit
+          '
+
+  addon:
+    name: Addon tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: sh addon/tests/run.sh
+
+  gate:
+    name: Should this deploy?
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    outputs:
+      deploy: ${{ steps.decide.outputs.deploy }}
+      ref: ${{ steps.decide.outputs.ref }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+              echo "::error::Tag $GITHUB_REF_NAME points at a commit that is not on main; not deploying."
+              exit 1
+            fi
+            echo "Deploying tag $GITHUB_REF_NAME"
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+            echo "ref=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          labeled=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" \
+            --jq '[.[] | select(.merged_at) | .labels[].name] | index("deploy") != null')
+          if [[ "$labeled" == true ]]; then
+            echo "Merged PR had the deploy label; deploying $GITHUB_SHA"
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+            echo "ref=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          else
+            echo "No v* tag and no deploy label; skipping deploy."
+          fi
+
+  deploy:
+    name: Deploy to core-services
+    needs: [test, addon, gate]
+    if: needs.gate.outputs.deploy == 'true'
+    runs-on: [self-hosted, homelab, ledger]
+    environment: production
+    concurrency:
+      group: deploy-ledger
+      cancel-in-progress: false
+    env:
+      REF: ${{ needs.gate.outputs.ref }}
+      DEPLOY_SSH: ssh -i /home/runner/.ssh/deploy -o BatchMode=yes joshe@192.168.86.42
+    steps:
+      # deploy-app on the server runs DEPLOY_REF=$REF scripts/deploy.sh, which
+      # ends with a /up health check and fails the step if the app is down.
+      - id: deploy
+        name: Deploy
+        run: $DEPLOY_SSH "ledger $REF"
+
+      - name: Report deploy failure
+        if: failure() && steps.deploy.outcome == 'failure'
+        run: echo "::error::Deploy failed. Check this attempt's SSH output and follow docs/deploy-runner.md before retrying or switching refs."

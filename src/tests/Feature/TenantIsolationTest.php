@@ -35,6 +35,7 @@ class TenantIsolationTest extends TestCase
         'stats',
         'scoreboard',
         'terms',
+        'donate',
         'demo',
         'alerts/unsubscribe/{user}',
     ];
