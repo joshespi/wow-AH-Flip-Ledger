@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Trade;
 use App\Models\User;
+use App\Support\Bounds;
 use App\Support\Game;
 use App\Support\ItemName;
 use App\Support\MarketStats;
@@ -185,29 +186,145 @@ class PositionsService
     /** Stock available for ingredient use, after buys and existing ingredient uses at that second. */
     public function heldForCraft(User $user, int $itemId, int $ts, string $game): int
     {
-        return $this->stockForCraft($user, $ts, $game, $itemId)[$itemId] ?? 0;
+        return $this->stockForCraft($user, $ts, $game, [$itemId])[$itemId] ?? 0;
     }
 
     /**
-     * @param  int|list<int>|null  $items  null for every item
-     * @return array<int, int> Item id => units available at the craft time.
+     * Estimates the cost the ledger will transfer to the product. Incomplete rows keep their
+     * known unit price or vendor spend until they have an item and quantity to replay.
+     *
+     * @param  list<array{item: ?int, qty: ?int, vendor: bool, price: ?int}>  $ingredients
+     * @param  array<int, array{inv: int, cost: int}>  $holdings  for the form's current craft time
+     * @return array{rows: array<int, array{each: ?int, total: ?int}>, total: ?int, missing: int, per: ?int}
      */
-    public function stockForCraft(User $user, int $ts, string $game, int|array|null $items = null): array
+    public function estimateCraft(User $user, string $game, ?int $ts, array $ingredients, ?int $made, array $holdings): array
     {
-        [$buys, $adjustments, $crafts] = $this->trades($user, $game, $items, through: $ts);
-        $adjustments = array_filter($adjustments, fn (array $t): bool => $t['ts'] < $ts);
-        $crafts = array_filter($crafts, fn (array $c): bool => $c['ts'] < $ts || ($c['ts'] === $ts && $c['kind'] === 'out'));
+        $rows = [];
+        $uses = [];
+
+        foreach ($ingredients as $n => ['item' => $item, 'qty' => $qty, 'vendor' => $vendor, 'price' => $price]) {
+            $holding = $holdings[$item] ?? null;
+            $rows[$n] = ['each' => $vendor ? $price : ($holding === null ? null : Money::unit($holding['cost'], $holding['inv'])), 'total' => null];
+
+            if ($qty === null || ($vendor && ($price === null || ! Bounds::validPrice($price)))) {
+                continue;
+            }
+
+            // Past MAX_QTY tradeProblem() refuses the row; the product could overflow.
+            $spend = $vendor && $qty <= Bounds::MAX_QTY ? $qty * $price : 0;
+
+            // addCraft()'s checks; an item or time not picked yet is not this row's problem.
+            if (Bounds::tradeProblem($item ?? 1, $qty, $spend, $ts ?? time()) !== null) {
+                continue;
+            }
+
+            if ($item === null) {
+                $rows[$n]['total'] = $vendor ? $spend : null;
+            } elseif ($ts !== null && ($vendor || $qty <= ($holding['inv'] ?? 0))) {
+                $uses[$n] = ['item' => $item, 'qty' => $qty, 'vendor' => $vendor, 'spend' => $spend];
+            }
+        }
+
+        foreach ($uses === [] ? [] : $this->projectCraftUses($user, $game, $ts, $uses) as $n => $cost) {
+            $rows[$n] = ['each' => Money::unit($cost, $uses[$n]['qty']), 'total' => $cost];
+        }
+
+        $known = array_filter(array_column($rows, 'total'), static fn (?int $cost): bool => $cost !== null);
+        $total = $known === [] ? null : array_sum($known);
+        $missing = count($rows) - count($known);
+
+        return [
+            'rows' => $rows, 'total' => $total, 'missing' => $missing,
+            'per' => $total !== null && $missing === 0 && $made > 0 ? Money::unit($total, $made) : null,
+        ];
+    }
+
+    /**
+     * Replays the rows as uses at $ts, the way the ledger will book them: same-second uses of an
+     * item go in order of quantity, so holdingsForCraft() alone cannot price them.
+     *
+     * @param  array<int, array{item: int, qty: int, vendor: bool, spend: int}>  $uses  by form row
+     * @return array<int, int> form row => cost, for the rows the replay holds in full
+     */
+    private function projectCraftUses(User $user, string $game, int $ts, array $uses): array
+    {
+        [$buys, $adjustments, $crafts] = $this->craftInputs($user, $ts, $game);
+
+        // Each row its own craft, numbered after every recorded one, so costs and shortages read apart.
+        foreach ($uses as $n => ['item' => $item, 'qty' => $qty, 'vendor' => $vendor, 'spend' => $spend]) {
+            if ($vendor) {
+                $buys[] = ['ts' => $ts, 'item' => $item, 'qty' => $qty, 'cost' => $spend];
+            }
+            $crafts[] = ['ts' => $ts, 'item' => $item, 'qty' => $qty, 'craft' => PHP_INT_MAX - $n, 'kind' => 'out'];
+        }
+
+        $costs = [];
+        $shortages = [];
+        $sales = $this->sales($user, $game, $this->firstBuys($buys, $crafts), before: $ts);
+        $this->ledger->buildFromSales([...$buys, ...$adjustments], $sales, crafts: $crafts, craftCosts: $costs, shortages: $shortages);
+
+        $booked = [];
+        foreach (array_keys($uses) as $n) {
+            if (! isset($shortages[PHP_INT_MAX - $n])) {
+                $booked[$n] = $costs[PHP_INT_MAX - $n];
+            }
+        }
+
+        return $booked;
+    }
+
+    /**
+     * Every held item at the craft time with its cost at weighted average, what a craft's
+     * ingredients take. Replays every item: another item's craft can feed the cost.
+     *
+     * @return array<int, array{inv: int, cost: int}>
+     */
+    public function holdingsForCraft(User $user, int $ts, string $game): array
+    {
+        return array_map(fn (array $row): array => ['inv' => $row['inv'], 'cost' => $row['cost']],
+            $this->heldAt($user, $ts, $game, null));
+    }
+
+    /**
+     * Units of these items held at the craft time. A unit count depends only on its own item's
+     * events, so replaying just these items is exact.
+     *
+     * @param  list<int>  $items
+     * @return array<int, int> item id => units, held items only
+     */
+    public function stockForCraft(User $user, int $ts, string $game, array $items): array
+    {
+        return array_map(fn (array $row): int => $row['inv'], $this->heldAt($user, $ts, $game, $items));
+    }
+
+    /**
+     * @param  list<int>|null  $items  null for every item
+     * @return array<int, array<string, mixed>> ledger rows with stock
+     */
+    private function heldAt(User $user, int $ts, string $game, ?array $items): array
+    {
+        [$buys, $adjustments, $crafts] = $this->craftInputs($user, $ts, $game, $items);
         $first = $this->firstBuys($buys, $crafts);
 
         if ($first === []) {
             return [];
         }
 
-        // Cross-item ingredient costs affect cost basis but never the number of units available.
         $sales = $this->sales($user, $game, $first, before: $ts);
         $ledger = $this->ledger->buildFromSales([...$buys, ...$adjustments], $sales, crafts: $crafts);
 
-        return array_filter(array_map(fn (array $row): int => $row['inv'], $ledger));
+        return array_filter($ledger, fn (array $row): bool => $row['inv'] > 0);
+    }
+
+    private function craftInputs(User $user, int $ts, string $game, int|array|null $items = null): array
+    {
+        [$buys, $adjustments, $crafts] = $this->trades($user, $game, $items, through: $ts);
+
+        return [
+            $buys,
+            array_filter($adjustments, fn (array $t): bool => $t['ts'] < $ts),
+            array_filter($crafts, fn (array $c): bool => $c['ts'] < $ts || ($c['ts'] === $ts && $c['kind'] === 'out')),
+        ];
     }
 
     /**

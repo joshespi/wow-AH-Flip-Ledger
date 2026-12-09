@@ -105,12 +105,9 @@ class Trades extends Component
     public function unitCopper(): ?int
     {
         $qty = Bounds::wholeNumber($this->qty);
+        $cost = Money::tryParseGold($this->cost);
 
-        try {
-            return $qty > 0 ? intdiv(Money::parseGold($this->cost) * 2 + $qty, $qty * 2) : null;
-        } catch (InvalidArgumentException) {
-            return null;
-        }
+        return $qty > 0 && $cost !== null ? intdiv($cost * 2 + $qty, $qty * 2) : null;
     }
 
     public function save(TradesService $trades): void
@@ -181,26 +178,74 @@ class Trades extends Component
     }
 
     /**
-     * Units held at the craft time, for the ingredient boxes. A full ledger replay, so it is kept
-     * across round trips and dropped when the craft time changes or this page writes; a write made
-     * elsewhere shows after at most 5 minutes (only a hint: saveCraft checks the real stock).
+     * Held items at the craft time with their average cost, for the ingredient boxes and the
+     * estimate. A full ledger replay, so it is kept across round trips and dropped when the craft
+     * time changes or this page writes; a write made elsewhere shows after at most 5 minutes
+     * (only a hint: saveCraft checks the real stock).
+     *
+     * @return array<int, array{inv: int, cost: int}>
      */
     #[Computed(persist: true, seconds: 300)]
-    public function craftStock(): array
+    public function craftHoldings(): array
     {
         $user = auth()->user();
+        $ts = $this->craftTimestamp($user);
 
+        return $ts === null ? [] : app(PositionsService::class)->holdingsForCraft($user, $ts, $user->activeGame());
+    }
+
+    private function craftTimestamp(User $user): ?int
+    {
         try {
             $ts = $user->parseInputTime($this->craftTime);
         } catch (InvalidArgumentException) {
-            return [];
+            return null;
         }
 
-        if (! Bounds::plausibleTime($ts)) {
-            return [];
-        }
+        return Bounds::plausibleTime($ts) ? $ts : null;
+    }
 
-        return app(PositionsService::class)->stockForCraft($user, $ts, $user->activeGame());
+    /**
+     * What the ledger would book for the batch, with partial totals while the form is filled in.
+     *
+     * @return array{rows: array<int, array{each: ?int, total: ?int}>, total: ?int, missing: int, per: ?int}
+     */
+    #[Computed]
+    public function craftEstimate(): array
+    {
+        $user = auth()->user();
+        $trades = app(TradesService::class);
+        $ingredients = array_map(fn (array $i): array => $this->readIngredient($i, $user, $trades, strict: false), $this->ingredients);
+
+        return app(PositionsService::class)->estimateCraft(
+            $user, $user->activeGame(), $this->craftTimestamp($user), $ingredients, Bounds::wholeNumber($this->made), $this->craftHoldings,
+        );
+    }
+
+    /**
+     * One ingredient row as saveCraft reads it, so the estimate and the save agree. Strict throws
+     * the first field that does not read; otherwise that field is null.
+     *
+     * @return array{item: ?int, qty: ?int, vendor: bool, price: ?int}
+     */
+    private function readIngredient(array $i, User $user, TradesService $trades, bool $strict): array
+    {
+        $i += self::blankIngredient();
+        $read = static function (callable $parse) use ($strict): ?int {
+            try {
+                return $parse();
+            } catch (InvalidArgumentException $e) {
+                return $strict ? throw $e : null;
+            }
+        };
+        $vendor = (bool) $i['vendor'];
+
+        return [
+            'item' => $read(fn () => $trades->resolveItem((string) $i['item'], $user)),
+            'qty' => $read(fn () => Bounds::quantityInput((string) $i['qty'])),
+            'vendor' => $vendor,
+            'price' => $vendor ? $read(fn () => Money::parseGold((string) $i['price'])) : null,
+        ];
     }
 
     /** The latest unit price paid per vendor ingredient in this user's recorded crafts. */
@@ -225,7 +270,7 @@ class Trades extends Component
      */
     public function craftItemPicker(string $value, ?bool $vendor = null): array
     {
-        $stock = $vendor === false ? $this->craftStock : [];
+        $stock = $vendor === false ? array_map(fn (array $h): int => $h['inv'], $this->craftHoldings) : [];
         $prices = $vendor === true ? $this->craftVendorPrices : [];
         $picker = $this->pickerFor($value, $stock + $prices);
         $id = $picker['id'];
@@ -281,7 +326,7 @@ class Trades extends Component
 
     public function updatedCraftTime(): void
     {
-        unset($this->craftStock);
+        unset($this->craftHoldings);
     }
 
     /** ReportsErrors::attempt(), then drops the kept stock: the action may have changed it. */
@@ -290,16 +335,23 @@ class Trades extends Component
         try {
             return $this->attemptAction($errorKey, $action);
         } finally {
-            unset($this->craftStock);
+            unset($this->craftHoldings);
         }
     }
 
     public function updatingIngredients(mixed $value, ?string $key): void
     {
         // A price entered or picked for one item must not follow a different item.
-        if ($key !== null && preg_match('/^(\d+)\.item$/D', $key, $parts) && isset($this->ingredients[$parts[1]])) {
+        if ($key !== null && preg_match('/^(\d+)\.item$/D', $key, $parts) && is_array($this->ingredients[$parts[1]] ?? null)) {
             $this->ingredients[$parts[1]]['price'] = '';
         }
+    }
+
+    /** Rows come from the client: keep whole rows only, at most MAX_INGREDIENTS. */
+    public function updatedIngredients(): void
+    {
+        $rows = array_values(array_filter($this->ingredients, 'is_array'));
+        $this->ingredients = array_map(fn (array $i): array => $i + self::blankIngredient(), array_slice($rows, 0, self::MAX_INGREDIENTS)) ?: [self::blankIngredient()];
     }
 
     public function updatingProduct(string $value): void
@@ -338,20 +390,11 @@ class Trades extends Component
             }
 
             foreach ($this->ingredients as $n => $i) {
-                $line = $n + 1;
-                $i = (array) $i + self::blankIngredient();
-                $i['item'] = (string) $i['item'];
-                $i['qty'] = (string) $i['qty'];
-                $i['price'] = (string) $i['price'];
-
                 try {
-                    $rows[] = [
-                        'item' => $trades->resolveItem($i['item'], $user),
-                        'qty' => Bounds::quantityInput($i['qty']),
-                        'vendor' => $i['vendor'] ? Money::parseGold($i['price']) : null,
-                    ];
+                    ['item' => $item, 'qty' => $qty, 'price' => $price] = $this->readIngredient((array) $i, $user, $trades, strict: true);
+                    $rows[] = ['item' => $item, 'qty' => $qty, 'vendor' => $price];
                 } catch (InvalidArgumentException $e) {
-                    throw new InvalidArgumentException("Ingredient {$line}: ".$e->getMessage());
+                    throw new InvalidArgumentException('Ingredient '.($n + 1).': '.$e->getMessage());
                 }
             }
 
@@ -499,7 +542,7 @@ class Trades extends Component
 
         $this->primePickerNames([
             ...$ids,
-            ...array_keys($this->craftStock),
+            ...array_keys($this->craftHoldings),
             ...($vendor === [] ? [] : array_keys($this->craftVendorPrices)),
         ]);
     }
