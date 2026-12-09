@@ -10,6 +10,7 @@ cd "$(dirname "$0")/../.."
 mkdir -p addon/tests/out
 
 alpine_run '
+    set -e
     apk add --no-cache lua5.1 >/dev/null
     for f in addon/WowFlipLedger/*.lua addon/tests/fixtures/feed.lua; do luac5.1 -p "$f" || exit 1; done
     echo "syntax ok"
