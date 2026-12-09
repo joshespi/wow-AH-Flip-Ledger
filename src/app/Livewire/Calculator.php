@@ -5,7 +5,6 @@ namespace App\Livewire;
 use App\Support\Bounds;
 use App\Support\Money;
 use Illuminate\View\View;
-use InvalidArgumentException;
 use Livewire\Component;
 
 /** Pre-buy check: what to list at to clear a margin over a per-item cost. Reads nothing, writes nothing. */
@@ -28,14 +27,12 @@ class Calculator extends Component
         $error = null;
 
         if (trim($this->cost) !== '') {
-            try {
-                $cost = Money::parseGold($this->cost);
-                if (! Bounds::validPrice($cost, 1)) {
-                    $cost = null;
-                    $error = __('That cost is out of range.');
-                }
-            } catch (InvalidArgumentException) {
+            $cost = Money::tryParseGold($this->cost);
+            if ($cost === null) {
                 $error = __('Not a gold amount. Try 5g25s55c or 5.2555.');
+            } elseif (! Bounds::validPrice($cost, 1)) {
+                $cost = null;
+                $error = __('That cost is out of range.');
             }
         }
 

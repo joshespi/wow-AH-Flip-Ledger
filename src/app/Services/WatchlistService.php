@@ -165,11 +165,8 @@ class WatchlistService
             return null;
         }
 
-        try {
-            $c = Money::parseGold($text);
-        } catch (InvalidArgumentException) {
-            throw new InvalidArgumentException('"'.Str::limit(trim($text), 30).'" is not a gold amount.');
-        }
+        $c = Money::tryParseGold($text)
+            ?? throw new InvalidArgumentException('"'.Str::limit(trim($text), 30).'" is not a gold amount.');
 
         if (! Bounds::validPrice($c)) {
             throw new InvalidArgumentException('Targets must be between 0 and '.Bounds::gold(Bounds::MAX_PRICE).' gold per unit.');

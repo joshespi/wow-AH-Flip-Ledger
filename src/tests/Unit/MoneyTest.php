@@ -90,6 +90,18 @@ class MoneyTest extends TestCase
         $this->assertSame(50_790, Money::parseGold('5g 7s 90c'));
     }
 
+    public function test_try_parse_gold_returns_null_instead_of_throwing(): void
+    {
+        $this->assertSame(27_308_200, Money::tryParseGold('2,730g 82s'));
+        $this->assertSame(4_927_680, Money::tryParseGold('492.768'));
+        $this->assertSame(-100, Money::tryParseGold('-1s'));
+        $this->assertSame(0, Money::tryParseGold('0'));
+
+        foreach (['', '   ', 'abc', '5x', '9999999999999', '5g'.str_repeat(' ', 5000).'6s'] as $bad) {
+            $this->assertNull(Money::tryParseGold($bad), "'{$bad}'");
+        }
+    }
+
     public function test_rejects_garbage_and_oversized_input(): void
     {
         // Digit runs past an int (13+ digits) were 0 copper or a TypeError.

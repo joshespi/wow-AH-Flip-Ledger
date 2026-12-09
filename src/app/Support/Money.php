@@ -78,6 +78,16 @@ final class Money
         return $sign.implode(' ', array_map(fn (array $u) => $u[1].$u[0], $units));
     }
 
+    /** parseGold, or null when the text doesn't parse (empty and whitespace-only included). */
+    public static function tryParseGold(string $text): ?int
+    {
+        try {
+            return self::parseGold($text);
+        } catch (InvalidArgumentException) {
+            return null;
+        }
+    }
+
     /**
      * "5031.74" (gold), "5031g 74s 2c" or "2,730g 82s" -> copper.
      *

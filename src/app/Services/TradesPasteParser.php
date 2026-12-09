@@ -42,11 +42,8 @@ class TradesPasteParser
                 throw new InvalidArgumentException("line {$line}: quantity must be at least 1.");
             }
 
-            try {
-                $cost = Money::parseGold($m['cost']);
-            } catch (InvalidArgumentException) {
-                throw new InvalidArgumentException("line {$line}: bad cost \"{$m['cost']}\".");
-            }
+            $cost = Money::tryParseGold($m['cost'])
+                ?? throw new InvalidArgumentException("line {$line}: bad cost \"{$m['cost']}\".");
 
             $trades[] = [
                 'name' => trim($m['name']),
