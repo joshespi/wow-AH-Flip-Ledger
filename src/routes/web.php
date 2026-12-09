@@ -19,6 +19,7 @@ use App\Http\Controllers\TradesController;
 use App\Http\Controllers\TradesImportController;
 use App\Http\Controllers\UploadController;
 use App\Http\Controllers\WelcomeController;
+use App\Support\TipJar;
 use App\View\Components\AppLayout;
 use Illuminate\Support\Facades\Route;
 
@@ -26,6 +27,7 @@ Route::get('/', WelcomeController::class);
 Route::view('/about', 'pages.about')->name('about');
 Route::view('/privacy', 'pages.privacy')->name('privacy');
 Route::view('/terms', 'pages.terms')->name('terms');
+Route::get('/donate', fn () => TipJar::enabled() ? view('pages.donate') : abort(404))->name('donate');
 Route::get('/stats', StatsController::class)->name('stats');
 Route::get('/scoreboard', ScoreboardController::class)->name('scoreboard');
 Route::get('/alerts/unsubscribe/{user}', [AlertUnsubscribeController::class, 'show'])->middleware('signed')->name('alerts.unsubscribe');

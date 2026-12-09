@@ -28,6 +28,16 @@ return [
     // Fall back to the issue tracker when the footer URL is unset or empty.
     'issues_url' => env('LEDGER_ISSUES_URL') ?: 'https://github.com/joshespi/WoW-AH-Flip-Ledger/issues',
 
+    // Discord and tip jar: set only in .env (values in .env.example); unset or empty hides the link.
+    // If a handle changes, also replace public/venmo-qr.png and update addon/WowFlipLedger/Support.lua.
+    'discord_url' => env('LEDGER_DISCORD_URL'),
+
+    'venmo' => env('LEDGER_VENMO'),
+
+    'github_sponsors' => env('LEDGER_GITHUB_SPONSORS'),
+
+    'bitcoin_address' => env('LEDGER_BITCOIN_ADDRESS'),
+
     'prices' => [
         // Hourly snapshots of every commodity are kept this long, then only the daily rollup remains.
         'snapshot_days' => (int) env('LEDGER_SNAPSHOT_DAYS', 30),
