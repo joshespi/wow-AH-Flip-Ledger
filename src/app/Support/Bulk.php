@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use Generator;
 use Illuminate\Support\Facades\DB;
 
 /** Chunked bulk writes, so one statement never grows with the size of an upload or snapshot. */
@@ -10,14 +11,14 @@ final class Bulk
     public const CHUNK = 500;
 
     /**
-     * @param  list<array<string, mixed>>  $rows
+     * @param  iterable<array<string, mixed>>  $rows
      * @return int rows actually inserted (existing keys are ignored)
      */
-    public static function insertOrIgnore(string $table, array $rows): int
+    public static function insertOrIgnore(string $table, iterable $rows): int
     {
         $new = 0;
 
-        foreach (array_chunk($rows, self::CHUNK) as $chunk) {
+        foreach (self::chunks($rows) as $chunk) {
             $new += DB::table($table)->insertOrIgnore($chunk);
         }
 
@@ -25,39 +26,37 @@ final class Bulk
     }
 
     /**
-     * @param  list<array<string, mixed>>  $rows
+     * @param  iterable<array<string, mixed>>  $rows
      * @param  list<string>  $uniqueBy
      * @param  list<string>  $update  columns to overwrite when the key exists
      * @return int rows submitted
      */
-    public static function upsert(string $table, array $rows, array $uniqueBy, array $update): int
+    public static function upsert(string $table, iterable $rows, array $uniqueBy, array $update): int
     {
-        foreach (array_chunk($rows, self::CHUNK) as $chunk) {
+        $written = 0;
+
+        foreach (self::chunks($rows) as $chunk) {
             DB::table($table)->upsert($chunk, $uniqueBy, $update);
+            $written += count($chunk);
         }
 
-        return count($rows);
+        return $written;
     }
 
     /**
      * upsert() where a row replaces a stored one only when its $time column is newer, so an older
      * sample never overwrites a newer one (Samples). One statement per chunk, no read-back.
      *
-     * @param  list<array<string, mixed>>  $rows  same keys in the same order; $time holds sortable `Y-m-d H:i:s` strings
+     * @param  iterable<array<string, mixed>>  $rows  same keys in the same order; $time holds sortable `Y-m-d H:i:s` strings
      * @param  list<string>  $uniqueBy
      * @param  list<string>  $update  columns to overwrite, without $time
+     * @return int rows submitted
      */
-    public static function upsertNewer(string $table, array $rows, array $uniqueBy, array $update, string $time): void
+    public static function upsertNewer(string $table, iterable $rows, array $uniqueBy, array $update, string $time): int
     {
-        if ($rows === []) {
-            return;
-        }
-
+        $written = 0;
         $g = DB::getQueryGrammar();
-        $cols = array_keys($rows[0]);
         $t = $g->wrap($time);
-        $tuple = '('.Sql::placeholders(count($cols)).')';
-        $insert = 'insert into '.$g->wrapTable($table).' ('.$g->columnize($cols).') values ';
 
         if (DB::getDriverName() === 'sqlite') {
             $set = implode(', ', array_map(fn ($c) => $g->wrap($c).' = excluded.'.$g->wrap($c), [...$update, $time]));
@@ -68,9 +67,45 @@ final class Bulk
             $tail = " on duplicate key update {$set}, {$t} = greatest({$t}, values({$t}))";
         }
 
-        foreach (array_chunk($rows, self::CHUNK) as $chunk) {
-            DB::statement($insert.implode(', ', array_fill(0, count($chunk), $tuple)).$tail,
+        $prefix = $tuple = null;
+
+        foreach (self::chunks($rows) as $chunk) {
+            if ($prefix === null) {
+                // Column set comes from the first row; rows share keys.
+                $cols = array_keys($chunk[0]);
+                $prefix = 'insert into '.$g->wrapTable($table).' ('.$g->columnize($cols).') values ';
+                $tuple = '('.Sql::placeholders(count($cols)).')';
+            }
+
+            DB::statement($prefix.implode(', ', array_fill(0, count($chunk), $tuple)).$tail,
                 array_merge(...array_map(fn (array $r) => array_values($r), $chunk)));
+            $written += count($chunk);
+        }
+
+        return $written;
+    }
+
+    /**
+     * Lists of at most CHUNK rows, keys dropped, without materializing a generator whole.
+     *
+     * @param  iterable<array<string, mixed>>  $rows
+     * @return Generator<int, list<array<string, mixed>>>
+     */
+    private static function chunks(iterable $rows): Generator
+    {
+        $chunk = [];
+
+        foreach ($rows as $row) {
+            $chunk[] = $row;
+
+            if (count($chunk) === self::CHUNK) {
+                yield $chunk;
+                $chunk = [];
+            }
+        }
+
+        if ($chunk !== []) {
+            yield $chunk;
         }
     }
 }

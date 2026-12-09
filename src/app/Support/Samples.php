@@ -10,16 +10,17 @@ namespace App\Support;
 final class Samples
 {
     /**
-     * The newest valid sample per bucket. $sample turns a parser row into [bucket key, sample time,
-     * row to store], or null to skip it.
+     * The newest sample per bucket, as rows to store. $sample returns [bucket key, time, row]
+     * or null to skip the input. The first row wins ties.
      *
      * @param  iterable<array<string, string>>  $rows
      * @param  callable(array<string, string>): (array{string, int, array<string, mixed>}|null)  $sample
-     * @return array<string, array{int, array<string, mixed>}> bucket key => [time, row]
+     * @return list<array<string, mixed>>
      */
     public static function newest(iterable $rows, callable $sample): array
     {
         $out = [];
+        $times = [];
 
         foreach ($rows as $r) {
             $s = $sample($r);
@@ -30,22 +31,12 @@ final class Samples
 
             [$key, $time, $row] = $s;
 
-            if (! isset($out[$key]) || $out[$key][0] < $time) {
-                $out[$key] = [$time, $row];
+            if (! isset($times[$key]) || $times[$key] < $time) {
+                $times[$key] = $time;
+                $out[$key] = $row;
             }
         }
 
-        return $out;
-    }
-
-    /**
-     * The rows of newest(), for Bulk::upsertNewer(), which keeps a stored sample that is newer.
-     *
-     * @param  array<string, array{int, array<string, mixed>}>  $newest
-     * @return list<array<string, mixed>>
-     */
-    public static function rows(array $newest): array
-    {
-        return array_column($newest, 1);
+        return array_values($out);
     }
 }
