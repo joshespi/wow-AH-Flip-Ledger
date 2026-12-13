@@ -25,6 +25,9 @@ cd "$(dirname "$0")/.."
 # Records the guarded attempt's previous commit, target commit and verified dump. Git-ignored.
 STATE=.deploy-previous
 
+# Pre-deploy dumps, one folder per attempt. Git-ignored; nothing prunes them.
+DUMP_DIR=deploy-dumps
+
 # Paths whose change means the images or service definitions need rebuilding.
 BUILD_PATHS="docker docker-compose.yml"
 
@@ -182,8 +185,12 @@ database_dump() {
         echo "ERROR: database unavailable for the pre-deploy dump" >&2
         return 1
     fi
-    mkdir -p backups || return 1
-    dump_dir=$(mktemp -d "backups/pre-deploy-$(date -u +%Y%m%d_%H%M%S)-$1-to-$2-XXXXXXXX") || return 1
+    # Not backups/: Docker creates that root-owned for the backup service, so the deploy user can't write there.
+    if ! mkdir -p "$DUMP_DIR" || [ ! -w "$DUMP_DIR" ]; then
+        echo "ERROR: $DUMP_DIR is not writable by $(id -un); deployment stopped before checkout" >&2
+        return 1
+    fi
+    dump_dir=$(mktemp -d "$DUMP_DIR/$(date -u +%Y%m%d_%H%M%S)-$1-to-$2-XXXXXXXX") || return 1
     if db_dump_gz "$dump_dir/database.sql.gz" sync >&2; then
         printf '%s\n' "$dump_dir/database.sql.gz"
         return 0

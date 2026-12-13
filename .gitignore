@@ -16,5 +16,6 @@ vendor/
 addon/tests/out/
 addon/dist/
 
-# scripts/deploy.sh rollback state
+# scripts/deploy.sh rollback state and pre-deploy dumps
 .deploy-previous
+deploy-dumps/
