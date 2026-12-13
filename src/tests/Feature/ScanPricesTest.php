@@ -179,6 +179,31 @@ class ScanPricesTest extends TestCase
         $this->assertSame(130, (int) $this->stat()->floor);
     }
 
+    public function test_scan_storage_uses_row_times_across_misgrouped_batches(): void
+    {
+        $hour = intdiv(self::T, Utc::HOUR) * Utc::HOUR;
+        $next = $hour + Utc::HOUR;
+        $row = static fn (int $time, int $floor, int $item = self::ITEM): array => [
+            'time' => (string) $time, 'item' => (string) $item, 'floor' => (string) $floor,
+            'quantity' => '100', 'auctions' => '3',
+        ];
+
+        $result = app(ScanStatsService::class)->store($this->user, Game::FOREVER, [
+            $hour => [$row($hour + 300, 130), $row($next + 120, 160), $row($hour + 480, 0)],
+            $next + Utc::HOUR => [
+                $row($hour + 300, 170), $row($hour + 120, 110),
+                $row($next + 300, 140), $row($hour + 200, 150, self::ITEM + 1),
+            ],
+        ], $next + 300);
+
+        $this->assertSame(['seen' => 3], $result);
+        $rows = DB::table('scan_prices')->orderBy('taken_at')->orderBy('item_id')->get();
+        $this->assertSame([self::ITEM, self::ITEM + 1, self::ITEM], $rows->pluck('item_id')->all());
+        $this->assertSame([Utc::sql($hour), Utc::sql($hour), Utc::sql($next)], $rows->pluck('taken_at')->all());
+        $this->assertSame([Utc::sql($hour + 300), Utc::sql($hour + 200), Utc::sql($next + 300)], $rows->pluck('scanned_at')->all());
+        $this->assertSame([130, 150, 140], $rows->pluck('floor')->all());
+    }
+
     public function test_a_full_scan_larger_than_one_chunk_is_stored_whole(): void
     {
         $rows = array_map(fn (int $i) => $this->scan(0, 100 + $i, item: 10_000 + $i), range(1, 1200));

@@ -146,6 +146,34 @@ Same pattern as tv-tracking: checks on GitHub's runners, deploy on a self-hosted
 - [ ] Verify the pre-deploy dump and `--status` on a non-production homelab deployment, then run the first CI deploy.
 - [ ] GitHub: required reviewer on `production` and a `v*` tag ruleset (mine; see `docs/deploy-runner.md`).
 
+## Phase 24: Auction houses (Alliance, Horde, Neutral)
+
+Forever and Classic have three houses per realm (Alliance, Horde, the goblin neutral one), with different prices (seen on Fish racks). Forever's AH is per realm, so Phase 17's region-wide assumption is wrong. Decisions:
+- A **market** is realm + house. House codes `a`/`h`/`n`, `''` = unknown (old rows, Retail). One definition: `Support\AuctionHouse`, mirrored as `ns.HOUSES`. Retail stays one market.
+- **Home market** per user and game (`users.home_markets` json, mirrored in `User::$attributes`); unset = the market with the newest scan. `Support\MarketHome::for($user, $game)` is the only resolver. Every single-number view uses it; the item page compares all markets.
+- Buys, sales, expiries and deposits are **tagged with the house**. Positions stay per item (stock is in bags); realized P/L gets a by-house breakdown.
+- Dedupe keys **exclude** house, so re-uploading an old record can't duplicate.
+
+Addon (bump version, CHANGELOG):
+- [ ] `ns.house()`: on `AUCTION_HOUSE_SHOW`, `UnitFactionGroup("npc")` → `a`/`h`, nil or `Neutral` → `n`; held until `AUCTION_HOUSE_CLOSED`, else `''`; Retail always `''`. Fallback if goblins answer otherwise: map id of Booty Bay, Gadgetzan, Everlook.
+- [ ] Records get an 8th field `house` (buy at purchase; sale/expired/cancelled/deposit from mail). 5–7-field rows stay valid; `ns.decoded()` gains `house`.
+- [ ] Lots `item|time|qty|deposit|realm|house`; `ns.takeLots(id, qty, realm, house)` matches house when known and returns the consumed lots' house.
+- [ ] Mail: sender (3rd value of `GetInboxHeaderInfo`) maps "Alliance/Horde/Blackwater Auction House"; else the consumed lots' house; else `''`. No guessing.
+- [ ] Prices: bucket key `"<hour>|<m>"`, `m` indexing `d.markets` (`"realm|house"`); numeric `[hour]` reads as unknown market. Full scan captures the market at start. Caps unchanged.
+- [ ] Tooltip: `d.ahSeen[id]` = `time|lowest|house`, newest per house; non-Retail shows a line per house. `/wfl recorder` shows the current house and counts per house.
+- [ ] Lua tests: stubbed `UnitFactionGroup`, buys per house, sale by sender and by lot fallback, two markets in one hour, old save loading.
+
+Site:
+- [ ] Migration: `scan_prices` / `scan_stats` add `realm` and `house` (default `''`) to the primary key and the item index; `house` on `tsm_sales`, `tsm_expired`, `tsm_cancelled`, `tsm_buy_candidates`, `ah_deposits`, `trades`; `users.home_markets`.
+- [ ] `AddonParser`: accept `$want` or `$want + 1` fields (valid house code); read market buckets and `markets` into `TsmData::priceRecords` as `[market => [hour => rows]]`.
+- [ ] `IngestService` stores `house` (TSM rows `''`); `ScanStatsService::store()` / `recompute()` / `window()` / `byDay()` per market.
+- [ ] `MarketStats::scans()` / `forItems()` filter by `MarketHome`, so Positions, Scan, item page, `AddonFeedService` and `ExpiryStats` follow; `Freshness::for()` names the home market.
+- [ ] UI: home market select in Settings (non-Retail); `<x-market-switch>` on Positions, Scan, Market (through `attempt()`); item page "By auction house" table, a chart line per market, house chips on rows; dashboard "Realized by house" card (untagged = Unknown); trades house column, reconcile carries the candidate's house, optional house on add/edit and CSV import/export.
+- [ ] Export (`trades.csv`, sales, `scan_prices` realm and house, `account.csv` home markets), privacy page, `README.txt`, `TenantIsolationTest` for any new route; CLAUDE.md "Auction houses" note and `scan_prices` key.
+- [ ] Tests: `AddonFile` house field and market buckets, `ScanPricesTest`, `ItemDetailTest`, `AddonParserTest`, new `AuctionHouseTest` (home fallback, per-house realized split), an old-format file still ingesting as `''`. Smoke-test the new primary keys and `Bulk::upsertNewer` on MariaDB.
+
+Order: codes, migration and parser; ingest and per-market stats with `MarketHome`; addon; UI; export and docs.
+
 ## Open work
 
 **Deploy and launch** (mine unless noted)
@@ -164,7 +192,8 @@ Same pattern as tv-tracking: checks on GitHub's runners, deploy on a self-hosted
 
 **In-game checks** (need a client; the Lua harness can't prove these)
 - [ ] Retail: expired and cancelled mail, bank and warband bank scanning (Phase 12).
-- [ ] Forever: buys, sales, mail and banks; whether its AH is per realm (Phases 12, 17).
+- [ ] Forever: buys, sales, mail and banks (Phases 12, 17). Its AH is per realm, with separate faction and neutral houses (Phase 24).
+- [ ] Auction houses (Phase 24): what `UnitFactionGroup("npc")` returns at a goblin auctioneer; the sender names on sale, expired and cancelled mail from each house; a full scan at Booty Bay and one at a capital land in separate markets.
 - [ ] Lost deposits: which event confirms a post, `CalculateCommodityDeposit` vs gold taken, `GetCancelCost`, the refund on a partial sale (Phase 16).
 - [ ] Forever scans: `COMMODITY_SEARCH_RESULTS_UPDATED`/`_ADDED`, `HasFullCommoditySearchResults`, browse results (Phase 17).
 - [ ] Classic on a real client; Classic Era may still use `QueryAuctionItems` for browsing, which `Prices.lua` doesn't read (only the full scan's getAll is read) (Phase 17).
@@ -233,7 +262,7 @@ Shared backend helpers (`Holding`, `Utc`, `Bounds`, `Csv`, source constants), sh
 Addon 0.3.0 keeps each post as an open lot; expired or cancelled mail consumes lots and writes a `deposit` record. Stored in `ah_deposits` (never span-filtered, removed by undo), booked as a P/L-only loss from the item's first buy. No estimates: TSM files and older records book nothing. Unverified in game: see Open work.
 
 ### Phase 17: Forever and Classic prices (addon scans)
-No Blizzard feed for Forever or Classic, so addon 0.4.0 records commodity searches and browse results hourly (`d.prices`). Stored **per user** in `scan_prices` / `scan_stats` (pooled scans would let one upload fake everyone's floor); `MarketStats::forItems()` picks Blizzard or scans. `sold_per_day_est` is always null for scans. Assumes Forever's AH is region-wide; add `realm` if not.
+No Blizzard feed for Forever or Classic, so addon 0.4.0 records commodity searches and browse results hourly (`d.prices`). Stored **per user** in `scan_prices` / `scan_stats` (pooled scans would let one upload fake everyone's floor); `MarketStats::forItems()` picks Blizzard or scans. `sold_per_day_est` is always null for scans. Assumed Forever's AH was region-wide; it is per realm with faction and neutral houses, so Phase 24 keys prices by realm and house.
 
 ### Phase 18: Crafting
 `craftout` / `craftin` rows grouped by `craft_id`; one time-ordered replay costs the product at the ingredients' average cost; vendor ingredients are `buy` rows with `source = craft`; `keepLaterCrafts()` refuses a write that leaves a later craft shorter of stock. `PositionsService::estimateCraft()` uses the ledger replay to preview the batch's booked cost, including same-second craft uses and vendor purchases of an ingredient already held.

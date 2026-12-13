@@ -102,6 +102,9 @@
                         <span class="note">({{ trans_choice('{1} one ingredient has no cost yet|[2,*] :count ingredients have no cost yet', $estimate['missing']) }})</span>
                     @endif
                 </p>
+                @if ($estimate['problem'] !== null && ! $errors->has('craft'))
+                    <p class="text-loss text-sm" role="status">{{ $estimate['problem'] }}</p>
+                @endif
                 <button type="button" wire:click="addCraftRow" class="link text-sm">{{ __('Add ingredient') }}</button>
             </fieldset>
 

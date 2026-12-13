@@ -19,6 +19,8 @@ use InvalidArgumentException;
  */
 class TradesService
 {
+    public const MAX_INGREDIENTS = 20;
+
     public function __construct(private TradesPasteParser $paste, private PositionsService $positions) {}
 
     /**
@@ -115,29 +117,10 @@ class TradesService
             throw new InvalidArgumentException('Pick one of your recipes for this item.');
         }
 
-        if ($ingredients === []) {
-            throw new InvalidArgumentException('Add at least one ingredient.');
-        }
-
-        if (count($ingredients) > 20) {
-            throw new InvalidArgumentException('A craft can have at most 20 ingredients.');
-        }
-
-        $items = array_column($ingredients, 'item');
-
-        if (in_array($productId, $items, true) || count($items) !== count(array_unique($items))) {
-            throw new InvalidArgumentException('List each ingredient once, and not the item you are making.');
-        }
-
-        // Checked before anything is written, so a bad row leaves nothing behind.
-        $this->attributes($productId, $qtyMade, 0, $ts, $note);
-
-        foreach ($ingredients as $i) {
-            if ($i['vendor'] !== null && ! Bounds::validPrice($i['vendor'])) {
-                throw new InvalidArgumentException('Enter the vendor price of each ingredient, at most '.Bounds::gold(Bounds::MAX_PRICE).' gold.');
-            }
-
-            $this->attributes($i['item'], $i['qty'], ($i['vendor'] ?? 0) * $i['qty'], $ts, null);
+        $problems = $this->craftProblems($productId, $qtyMade, $ingredients, $ts);
+        $problem = $problems['form'] ?? array_values($problems['rows'])[0] ?? null;
+        if ($problem !== null) {
+            throw new InvalidArgumentException($problem);
         }
 
         return DB::transaction(function () use ($user, $productId, $qtyMade, $ingredients, $ts, $note, $game, $recipeId) {
@@ -165,6 +148,50 @@ class TradesService
                 return $made;
             });
         });
+    }
+
+    /**
+     * Shared draft and save checks. Null item, quantity and time are unfinished draft fields.
+     * Stock and recipe checks still run against the database when saving.
+     *
+     * @param  list<array{item: ?int, qty: ?int, vendor: ?int}>  $ingredients
+     * @param  array<int, bool>  $vendorRows  draft rows that need a price even when it is unreadable
+     * @return array{form: ?string, rows: array<int, string>}
+     */
+    public function craftProblems(?int $product, ?int $made, array $ingredients, ?int $ts, array $vendorRows = []): array
+    {
+        $time = $ts ?? time();
+        $items = array_filter(array_column($ingredients, 'item'), static fn (?int $item): bool => $item !== null);
+        $form = match (true) {
+            $ingredients === [] => 'Add at least one ingredient.',
+            count($ingredients) > self::MAX_INGREDIENTS => 'A craft can have at most '.self::MAX_INGREDIENTS.' ingredients.',
+            in_array($product, $items, true), count($items) !== count(array_unique($items)) => 'List each ingredient once, and not the item you are making.',
+            default => self::tradeProblem($product ?? 1, $made ?? 1, 0, $time),
+        };
+
+        $rows = [];
+        foreach ($ingredients as $n => ['item' => $item, 'qty' => $qty, 'vendor' => $vendor]) {
+            if ((($vendorRows[$n] ?? false) && $vendor === null) || ($vendor !== null && ! Bounds::validPrice($vendor))) {
+                $rows[$n] = 'Enter the vendor price of each ingredient, at most '.Bounds::gold(Bounds::MAX_PRICE).' gold.';
+
+                continue;
+            }
+
+            // Only multiply quantities that fit the trade bounds.
+            $spend = $qty >= 1 && $qty <= Bounds::MAX_QTY ? ($vendor ?? 0) * $qty : 0;
+            if (($problem = self::tradeProblem($item ?? 1, $qty ?? 1, $spend, $time)) !== null) {
+                $rows[$n] = $problem;
+            }
+        }
+
+        return ['form' => $form, 'rows' => $rows];
+    }
+
+    private static function tradeProblem(int $item, int $qty, int $spend, int $ts): ?string
+    {
+        $problem = Bounds::tradeProblem($item, $qty, $spend, $ts);
+
+        return $problem === null ? null : ucfirst($problem).'.';
     }
 
     /**
@@ -471,8 +498,8 @@ class TradesService
      */
     private function attributes(int $itemId, int $qty, int $cost, int $ts, ?string $note): array
     {
-        if (($problem = Bounds::tradeProblem($itemId, $qty, $cost, $ts)) !== null) {
-            throw new InvalidArgumentException(ucfirst($problem).'.');
+        if (($problem = self::tradeProblem($itemId, $qty, $cost, $ts)) !== null) {
+            throw new InvalidArgumentException($problem);
         }
 
         return ['item_id' => $itemId, 'traded_at' => Utc::sql($ts), 'qty' => $qty, 'cost_copper' => $cost, 'note' => Bounds::note($note)];

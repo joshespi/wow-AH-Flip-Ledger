@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Livewire\Trades;
 use App\Models\Trade;
 use App\Models\User;
+use App\Services\CraftSnapshot;
 use App\Services\ItemDetailService;
 use App\Services\LedgerService;
 use App\Services\PositionsService;
@@ -12,6 +13,7 @@ use App\Services\TradesService;
 use App\Support\Money;
 use App\Support\Utc;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use InvalidArgumentException;
 use Livewire\Livewire;
@@ -571,11 +573,11 @@ class CraftTest extends TestCase
         {
             public int $replays = 0;
 
-            public function holdingsForCraft(User $user, int $ts, string $game): array
+            public function craftSnapshot(User $user, int $ts, string $game): CraftSnapshot
             {
                 $this->replays++;
 
-                return parent::holdingsForCraft($user, $ts, $game);
+                return parent::craftSnapshot($user, $ts, $game);
             }
         };
         $this->instance(PositionsService::class, $positions);
@@ -590,6 +592,24 @@ class CraftTest extends TestCase
 
         $page->call('addCraftRow');
         $this->assertSame(3, $positions->replays, 'an action replays');
+
+        $page->set('ingredients.0.item', 'i:100')
+            ->set('ingredients.0.vendor', true)
+            ->set('ingredients.0.price', '50c');
+        DB::enableQueryLog();
+        DB::flushQueryLog();
+        try {
+            $page->set('ingredients.0.qty', '3');
+            $estimate = $page->instance()->craftEstimate;
+            $queries = array_column(DB::getQueryLog(), 'query');
+        } finally {
+            DB::disableQueryLog();
+        }
+        $this->assertNotNull($estimate['rows'][0]['total'], 'vendor projection has a cost');
+        $this->assertSame(3, $positions->replays, 'vendor projection reuses the snapshot');
+        // Trades come from the snapshot; sales are not cached (size), so a projection reads them once.
+        $this->assertSame([], array_values(array_filter($queries, fn (string $sql): bool => str_contains($sql, '"traded_at" <='))));
+        $this->assertLessThanOrEqual(1, count(array_filter($queries, fn (string $sql): bool => str_contains($sql, '"tsm_sales"'))));
     }
 
     public function test_the_form_estimates_the_batch_cost(): void
@@ -608,7 +628,7 @@ class CraftTest extends TestCase
 
         $this->assertSame([
             'rows' => [['each' => 1_000, 'total' => 8_000], ['each' => 50, 'total' => 500]],
-            'total' => 8_500, 'missing' => 0, 'per' => 1_700,
+            'total' => 8_500, 'missing' => 0, 'per' => 1_700, 'problem' => null,
         ], $page->instance()->craftEstimate);
 
         $short = $page->set('ingredients.0.qty', '81')->instance()->craftEstimate;
@@ -648,8 +668,11 @@ class CraftTest extends TestCase
                 ['each' => 1_600, 'total' => 3_200], ['each' => 50, 'total' => 500],
                 ['each' => 1_600, 'total' => 8_000], ['each' => 1_600, 'total' => 32_000],
             ],
-            'total' => 43_700, 'missing' => 0, 'per' => 8_740,
+            'total' => 43_700, 'missing' => 0, 'per' => null,
+            'problem' => 'List each ingredient once, and not the item you are making.',
         ], $page->instance()->craftEstimate);
+        $page->assertSee('List each ingredient once, and not the item you are making.')
+            ->set('product', 'i:400')->call('saveCraft')->assertHasErrors(['craft']);
 
         $short = $page->set('ingredients.3.vendor', false)->set('ingredients.0.qty', '76')->instance()->craftEstimate;
         $this->assertSame([null, 500, 5_000, 20_000], array_column($short['rows'], 'total'), 'the rows that fit take the stock first');
@@ -668,8 +691,10 @@ class CraftTest extends TestCase
             ->set('craftTime', $user->inputTime($ts, seconds: true))
             ->set('made', '1')
             ->set('ingredients.0.item', 'i:100')
-            ->set('ingredients.0.qty', '1')
-            ->call('addCraftRow')
+            ->set('ingredients.0.qty', '1');
+        $this->assertSame(1, $page->instance()->craftEstimate['total'], 'stock-only preview respects same-second ordering');
+
+        $page->call('addCraftRow')
             ->set('ingredients.1.vendor', true)
             ->set('ingredients.1.item', 'i:300')
             ->set('ingredients.1.price', '50c')
@@ -683,6 +708,30 @@ class CraftTest extends TestCase
 
         $this->assertSame([1, 750], array_column($estimate['rows'], 'total'));
         $this->assertSame(751, $estimate['total']);
+        $this->assertSame(app(PositionsService::class)->craftCosts($user)[$craft->id], $estimate['total']);
+    }
+
+    public function test_the_form_estimate_counts_sales_before_the_craft_for_a_vendor_row(): void
+    {
+        $user = User::factory()->create(['timezone' => 'UTC']);
+        $trades = app(TradesService::class);
+        $ts = self::T + 10;
+        $trades->add($user, 100, 10, 1_000, self::T, null);
+        $this->seedSale($user, 100, 5, 300, self::T + 5);
+
+        $estimate = Livewire::actingAs($user)->test(Trades::class)
+            ->set('craftTime', $user->inputTime($ts, seconds: true))
+            ->set('made', '1')
+            ->set('ingredients.0.vendor', true)
+            ->set('ingredients.0.item', 'i:100')
+            ->set('ingredients.0.price', '2s')
+            ->set('ingredients.0.qty', '5')
+            ->instance()->craftEstimate;
+
+        $craft = $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 5, 'vendor' => 200]], $ts);
+
+        // 5 left at 100 each plus 5 bought at 200: half of 1,500. Without the sale it would be 666.
+        $this->assertSame(750, $estimate['total']);
         $this->assertSame(app(PositionsService::class)->craftCosts($user)[$craft->id], $estimate['total']);
     }
 
