@@ -58,6 +58,14 @@ class LedgerPagesTest extends TestCase
             ->assertSee('1 item has no price yet');
     }
 
+    public function test_the_dashboard_positions_show_unrealized_gold(): void
+    {
+        // Shimmersiren: 313,500,000 at floor minus 301,000,000 cost
+        $this->actingAs($this->fixtureUser(prices: true))->get('/dashboard')
+            ->assertSee('Value at floor minus cost.')
+            ->assertSee('1,250g');
+    }
+
     public function test_the_dashboard_is_in_the_users_timezone(): void
     {
         $user = $this->fixtureUser(prices: true);

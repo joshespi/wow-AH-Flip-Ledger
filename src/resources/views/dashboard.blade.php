@@ -75,6 +75,7 @@
                         [__('Item'), 'text', null], [__('Held'), 'num', null], [__('Avg cost'), 'num', null],
                         [__('Break-even'), 'num', null], [__('Floor'), 'num', null],
                         [__('Value'), 'num', __('Held x floor, after the AH cut.')],
+                        [__('Unrealized'), 'num', __('Value at floor minus cost.')],
                         [__('vs break-even'), 'num', null], [__('Status'), 'text', null],
                     ];
                 @endphp
@@ -93,6 +94,7 @@
                                 <td data-v="{{ $p->breakEven }}" class="num"><x-money :copper="$p->breakEven" /></td>
                                 <td data-v="{{ $p->floor }}" class="num"><x-money :copper="$p->floor" /></td>
                                 <td data-v="{{ $p->valueAtFloor }}" class="num"><x-money :copper="$p->valueAtFloor" /></td>
+                                <td data-v="{{ $p->unrealized }}" class="num"><x-money :copper="$p->unrealized" pnl /></td>
                                 <td data-v="{{ $p->floorVsBreakEven }}" class="num"><x-pct :value="$p->floorVsBreakEven" /></td>
                                 <td data-v="{{ $p->status }}"><x-position-status :position="$p" /></td>
                             </tr>
