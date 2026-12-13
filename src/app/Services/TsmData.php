@@ -19,8 +19,8 @@ final readonly class TsmData
     public const ORIGIN_ADDON = 'addon';
 
     /**
-     * An addon upload can carry up to 200,000 price records. Keep them as compact pipe-delimited
-     * strings and expand them one row at a time in priceHours() to limit parser memory.
+     * An addon upload can carry up to 200,000 price records. This object holds the pipe-delimited
+     * strings, and priceRecords() expands each one only as it is read.
      *
      * @param  array<string, string>  $names  base item id (`i:123`) => item name
      * @param  array<string, list<array<string, string>>>  $csv  section (`csvSales`) => rows; each row also has `realm`
@@ -29,7 +29,7 @@ final readonly class TsmData
      * @param  int|null  $takenAt  when the inventory snapshot was taken (epoch), when the file says
      * @param  string|null  $game  the game whose client wrote the file, when it says (the addon's `interface`; TSM files never do)
      * @param  int  $noRealm  addon log records dropped for having no realm
-     * @param  array<int, list<string>>  $priceRecords  addon price records grouped by hour
+     * @param  list<string>  $priceRecords  pipe-delimited addon price records
      */
     public function __construct(
         public array $names,
@@ -70,18 +70,10 @@ final readonly class TsmData
         return $this->csv[$section] ?? [];
     }
 
-    /** @return Generator<int, iterable<array<string, string>>> */
-    public function priceHours(): Generator
+    /** @return Generator<int, array<string, string>> */
+    public function priceRecords(): Generator
     {
-        foreach ($this->priceRecords as $hour => $records) {
-            yield $hour => self::priceRows($records);
-        }
-    }
-
-    /** @param list<string> $records */
-    private static function priceRows(array $records): Generator
-    {
-        foreach ($records as $price) {
+        foreach ($this->priceRecords as $price) {
             [$time, $item, $floor, $quantity, $auctions] = explode('|', $price);
 
             yield ['time' => $time, 'item' => $item, 'floor' => $floor, 'quantity' => $quantity, 'auctions' => $auctions];

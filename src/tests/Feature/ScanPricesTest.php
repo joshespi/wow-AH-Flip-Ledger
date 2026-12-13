@@ -76,14 +76,9 @@ class ScanPricesTest extends TestCase
             self::T.'|2770|150|5',
         ], interface: 16001));
 
-        $rows = [];
-        foreach ($data->priceHours() as $hour) {
-            array_push($rows, ...$hour);
-        }
-
         $this->assertSame([[
             'time' => (string) (self::T + 120), 'item' => '2770', 'floor' => '150', 'quantity' => '100', 'auctions' => '3',
-        ]], $rows);
+        ]], iterator_to_array($data->priceRecords()));
         $this->assertSame(Game::FOREVER, $data->game);
     }
 
@@ -179,7 +174,7 @@ class ScanPricesTest extends TestCase
         $this->assertSame(130, (int) $this->stat()->floor);
     }
 
-    public function test_scan_storage_uses_row_times_across_misgrouped_batches(): void
+    public function test_scan_storage_uses_row_times_in_an_interleaved_stream(): void
     {
         $hour = intdiv(self::T, Utc::HOUR) * Utc::HOUR;
         $next = $hour + Utc::HOUR;
@@ -189,11 +184,13 @@ class ScanPricesTest extends TestCase
         ];
 
         $result = app(ScanStatsService::class)->store($this->user, Game::FOREVER, [
-            $hour => [$row($hour + 300, 130), $row($next + 120, 160), $row($hour + 480, 0)],
-            $next + Utc::HOUR => [
-                $row($hour + 300, 170), $row($hour + 120, 110),
-                $row($next + 300, 140), $row($hour + 200, 150, self::ITEM + 1),
-            ],
+            $row($hour + 300, 130),
+            $row($next + 120, 160),
+            $row($hour + 480, 0),
+            $row($hour + 300, 170),
+            $row($hour + 120, 110),
+            $row($next + 300, 140),
+            $row($hour + 200, 150, self::ITEM + 1),
         ], $next + 300);
 
         $this->assertSame(['seen' => 3], $result);

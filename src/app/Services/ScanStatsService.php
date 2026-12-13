@@ -7,6 +7,7 @@ use App\Support\Bounds;
 use App\Support\Bulk;
 use App\Support\MarketStats;
 use App\Support\Rows;
+use App\Support\Samples;
 use App\Support\Stats;
 use App\Support\Utc;
 use Generator;
@@ -28,50 +29,44 @@ class ScanStatsService
      * hour wins, in the file and against what an earlier upload stored (`scanned_at`). The first
      * scan wins ties.
      *
-     * @param  iterable<int, iterable<array<string, string>>>  $hours  batches of parsed scan rows
+     * @param  iterable<array<string, string>>  $rows  parsed scan rows
      * @return array{seen: int} seen: valid scans in the file (one per item and hour), written or not
      */
-    public function store(User $user, string $game, iterable $hours, ?int $now = null): array
+    public function store(User $user, string $game, iterable $rows, ?int $now = null): array
     {
-        $seen = Bulk::upsertNewer('scan_prices', $this->hourlySamples($user, $game, $hours, $now), ['user_id', 'region', 'game', 'taken_at', 'item_id'], ['floor', 'quantity', 'num_auctions'], 'scanned_at');
+        $seen = Bulk::upsertNewer('scan_prices', $this->hourlySamples($user, $game, $rows, $now), ['user_id', 'region', 'game', 'taken_at', 'item_id'], ['floor', 'quantity', 'num_auctions'], 'scanned_at');
 
         return ['seen' => $seen];
     }
 
-    /** @param iterable<int, iterable<array<string, string>>> $hours */
-    private function hourlySamples(User $user, string $game, iterable $hours, ?int $now): Generator
+    /** @param iterable<array<string, string>> $rows */
+    private function hourlySamples(User $user, string $game, iterable $rows, ?int $now): Generator
     {
-        // Keep one compact tuple per actual hour and item. Build SQL rows only as Bulk needs them.
-        $samples = [];
-        foreach ($hours as $rows) {
-            foreach ($rows as $r) {
-                $time = Bounds::count($r['time'] ?? null);
-                $item = Bounds::count($r['item'] ?? null);
-                $floor = Bounds::count($r['floor'] ?? null);
-                $qty = Bounds::count($r['quantity'] ?? null, Bounds::MAX_INVENTORY);
-                $auctions = Bounds::count($r['auctions'] ?? null, Bounds::MAX_QTY);
+        return Samples::newest($rows, static function (array $r) use ($now): ?array {
+            $time = Bounds::count($r['time'] ?? null);
+            $item = Bounds::count($r['item'] ?? null);
+            $floor = Bounds::count($r['floor'] ?? null);
+            $qty = Bounds::count($r['quantity'] ?? null, Bounds::MAX_INVENTORY);
+            $auctions = Bounds::count($r['auctions'] ?? null, Bounds::MAX_QTY);
 
-                if ($time === null || $item === null || $floor === null || $qty === null || $auctions === null
-                    || ! Bounds::validItemId($item) || ! Bounds::validPrice($floor, 1) || $qty < 1
-                    || ! Bounds::plausibleTime($time, Bounds::SAMPLE_CLOCK_SLACK, $now)) {
-                    continue;
-                }
-
-                $hour = intdiv($time, Utc::HOUR) * Utc::HOUR;
-                $key = $hour.':'.$item;
-                if (! isset($samples[$key]) || $samples[$key][0] < $time) {
-                    $samples[$key] = [$time, $hour, $item, $floor, $qty, $auctions];
-                }
+            if ($time === null || $item === null || $floor === null || $qty === null || $auctions === null
+                || ! Bounds::validItemId($item) || ! Bounds::validPrice($floor, 1) || $qty < 1
+                || ! Bounds::plausibleTime($time, Bounds::SAMPLE_CLOCK_SLACK, $now)) {
+                return null;
             }
-        }
 
-        foreach ($samples as [$time, $hour, $item, $floor, $qty, $auctions]) {
-            yield [
+            $hour = intdiv($time, Utc::HOUR) * Utc::HOUR;
+
+            return [$hour.':'.$item, [$time, $hour, $item, $floor, $qty, $auctions]];
+        }, static function (array $sample) use ($user, $game): array {
+            [$time, $hour, $item, $floor, $qty, $auctions] = $sample;
+
+            return [
                 'user_id' => $user->id, 'region' => $user->region, 'game' => $game,
                 'taken_at' => Utc::sql($hour), 'scanned_at' => Utc::sql($time),
                 'item_id' => $item, 'floor' => $floor, 'quantity' => $qty, 'num_auctions' => $auctions,
             ];
-        }
+        });
     }
 
     /**

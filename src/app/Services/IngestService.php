@@ -214,7 +214,7 @@ class IngestService
         // Price scans for games with no Blizzard feed: the user's own observations of the market,
         // not ledger rows, so no span filter and no upload_id (undo leaves them).
         if ($addon && ! Game::hasMarket($game)) {
-            $prices = $data->priceHours();
+            $prices = $data->priceRecords();
             if ($prices->valid()) {
                 $counts['prices'] = $this->scans->store($user, $game, $prices);
             }

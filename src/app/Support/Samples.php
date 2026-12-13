@@ -2,41 +2,45 @@
 
 namespace App\Support;
 
+use Generator;
+
 /**
- * "The newest sample of a bucket wins": used by stores that keep one row per period (gold per day,
- * scans per item and hour). Within an upload and against what an earlier upload stored, so an
- * older file can never replace a newer sample.
+ * Picks the newest sample per bucket within an upload (gold per day, scans per item and hour).
+ * Bulk::upsertNewer compares those winners with previously stored samples.
  */
 final class Samples
 {
     /**
-     * The newest sample per bucket, as rows to store. $sample returns [bucket key, time, row]
-     * or null to skip the input. The first row wins ties.
+     * The newest sample per bucket. $sample returns the bucket key and a tuple starting with time,
+     * or null to skip the input. The first row wins ties. Build SQL rows only as Bulk needs them.
+     *
+     * @template T of array{0: int, ...}
      *
      * @param  iterable<array<string, string>>  $rows
-     * @param  callable(array<string, string>): (array{string, int, array<string, mixed>}|null)  $sample
-     * @return list<array<string, mixed>>
+     * @param  callable(array<string, string>): (array{string, T}|null)  $sample
+     * @param  callable(T): array<string, mixed>  $toRow
+     * @return Generator<int, array<string, mixed>>
      */
-    public static function newest(iterable $rows, callable $sample): array
+    public static function newest(iterable $rows, callable $sample, callable $toRow): Generator
     {
-        $out = [];
-        $times = [];
+        $newest = [];
 
-        foreach ($rows as $r) {
-            $s = $sample($r);
+        foreach ($rows as $row) {
+            $entry = $sample($row);
 
-            if ($s === null) {
+            if ($entry === null) {
                 continue;
             }
 
-            [$key, $time, $row] = $s;
+            [$key, $value] = $entry;
 
-            if (! isset($times[$key]) || $times[$key] < $time) {
-                $times[$key] = $time;
-                $out[$key] = $row;
+            if (! isset($newest[$key]) || $newest[$key][0] < $value[0]) {
+                $newest[$key] = $value;
             }
         }
 
-        return array_values($out);
+        foreach ($newest as $value) {
+            yield $toRow($value);
+        }
     }
 }

@@ -33,7 +33,7 @@ class GoldService
      */
     public function store(User $user, string $game, array $rows, ?int $now = null): int
     {
-        $newest = Samples::newest($rows, static function (array $r) use ($now, $user, $game): ?array {
+        $newest = Samples::newest($rows, static function (array $r) use ($now): ?array {
             $time = Bounds::count($r['time'] ?? null);
             $copper = Bounds::count($r['copper'] ?? null, Bounds::MAX_GOLD);
 
@@ -43,9 +43,13 @@ class GoldService
 
             $day = Utc::day($time);
 
-            return [$day, $time, [
+            return [$day, [$time, $day, $copper]];
+        }, static function (array $sample) use ($user, $game): array {
+            [$time, $day, $copper] = $sample;
+
+            return [
                 'user_id' => $user->id, 'game' => $game, 'day' => $day, 'copper' => $copper, 'at' => Utc::sql($time),
-            ]];
+            ];
         });
 
         return Bulk::upsertNewer('gold_days', $newest, ['user_id', 'game', 'day'], ['copper'], 'at');

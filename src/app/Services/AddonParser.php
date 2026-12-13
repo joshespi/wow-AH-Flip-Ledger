@@ -32,7 +32,7 @@ class AddonParser
 
     // Flat files store "time|item|floor|qty|auctions". Bucketed files key the same scan by
     // hour start and item id, with "secondsOffset|floor|qty|auctions" as the value.
-    private const PRICE = '/^(\d{9,12})\|(\d{1,9})\|(\d{1,12})\|(\d{1,12})\|(\d{1,9})$/D';
+    private const PRICE = '/^\d{9,12}\|\d{1,9}\|\d{1,12}\|\d{1,12}\|\d{1,9}$/D';
 
     private const PRICE_HOUR = '/^\[(\d{9,12})\] = \{$/D';
 
@@ -89,7 +89,6 @@ class AddonParser
         $depth = 0;
         $rows = 0;
         $prices = [];
-        $priceRows = 0;
         $priceHour = null;
         $goldRows = 0;
         $noRealm = 0;
@@ -105,10 +104,9 @@ class AddonParser
             $closes = $line[0] === '}';
 
             if ($mode === 'prices' && $depth === 3) {
-                if ($priceHour !== null && $priceRows < $this->maxPriceRows
+                if ($priceHour !== null && count($prices) < $this->maxPriceRows
                     && preg_match(self::PRICE_ITEM, $line, $p) && (int) $p[2] < Utc::HOUR) {
-                    $priceRows++;
-                    $prices[$priceHour][] = ($priceHour + (int) $p[2])."|{$p[1]}|{$p[3]}|{$p[4]}|{$p[5]}";
+                    $prices[] = ($priceHour + (int) $p[2])."|{$p[1]}|{$p[3]}|{$p[4]}|{$p[5]}";
                 }
             } elseif ($mode === 'names' && $depth === 3) {
                 // The ids a learned name belongs to: "2835," under ["Rough Stone"] = {
@@ -129,10 +127,8 @@ class AddonParser
                         : null;
                 } elseif (preg_match(self::ENTRY, $line, $m)) {
                     if ($mode === 'prices') {
-                        if ($priceRows < $this->maxPriceRows && preg_match(self::PRICE, $m[1], $p)) {
-                            $priceRows++;
-                            $hour = intdiv((int) $p[1], Utc::HOUR) * Utc::HOUR;
-                            $prices[$hour][] = $m[1];
+                        if (count($prices) < $this->maxPriceRows && preg_match(self::PRICE, $m[1])) {
+                            $prices[] = $m[1];
                         }
                     } elseif ($mode === 'gold') {
                         if (preg_match(self::GOLD, $m[1], $g) && ++$goldRows <= self::MAX_GOLD_ROWS) {
