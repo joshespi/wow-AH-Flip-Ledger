@@ -19,6 +19,9 @@ final readonly class TsmData
     public const ORIGIN_ADDON = 'addon';
 
     /**
+     * An addon upload can carry up to 200,000 price records. Keep them as compact pipe-delimited
+     * strings and expand them one row at a time in priceHours() to limit parser memory.
+     *
      * @param  array<string, string>  $names  base item id (`i:123`) => item name
      * @param  array<string, list<array<string, string>>>  $csv  section (`csvSales`) => rows; each row also has `realm`
      * @param  array<string, int>  $inventory  base item id => total quantity across characters and locations

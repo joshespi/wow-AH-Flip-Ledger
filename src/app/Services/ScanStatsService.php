@@ -7,7 +7,6 @@ use App\Support\Bounds;
 use App\Support\Bulk;
 use App\Support\MarketStats;
 use App\Support\Rows;
-use App\Support\Samples;
 use App\Support\Stats;
 use App\Support\Utc;
 use Generator;
@@ -26,10 +25,10 @@ class ScanStatsService
 {
     /**
      * Stores the valid rows of an upload's price scans, one per item per hour. The newest scan of an
-     * hour wins, in the file and against what an earlier upload stored (`scanned_at`), so an older
-     * file cannot replace a newer scan.
+     * hour wins, in the file and against what an earlier upload stored (`scanned_at`). The first
+     * scan wins ties.
      *
-     * @param  iterable<int, iterable<array<string, string>>>  $hours  parsed scan rows grouped by hour
+     * @param  iterable<int, iterable<array<string, string>>>  $hours  batches of parsed scan rows
      * @return array{seen: int} seen: valid scans in the file (one per item and hour), written or not
      */
     public function store(User $user, string $game, iterable $hours, ?int $now = null): array
@@ -42,9 +41,10 @@ class ScanStatsService
     /** @param iterable<int, iterable<array<string, string>>> $hours */
     private function hourlySamples(User $user, string $game, iterable $hours, ?int $now): Generator
     {
-        foreach ($hours as $hour => $rows) {
-            $taken = Utc::sql($hour);
-            yield from Samples::newest($rows, static function (array $r) use ($now, $user, $game, $taken): ?array {
+        // Keep one compact tuple per actual hour and item. Build SQL rows only as Bulk needs them.
+        $samples = [];
+        foreach ($hours as $rows) {
+            foreach ($rows as $r) {
                 $time = Bounds::count($r['time'] ?? null);
                 $item = Bounds::count($r['item'] ?? null);
                 $floor = Bounds::count($r['floor'] ?? null);
@@ -54,15 +54,23 @@ class ScanStatsService
                 if ($time === null || $item === null || $floor === null || $qty === null || $auctions === null
                     || ! Bounds::validItemId($item) || ! Bounds::validPrice($floor, 1) || $qty < 1
                     || ! Bounds::plausibleTime($time, Bounds::SAMPLE_CLOCK_SLACK, $now)) {
-                    return null;
+                    continue;
                 }
 
-                return [(string) $item, $time, [
-                    'user_id' => $user->id, 'region' => $user->region, 'game' => $game,
-                    'taken_at' => $taken, 'scanned_at' => Utc::sql($time),
-                    'item_id' => $item, 'floor' => $floor, 'quantity' => $qty, 'num_auctions' => $auctions,
-                ]];
-            });
+                $hour = intdiv($time, Utc::HOUR) * Utc::HOUR;
+                $key = $hour.':'.$item;
+                if (! isset($samples[$key]) || $samples[$key][0] < $time) {
+                    $samples[$key] = [$time, $hour, $item, $floor, $qty, $auctions];
+                }
+            }
+        }
+
+        foreach ($samples as [$time, $hour, $item, $floor, $qty, $auctions]) {
+            yield [
+                'user_id' => $user->id, 'region' => $user->region, 'game' => $game,
+                'taken_at' => Utc::sql($hour), 'scanned_at' => Utc::sql($time),
+                'item_id' => $item, 'floor' => $floor, 'quantity' => $qty, 'num_auctions' => $auctions,
+            ];
         }
     }
 
