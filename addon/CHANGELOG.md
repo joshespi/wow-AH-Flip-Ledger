@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.1
+
+- No addon changes: this release updates the site.
+
 ## 1.3.0
 
 - The ledger panel's Support button and /wfl support show copyable Discord, Venmo, GitHub Sponsors and Bitcoin details.
