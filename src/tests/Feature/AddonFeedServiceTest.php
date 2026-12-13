@@ -178,6 +178,7 @@ class AddonFeedServiceTest extends TestCase
         $user = User::factory()->create();
         $this->seedExpired($user, 20, 1764000000);
         $this->seedExpired($user, 21, 1764000300);
+        $this->seedExpired($user, 23, 1764000200);
         $this->seedExpired($user, 22, 1764000200);
 
         $this->assertSame([21, 22], array_keys($this->expiries($user)));

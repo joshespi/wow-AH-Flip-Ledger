@@ -40,7 +40,8 @@ class ItemDetailService
      *     position: array{held: int, avg: ?float, realized: int, own_qty: int},
      *     steps: list<array{ts: int, held: int, avg: ?float}>,
      *     buys: list<array{ts: int, unit: int, qty: int}>, sales: list<array{ts: int, unit: int, qty: int}>,
-     *     market: ?array<string, mixed>, daily: list<array{ts: int, median: int, min: int}>
+     *     market: ?array<string, mixed>, daily: list<array{ts: int, median: int, min: int}>,
+     *     sale_range: ?array{high: int, low: int, avg: int}, expired_after_sale: array{count: int, sold: bool}
      * }
      */
     public function forUser(User $user, int $itemId, string $game = Game::RETAIL): ?array
@@ -88,8 +89,19 @@ class ItemDetailService
             $events[] = ['ts' => Utc::ts($t->traded_at), 'order' => $made ? 2 : 1, 'kind' => $t->side, 'qty' => (int) $t->qty, 'total' => $made ? ($costs[(int) $t->craft_id] ?? 0) : null];
         }
 
+        // Sale range: highest, lowest and units-weighted average gross unit price.
+        $high = $low = null;
+        $saleTotal = $saleQty = 0;
+
         foreach ($sales as $s) {
-            $events[] = ['ts' => Utc::ts($s->sold_at), 'order' => 3, 'kind' => 'sale', 'qty' => (int) $s->qty, 'total' => (int) $s->qty * (int) $s->unit_price_copper];
+            $unit = (int) $s->unit_price_copper;
+            $qty = (int) $s->qty;
+            $total = $qty * $unit;
+            $events[] = ['ts' => Utc::ts($s->sold_at), 'order' => 3, 'kind' => 'sale', 'qty' => $qty, 'total' => $total];
+            $high = max($high ?? $unit, $unit);
+            $low = min($low ?? $unit, $unit);
+            $saleTotal += $total;
+            $saleQty += $qty;
         }
 
         foreach ([['expired', $expired], ['cancelled', $cancelled]] as [$kind, $rows]) {
@@ -112,6 +124,9 @@ class ItemDetailService
 
         [$timeline, $steps, $position] = $this->replay($events);
 
+        $expiry = ExpiryStats::forItems($user, $game, [$itemId], 1)[0] ?? null;
+        $saleRange = $high === null || $saleQty <= 0 ? null : ['high' => $high, 'low' => $low, 'avg' => Money::unit($saleTotal, $saleQty)];
+
         return [
             'id' => $itemId,
             'name' => ItemName::display($name, $itemId),
@@ -123,61 +138,9 @@ class ItemDetailService
             'sales' => $this->fills($events, 'sale'),
             'market' => $this->market($stat),
             'daily' => $daily,
-            'sale_range' => $this->saleRange($sales),
-            'expired_after_sale' => $this->expiredAfterSale($sales, $expired),
+            'sale_range' => $saleRange,
+            'expired_after_sale' => ['count' => $expiry['since'] ?? 0, 'sold' => $expiry['sold'] ?? $sales->isNotEmpty()],
         ];
-    }
-
-    /**
-     * Highest, lowest and units-weighted average gross unit price of every sale, plus the average net of the AH cut.
-     *
-     * @param  iterable<object>  $sales
-     * @return ?array{high: int, low: int, avg: int}
-     */
-    private function saleRange(iterable $sales): ?array
-    {
-        $high = $low = null;
-        $total = $qty = 0;
-
-        foreach ($sales as $s) {
-            $unit = (int) $s->unit_price_copper;
-            $high = max($high ?? $unit, $unit);
-            $low = min($low ?? $unit, $unit);
-            $total += (int) $s->qty * $unit;
-            $qty += (int) $s->qty;
-        }
-
-        if ($high === null || $qty <= 0) {
-            return null;
-        }
-
-        return ['high' => $high, 'low' => $low, 'avg' => Money::unit($total, $qty)];
-    }
-
-    /**
-     * Expired auctions (rows, not units) after the newest sale; all of them when never sold.
-     *
-     * @param  iterable<object>  $sales
-     * @param  iterable<object>  $expired
-     * @return array{count: int, sold: bool}
-     */
-    private function expiredAfterSale(iterable $sales, iterable $expired): array
-    {
-        $last = null;
-
-        foreach ($sales as $s) {
-            $last = max($last ?? 0, Utc::ts($s->sold_at));
-        }
-
-        $n = 0;
-
-        foreach ($expired as $e) {
-            if ($last === null || Utc::ts($e->at) > $last) {
-                $n++;
-            }
-        }
-
-        return ['count' => $n, 'sold' => $last !== null];
     }
 
     /**

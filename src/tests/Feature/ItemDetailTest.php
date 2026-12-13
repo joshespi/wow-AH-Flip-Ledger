@@ -276,4 +276,32 @@ class ItemDetailTest extends TestCase
         $this->assertSame(0, app(ItemDetailService::class)->forUser($user, 100)['expired_after_sale']['count']);
         $this->get('/items/100')->assertOk()->assertDontSee('Expired since last sale')->assertDontSee('never sold');
     }
+
+    public function test_a_sale_without_expiries_still_marks_the_item_as_sold(): void
+    {
+        $user = $this->user();
+        $this->sale($user, self::T, 1, 1000);
+
+        $this->assertSame(['count' => 0, 'sold' => true], app(ItemDetailService::class)->forUser($user, 100)['expired_after_sale']);
+    }
+
+    public function test_expired_count_uses_history_beyond_the_timeline_cap(): void
+    {
+        $user = $this->user();
+
+        for ($i = 0; $i < 5000; $i++) {
+            $this->sale($user, self::T, 1, 1000);
+            $this->seedExpired($user, 100, self::T + 1);
+        }
+
+        $this->sale($user, self::T + 2, 1, 1000);
+        $this->seedExpired($user, 100, self::T + 2);
+        $this->seedExpired($user, 100, self::T + 3);
+
+        $d = app(ItemDetailService::class)->forUser($user, 100);
+
+        $this->assertSame(['count' => 1, 'sold' => true], $d['expired_after_sale']);
+        $this->assertSame(10_000, $d['timeline_total']);
+        $this->assertCount(ItemDetailService::TIMELINE_ROWS, $d['timeline']);
+    }
 }
