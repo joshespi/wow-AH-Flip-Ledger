@@ -19,7 +19,7 @@ class LivewireWriteGuardTest extends TestCase
     private const READS_ONLY = ['mount', 'render', 'updatingSearch', 'unitCopper', 'edit', 'cancel', 'selectAll', 'clearSelection', 'sortBy', 'updatedMode'];
 
     private const TRADE_FORM_ONLY = [
-        'craftHoldings',
+        'craftSnapshot',
         'craftEstimate',
         'craftVendorPrices',
         'craftItemPicker',
