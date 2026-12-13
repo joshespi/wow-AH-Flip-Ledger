@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.0
+
+- The site dashboard now shows unrealized profit or loss for each priced position, based on its value at the floor minus its cost.
+- The site reads auction scan rows in one stream and uses the same newest-sample rule for scan prices and daily gold. No addon changes.
+
 ## 1.3.1
 
 - No addon changes: this release updates the site.
