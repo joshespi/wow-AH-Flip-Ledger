@@ -125,8 +125,7 @@ jobs:
       cancel-in-progress: false
     env:
       REF: ${{ needs.gate.outputs.ref }}
-      # Repository variable (Settings > Secrets and variables > Actions > Variables): user@host.
-      DEPLOY_SSH: ssh -i /home/runner/.ssh/deploy -o BatchMode=yes ${{ vars.DEPLOY_SSH_TARGET }}
+      DEPLOY_SSH: ssh -i /home/runner/.ssh/deploy -o BatchMode=yes joshe@192.168.86.42
     steps:
       # deploy-app on the server runs DEPLOY_REF=$REF scripts/deploy.sh, which
       # ends with a /up health check and fails the step if the app is down.
