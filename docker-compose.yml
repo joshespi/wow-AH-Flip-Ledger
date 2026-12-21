@@ -32,11 +32,13 @@ services:
     <<: *php
     user: www-data
     # Overrides the image entrypoint; waits for the app entrypoint (composer, migrate) to finish.
+    # The marker must hold this boot's id, so a marker left by the previous boot is ignored.
     entrypoint:
       - sh
       - -c
       - |
-        until [ -f storage/framework/cache/.ready ]; do
+        boot() { cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown; }
+        until [ "$$(cat storage/framework/cache/.ready 2>/dev/null)" = "$$(boot)" ]; do
           echo "scheduler: waiting for app entrypoint..."
           sleep 3
         done
@@ -49,8 +51,9 @@ services:
       # The reverse proxy's address as nginx sees it (same value as TRUSTED_PROXIES). Only a
       # request from there has its X-Forwarded-For believed, for the upload rate limit.
       REAL_IP_FROM: ${TRUSTED_PROXIES:-127.0.0.1}
+    # Loopback unless APP_BIND says otherwise: Docker's port rules bypass the host firewall.
     ports:
-      - 8087:80
+      - ${APP_BIND:-127.0.0.1}:${APP_PORT:-8087}:80
     volumes:
       # public/ only: that is all nginx serves, and `npm run build` shows up without a rebuild.
       - ./src/public:/var/www/html/public:ro

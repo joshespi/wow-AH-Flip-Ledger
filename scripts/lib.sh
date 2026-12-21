@@ -16,6 +16,11 @@ db_exec() {
     docker compose exec -T db sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; c=$1; shift; exec "$c" "$@" -u root "$MYSQL_DATABASE"' sh "$@"
 }
 
+# db_up: starts the `db` container if needed and waits for it to be healthy.
+db_up() {
+    docker compose up -d --no-recreate --wait --wait-timeout 120 db
+}
+
 # db_dump_gz <file.sql.gz> [sync]: dumps the database to a gzipped file and verifies it (the dump
 # ends with "Dump completed", gzip -t passes); with `sync` also flushes it to disk. Dumps to a file
 # first so a failing mariadb-dump cannot hide behind a successful gzip. On failure removes the

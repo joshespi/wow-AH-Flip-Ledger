@@ -8,7 +8,9 @@ if [ ! -f composer.json ]; then
     exit 1
 fi
 
-# The scheduler waits on this marker; clear it so a restart re-waits for migrations.
+# The scheduler waits on this marker; clear it so a restart re-waits for migrations. The marker
+# holds the kernel boot id (shared by every container), so after a reboot a marker left on the bind
+# mount by the previous boot never matches.
 rm -f storage/framework/cache/.ready
 
 # Production gets a lean install. Anywhere else keeps dev deps so PHPUnit/Pint survive restarts.
@@ -45,7 +47,7 @@ fi
 # views, and php-fpm workers (www-data) must still be able to write both.
 chown -R www-data:www-data storage bootstrap/cache 2>/dev/null || true
 
-touch storage/framework/cache/.ready
+cat /proc/sys/kernel/random/boot_id > storage/framework/cache/.ready 2>/dev/null || echo unknown > storage/framework/cache/.ready
 
 echo "[entrypoint] starting: $*"
 exec "$@"

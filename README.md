@@ -46,13 +46,14 @@ The same `docker-compose.yml` serves local and production; only `.env` differs. 
 1. **Configure.** `scripts/setup.sh --no-start`, then edit `.env` (the top of `.env.example` lists every production override). Key settings:
    - `APP_ENV=production`, `APP_DEBUG=false`, `LOG_LEVEL=warning`
    - `APP_DOMAIN`, `APP_URL` (`https://` + hostname)
+   - `APP_BIND`: `127.0.0.1` for a proxy on this host, else this host's LAN address the proxy connects to (never `0.0.0.0`: Docker's port rules bypass the host firewall)
    - `TRUSTED_PROXIES`: the proxy's IP/CIDR as nginx sees it, never `*`
    - `LEDGER_FORCE_HTTPS=true`, only after the HSTS check below passes
    - `MAIL_*` (SMTP; `MAIL_FROM_ADDRESS` must be a verified sender)
    - `BLIZZARD_CLIENT_ID`, `BLIZZARD_CLIENT_SECRET` (price jobs idle until both are set)
    - `LEDGER_CONTACT_EMAIL` (shown on About, Privacy, Terms)
 
-   Back up `.env` separately from the DB backups: it holds `APP_KEY`, without which the data is unusable.
+   Back up `.env` separately from the DB backups: it holds `APP_KEY`, without which the data is unusable. `setup.sh` makes it mode `640`, group `33` (the container's `www-data`); if it warns, run `sudo chgrp 33 .env`.
 
 2. **Start.** `docker compose up -d --build`. In production the entrypoint skips dev dependencies, runs `migrate --force` and caches config and routes.
 
@@ -73,7 +74,7 @@ The same `docker-compose.yml` serves local and production; only `.env` differs. 
    ```
 
 
-5. **Update.** CI deploys a `v*` tag on main, or a merged PR labelled `deploy`, through the homelab runner ([docs/deploy-runner.md](docs/deploy-runner.md)). By hand: `scripts/deploy.sh` (tip of main), `--ref <tag|sha>`, or `--status` (prints the last attempt's recovery record; it never switches code; `--rollback` is a deprecated alias, see [docs/deploy-runner.md](docs/deploy-runner.md)). It dumps and verifies the database before changing refs, and fails unless `/up` answers.
+5. **Update.** CI deploys a `v*` tag on main, or a merged PR labelled `deploy`, through the homelab runner ([docs/deploy-runner.md](docs/deploy-runner.md)). By hand: `scripts/deploy.sh` (tip of main), `--ref <tag|sha>`, or `--status` (prints the last attempt's recovery record; it never switches code; see [docs/deploy-runner.md](docs/deploy-runner.md)). It dumps and verifies the database before changing refs, and fails unless `/up` answers.
 
    Set the shared web app and addon release number in [`src/VERSION`](src/VERSION). The footer, addon ZIP and packaged TOC all use it.
 

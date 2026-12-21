@@ -7,10 +7,11 @@
 #   --ref REF    check out REF (tag or sha) on a detached HEAD instead of pulling main;
 #                DEPLOY_REF=REF does the same (what CI uses, via deploy-app on the server)
 #   --status     report whether the last attempt needs manual recovery (never changes code)
-#   --rollback   deprecated alias of --status; it never rolled anything back
 #   --no-pull    redeploy what is checked out
 #   --rebuild    rebuild images even when Docker files did not change
 #
+# When something changes the site is in maintenance mode (/up still answers) from before the checkout
+# until /up passes; a failed deploy leaves it down. Then the newest DUMP_KEEP pre-deploy dumps stay.
 # A --ref older than what is checked out is refused unless ALLOW_DOWNGRADE=1: the database may
 # already be on a newer schema.
 # DEPLOY_REMOTE (default origin) and DEPLOY_BRANCH (default main) pick what to pull.
@@ -25,8 +26,10 @@ cd "$(dirname "$0")/.."
 # Records the guarded attempt's previous commit, target commit and verified dump. Git-ignored.
 STATE=.deploy-previous
 
-# Pre-deploy dumps, one folder per attempt. Git-ignored; nothing prunes them.
+# Pre-deploy dumps, one folder per attempt. Git-ignored. After a successful deploy only the newest
+# DUMP_KEEP stay; a failed deploy prunes nothing. The scheduled backup service is the real history.
 DUMP_DIR=deploy-dumps
+DUMP_KEEP=5
 
 # Paths whose change means the images or service definitions need rebuilding.
 BUILD_PATHS="docker docker-compose.yml"
@@ -43,9 +46,6 @@ main() {
             --rebuild) force_build=1 ;;
             --ref) [ $# -ge 2 ] || usage; ref=$2; shift ;;
             --status) show_status=1 ;;
-            --rollback)
-                echo "note: --rollback is deprecated, use --status (it only reports, never rolls back)" >&2
-                show_status=1 ;;
             *) usage ;;
         esac
         shift
@@ -107,6 +107,13 @@ main() {
         echo "==> nothing to deploy; skipping the pre-deploy dump"
     fi
 
+    # New code must not serve requests on the old vendor/, caches and schema while the images build
+    # and migrations run. /up stays reachable in maintenance mode (the framework exempts it), so the
+    # health check below still works. Cleared only after /up passes; a failed deploy stays down.
+    if [ "$recorded" = 1 ]; then
+        maintenance_on
+    fi
+
     if [ -n "$ref" ]; then
         echo "==> checkout $ref"
         git checkout --quiet --detach "$target"
@@ -161,8 +168,11 @@ main() {
     smoke_test
     # This attempt finished: nothing left to recover. A no-op run keeps an earlier failed record.
     if [ "$recorded" = 1 ]; then
+        # The deploy itself succeeded: clear the record first, so a failing `artisan up` reports only that.
         rm -f "$STATE"
         trap - 0
+        maintenance_off
+        prune_dumps
     fi
     echo "Deployed $(short "$target")."
 }
@@ -181,7 +191,7 @@ app() { docker compose exec -T app "$@"; }
 database_dump() {
     umask 077
     echo "==> taking pre-deploy database dump" >&2
-    if ! docker compose up -d --no-recreate --wait --wait-timeout 120 db >&2; then
+    if ! db_up >&2; then
         echo "ERROR: database unavailable for the pre-deploy dump" >&2
         return 1
     fi
@@ -199,6 +209,33 @@ database_dump() {
     rmdir "$dump_dir"
     echo "ERROR: pre-deploy database dump failed; deployment stopped before checkout" >&2
     return 1
+}
+
+# php artisan down on the still-running old code. Not fatal when the app is not running (the deploy
+# may be what fixes it), but say so.
+maintenance_on() {
+    echo "==> maintenance mode on"
+    if ! app php artisan down --retry=60; then
+        echo "WARN: could not enable maintenance mode (app container not running?); continuing" >&2
+    fi
+}
+
+maintenance_off() {
+    echo "==> maintenance mode off"
+    if ! app php artisan up; then
+        echo "ERROR: /up passed but 'php artisan up' failed; the site may still answer 503" >&2
+        exit 1
+    fi
+}
+
+# Keeps the newest DUMP_KEEP attempt folders (names start with a UTC timestamp, so a reverse sort is
+# newest first). Never fails the deploy.
+prune_dumps() {
+    old=$(ls -1 "$DUMP_DIR" 2>/dev/null | grep '^[0-9]\{8\}_[0-9]\{6\}-' | sort -r | tail -n "+$((DUMP_KEEP + 1))") || return 0
+    for d in $old; do
+        echo "==> pruning old pre-deploy dump $d"
+        rm -rf "${DUMP_DIR:?}/$d" || true
+    done
 }
 
 record_deploy() {
@@ -230,6 +267,7 @@ check_status() {
 }
 
 recovery_details() {
+    echo "The site may be in maintenance mode (503) until fixed: docker compose exec app php artisan up" >&2
     echo "Migrations may have run. Review the database before switching code or retrying." >&2
     echo "Previous commit: $1; target commit: $2; pre-deploy dump: $3" >&2
     echo "Manual recovery: docs/deploy-runner.md" >&2
@@ -259,7 +297,9 @@ lock() {
 # (LEDGER_FORCE_HTTPS) still means Laravel answered.
 smoke_test() {
     hostport=$(docker compose port nginx 80)
-    url="http://127.0.0.1:${hostport##*:}/up"
+    addr=${hostport%:*}
+    case "$addr" in 0.0.0.0|'[::]'|'') addr=127.0.0.1 ;; esac
+    url="http://$addr:${hostport##*:}/up"
     host=$(env_value APP_DOMAIN)
     case "$host" in *'$'*|'') host=localhost ;; esac
     if ! retry 5 curl -fsS -o /dev/null --max-time 15 -H "Host: $host" "$url"; then
