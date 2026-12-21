@@ -7,16 +7,10 @@
         @csrf
         @method('patch')
 
-        <div>
-            <x-input-label for="name" :value="__('Name')" />
-            <x-text-input id="name" name="name" type="text" class="mt-1 block w-full" :value="old('name', $user->name)" required autofocus autocomplete="name" />
-            <x-input-error class="mt-2" :messages="$errors->get('name')" />
-        </div>
+        <x-field id="name" :label="__('Name')" type="text" name="name" :value="old('name', $user->name)" :error="$errors->get('name')" required autofocus autocomplete="name" />
 
         <div>
-            <x-input-label for="email" :value="__('Email')" />
-            <x-text-input id="email" name="email" type="email" class="mt-1 block w-full" :value="old('email', $user->email)" required autocomplete="username" />
-            <x-input-error class="mt-2" :messages="$errors->get('email')" />
+            <x-field id="email" :label="__('Email')" type="email" name="email" :value="old('email', $user->email)" :error="$errors->get('email')" required autocomplete="username" />
 
             @if ($user instanceof \Illuminate\Contracts\Auth\MustVerifyEmail && ! $user->hasVerifiedEmail())
                 <div>
@@ -37,12 +31,9 @@
             @endif
         </div>
 
-        <div>
-            <x-input-label for="profile_current_password" :value="__('Current password')" />
-            <x-text-input id="profile_current_password" name="current_password" type="password" class="mt-1 block w-full" autocomplete="current-password" />
+        <x-field id="profile_current_password" :label="__('Current password')" type="password" name="current_password" :error="$errors->get('current_password')" autocomplete="current-password">
             <p class="mt-1 text-sm text-ink-secondary">{{ __('Only needed when you change your email address.') }}</p>
-            <x-input-error class="mt-2" :messages="$errors->get('current_password')" />
-        </div>
+        </x-field>
 
         <div class="flex items-center gap-4">
             <x-primary-button>{{ __('Save') }}</x-primary-button>

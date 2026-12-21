@@ -72,15 +72,11 @@
 
             @foreach ($numbers as $name => [$label, $hint])
                 @php([, $min, $max, $step] = $limits[$name])
-                <div>
-                    <x-input-label :for="$name" :value="$label" />
-                    <x-text-input :id="$name" :name="$name" type="number" :step="$step" :min="$min" :max="$max" class="mt-1 block w-full"
-                                  :value="old($name, $user->{$name})" />
+                <x-field :id="$name" :label="$label" type="number" :name="$name" :step="$step" :min="$min" :max="$max" :value="old($name, $user->{$name})" :error="$errors->get($name)">
                     @if ($hint)
                         <p class="mt-1 note">{{ $hint }}</p>
                     @endif
-                    <x-input-error class="mt-2" :messages="$errors->get($name)" />
-                </div>
+                </x-field>
             @endforeach
 
             <fieldset class="space-y-3">

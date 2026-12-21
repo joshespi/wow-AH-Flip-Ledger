@@ -18,21 +18,21 @@ class RegistrationTimezoneTest extends TestCase
         return $extra + [
             'name' => 'New User',
             'email' => 'new@example.com',
-            'password' => 'a-long-enough-password',
-            'password_confirmation' => 'a-long-enough-password',
+            'password' => 'A-long-enough-password1',
+            'password_confirmation' => 'A-long-enough-password1',
         ];
     }
 
     public function test_the_browser_timezone_is_saved_at_signup(): void
     {
-        $this->post('/register', $this->form(['timezone' => 'America/Denver']))->assertRedirect('/dashboard');
+        $this->post('/register', $this->form(['timezone' => 'America/Denver']))->assertRedirect('/login');
 
         $this->assertSame('America/Denver', User::firstWhere('email', 'new@example.com')->timezone);
     }
 
     public function test_a_missing_timezone_means_utc(): void
     {
-        $this->post('/register', $this->form(['timezone' => '']))->assertRedirect('/dashboard');
+        $this->post('/register', $this->form(['timezone' => '']))->assertRedirect('/login');
 
         $this->assertSame('UTC', User::firstWhere('email', 'new@example.com')->timezone);
     }
@@ -52,7 +52,7 @@ class RegistrationTimezoneTest extends TestCase
     public function test_signups_are_throttled_per_ip(): void
     {
         foreach (range(1, 10) as $i) {
-            $this->post('/register', $this->form(['email' => "u{$i}@example.com"]))->assertRedirect('/dashboard');
+            $this->post('/register', $this->form(['email' => "u{$i}@example.com"]))->assertRedirect('/login');
             auth()->logout();
         }
 

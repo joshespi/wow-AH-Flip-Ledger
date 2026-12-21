@@ -9,12 +9,9 @@
                 {{ __('Show me on the public scoreboard') }}
             </label>
 
-            <div>
-                <x-input-label for="scoreboard_nickname" :value="__('Nickname')" />
-                <x-text-input id="scoreboard_nickname" name="scoreboard_nickname" type="text" class="mt-1 block w-full" :value="old('scoreboard_nickname', $user->scoreboard_nickname)" maxlength="24" autocomplete="off" />
+            <x-field id="scoreboard_nickname" :label="__('Nickname')" type="text" name="scoreboard_nickname" :value="old('scoreboard_nickname', $user->scoreboard_nickname)" :error="$errors->get('scoreboard_nickname')" maxlength="24" autocomplete="off">
                 <p class="mt-1 text-sm text-ink-secondary">{{ __('Shown instead of your name. 3 to 24 letters, numbers, spaces, dots, dashes or underscores. Do not use a character name if you want to stay anonymous.') }}</p>
-                <x-input-error class="mt-2" :messages="$errors->get('scoreboard_nickname')" />
-            </div>
+            </x-field>
 
             <div class="flex items-center gap-4">
                 <x-primary-button>{{ __('Save') }}</x-primary-button>

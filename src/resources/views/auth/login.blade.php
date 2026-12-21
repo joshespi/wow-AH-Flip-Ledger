@@ -6,23 +6,10 @@
         @csrf
 
         {{-- Email Address --}}
-        <div>
-            <x-input-label for="email" :value="__('Email')" />
-            <x-text-input id="email" class="block mt-1 w-full" type="email" name="email" :value="old('email')" required autofocus autocomplete="username" />
-            <x-input-error :messages="$errors->get('email')" class="mt-2" />
-        </div>
+        <x-field id="email" :label="__('Email')" type="email" name="email" :value="old('email')" :error="$errors->get('email')" required autofocus autocomplete="username" />
 
         {{-- Password --}}
-        <div class="mt-4">
-            <x-input-label for="password" :value="__('Password')" />
-
-            <x-text-input id="password" class="block mt-1 w-full"
-                            type="password"
-                            name="password"
-                            required autocomplete="current-password" />
-
-            <x-input-error :messages="$errors->get('password')" class="mt-2" />
-        </div>
+        <x-field class="mt-4" id="password" :label="__('Password')" type="password" name="password" :error="$errors->get('password')" required autocomplete="current-password" />
 
         {{-- Remember Me --}}
         <div class="block mt-4">

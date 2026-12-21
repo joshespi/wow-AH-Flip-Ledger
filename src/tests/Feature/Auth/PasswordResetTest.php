@@ -67,6 +67,7 @@ class PasswordResetTest extends TestCase
             $response = $this->get('/reset-password/'.$notification->token);
 
             $response->assertStatus(200);
+            $response->assertSee('At least 10 characters, with upper and lower case letters and a number.');
 
             return true;
         });
@@ -84,8 +85,8 @@ class PasswordResetTest extends TestCase
             $response = $this->post('/reset-password', [
                 'token' => $notification->token,
                 'email' => $user->email,
-                'password' => 'password',
-                'password_confirmation' => 'password',
+                'password' => 'New-password1',
+                'password_confirmation' => 'New-password1',
             ]);
 
             $response
