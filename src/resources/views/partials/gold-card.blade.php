@@ -21,6 +21,6 @@
             <x-range-buttons :ranges="$gold['buttons']" :label="__('Gold chart range')" />
             <x-chart class="mt-4 h-64 sm:h-72" :label="__('Chart of your total gold per day over the selected range')" />
         </div>
-        <p class="mt-2 note">{{ __('Your characters\' gold plus the warband bank, as the addon last saw each one, one total per day (UTC). With several WoW accounts, a day shows the account uploaded last. The buttons show the change over each range.') }}</p>
+        <p class="mt-2 note">{{ __('Your characters\' gold plus the warband bank, as the addon last saw each one, one total per day (UTC). With several WoW accounts, a day shows the sample recorded latest, whichever account it came from. The buttons show the change over each range.') }}</p>
     @endif
 </div>

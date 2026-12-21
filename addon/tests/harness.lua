@@ -30,6 +30,48 @@ function T.stubClock()
     C_Timer = { After = function(_, f) f() end }
 end
 
+-- Stubs an event frame: CreateFrame returns one shared frame that records RegisterEvent
+-- (frame.registered) and keeps SetScript handlers as frame[name]. `later` (optional) is called
+-- for every CreateFrame after the first, for tests that build other frames.
+-- Returns the frame and fire(event, ...), which runs its OnEvent.
+function T.stubFrames(later)
+    local frame = { registered = {} }
+    function frame:RegisterEvent(e) self.registered[e] = true end
+    function frame:SetScript(name, f) self[name] = f end
+    local first = true
+    function CreateFrame(...)
+        if first or not later then
+            first = false
+            return frame
+        end
+        return later(...)
+    end
+    return frame, function(event, ...) frame.OnEvent(frame, event, ...) end
+end
+
+-- hooksecurefunc([table,] name, fn): wraps the original; fn runs after it with the same args.
+-- Called with no name it does nothing.
+function T.stubHooks()
+    function hooksecurefunc(a, b, c)
+        if a == nil then return end
+        local tbl, name, fn = _G, a, b
+        if type(a) == "table" then tbl, name, fn = a, b, c end
+        local orig = tbl[name]
+        tbl[name] = function(...)
+            local r = orig(...)
+            fn(...)
+            return r
+        end
+    end
+end
+
+-- GetCoinTextureString as plain text: 12g34s56c.
+function T.stubCoins()
+    function GetCoinTextureString(n)
+        return string.format("%dg%02ds%02dc", math.floor(n / 10000), math.floor(n / 100) % 100, n % 100)
+    end
+end
+
 -- Prints the summary and exits non-zero on any failure.
 function T.done()
     T.print(string.format("%d checks, %d failed", T.checks, T.failures))

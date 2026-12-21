@@ -20,7 +20,7 @@ class AddonImportController extends Controller
             'game' => $game,
             'feed' => $feed,
             'string' => AddonImportString::encode($feed),
-            'ownScans' => Game::market($game)->ownScans(),
+            'scanned' => ! Game::market($game)->sharedCatalog(),
         ]);
     }
 }

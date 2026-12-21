@@ -92,6 +92,7 @@ class Trades extends Component
                 $trades->add($user, $itemId, $qty, $cost, $ts, $this->note, game: $this->writeGame());
                 $this->message = __('Buy added.');
             } else {
+                $this->writeRowGame(Trade::ownedBy($user)->whereKey($this->editing));
                 $trades->update($user, $this->editing, $itemId, $qty, $cost, $ts, $this->note);
                 $this->message = __('Buy updated.');
             }
@@ -123,7 +124,10 @@ class Trades extends Component
 
     public function delete(int $id, TradesService $trades): void
     {
-        if (! $this->attempt('form', fn () => $trades->delete(auth()->user(), $id))) {
+        if (! $this->attempt('form', function () use ($trades, $id) {
+            $this->writeRowGame(Trade::ownedBy(auth()->user())->whereKey($id));
+            $trades->delete(auth()->user(), $id);
+        })) {
             return;
         }
 
@@ -195,7 +199,10 @@ class Trades extends Component
     {
         $user = auth()->user();
 
-        if ($this->editingCraft !== null && $this->attempt('form', fn () => $trades->updateCraftTime($user, $this->editingCraft, $user->parseInputTime($this->craftEditTime)))) {
+        if ($this->editingCraft !== null && $this->attempt('form', function () use ($trades, $user) {
+            $this->writeRowGame(Trade::ownedBy(auth()->user())->where('craft_id', $this->editingCraft));
+            $trades->updateCraftTime($user, $this->editingCraft, $user->parseInputTime($this->craftEditTime));
+        })) {
             $this->message = __('Craft time updated.');
             $this->reset('editingCraft', 'craftEditTime');
         }
@@ -203,7 +210,10 @@ class Trades extends Component
 
     public function deleteCraft(int $craftId, TradesService $trades): void
     {
-        if ($this->attempt('form', fn () => $trades->deleteCraft(auth()->user(), $craftId))) {
+        if ($this->attempt('form', function () use ($trades, $craftId) {
+            $this->writeRowGame(Trade::ownedBy(auth()->user())->where('craft_id', $craftId));
+            $trades->deleteCraft(auth()->user(), $craftId);
+        })) {
             $this->message = __('Craft deleted.');
         }
     }

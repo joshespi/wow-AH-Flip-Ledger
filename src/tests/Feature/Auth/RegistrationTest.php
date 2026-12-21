@@ -120,6 +120,59 @@ class RegistrationTest extends TestCase
         Notification::assertNothingSent();
     }
 
+    /** Inserts the owner just before the sign-up's own insert, so the unique index fires. */
+    private function raceWith(string $email, bool $demo = false): void
+    {
+        User::creating(function () use ($email, $demo) {
+            static $done = false;
+            if (! $done) {
+                $done = true;
+                User::factory()->make(['email' => $email, 'is_demo' => $demo])->saveQuietly();
+            }
+        });
+    }
+
+    public function test_a_lost_signup_race_answers_like_a_taken_email(): void
+    {
+        Notification::fake();
+        Mail::fake();
+
+        try {
+            $this->raceWith('race@example.com');
+            $response = $this->post('/register', $this->form(['email' => 'race@example.com']));
+        } finally {
+            User::flushEventListeners();
+        }
+
+        $response->assertRedirect(route('login'))
+            ->assertSessionHas('status', RegisteredUserController::SENT)
+            ->assertSessionHasNoErrors();
+        $this->assertGuest();
+        $this->assertSame(1, User::where('email', 'race@example.com')->count());
+        Mail::assertSent(RegistrationAttemptMail::class, 1);
+        Mail::assertSent(RegistrationAttemptMail::class, fn ($mail) => $mail->hasTo('race@example.com'));
+        Notification::assertNothingSent();
+    }
+
+    public function test_a_lost_signup_race_for_the_demo_address_sends_nothing(): void
+    {
+        Notification::fake();
+        Mail::fake();
+
+        try {
+            $this->raceWith('demo@example.com', demo: true);
+            $response = $this->post('/register', $this->form(['email' => 'demo@example.com']));
+        } finally {
+            User::flushEventListeners();
+        }
+
+        $response->assertRedirect(route('login'))->assertSessionHas('status', RegisteredUserController::SENT);
+        $this->assertGuest();
+        $this->assertSame(1, User::where('email', 'demo@example.com')->count());
+        Mail::assertNothingSent();
+        Notification::assertNothingSent();
+    }
+
     public function test_the_owner_notice_names_sign_in_and_reset(): void
     {
         $text = (new RegistrationAttemptMail)->render();

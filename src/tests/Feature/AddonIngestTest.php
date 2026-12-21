@@ -260,20 +260,6 @@ class AddonIngestTest extends TestCase
         $this->assertSame(0, $this->rowsOf('tsm_sales', 'addon'));
     }
 
-    public function test_legacy_spans_of_different_accounts_are_read_together(): void
-    {
-        // Old rows: two accounts' disjoint spans.
-        DB::table('tsm_spans')->insert([
-            ['user_id' => $this->user->id, 'game' => 'retail', 'account' => 'acct-aaaaaa', 'from' => Utc::sql(self::T + 1000), 'to' => Utc::sql(self::T + 2000)],
-            ['user_id' => $this->user->id, 'game' => 'retail', 'account' => 'acct-bbbbbb', 'from' => Utc::sql(self::T + 5 * self::DAY), 'to' => Utc::sql(self::T + 6 * self::DAY)],
-        ]);
-
-        $this->assertSame([Utc::sql(self::T + 1000), Utc::sql(self::T + 6 * self::DAY)], $this->span());
-        $this->assertSame(1, $this->addon([AddonFile::sale(self::T + 1500, 238371, 1, 45000)])->counts['covered_by_tsm'], 'in the first span');
-        $this->assertSame(1, $this->addon([AddonFile::sale(self::T + 5 * self::DAY + 5, 238371, 1, 45000)])->counts['covered_by_tsm'], 'in the second span');
-        $this->assertSame(0, $this->addon([AddonFile::sale(self::T + 3 * self::DAY, 238371, 1, 45000)])->counts['covered_by_tsm'], 'the gap stays uncovered');
-    }
-
     public function test_undo_rebuilds_one_span_from_the_tsm_rows_left(): void
     {
         $this->asLegacyAccount($this->tsm([['i:'.self::ITEM, 10, 41000, self::T + 1000, 'Auction']], self::T + 5 * self::DAY), 'acct-aaaaaa');

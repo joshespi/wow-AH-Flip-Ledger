@@ -45,7 +45,7 @@ class HealthCheck extends Command
 
             $checks[$label] = ! $h['stale'] ? null : ($h['last']->status === FetchRun::STATUS_FAILED
                 ? 'the last fetch failed: '.($h['last']->error ?: 'no error recorded').'; last good fetch '.($h['age'] === null ? 'never' : $this->span($h['age']).' ago')
-                : ($h['age'] === null ? 'no good fetch yet' : 'no good fetch for '.$this->span($h['age'])));
+                : ($h['age'] === null ? 'no good fetch yet' : 'no new Blizzard snapshot for '.$this->span($h['age'])));
         }
 
         $b = $backups->read($now);

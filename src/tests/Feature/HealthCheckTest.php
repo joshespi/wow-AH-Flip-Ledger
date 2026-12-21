@@ -79,7 +79,7 @@ class HealthCheckTest extends TestCase
 
         $this->check();
 
-        Mail::assertSent(HealthAlertMail::class, fn ($m) => str_contains($m->problems['Price fetch (US)'], 'no good fetch for'));
+        Mail::assertSent(HealthAlertMail::class, fn ($m) => str_contains($m->problems['Price fetch (US)'], 'no new Blizzard snapshot for'));
     }
 
     public function test_nothing_is_reported_for_what_is_not_set_up(): void

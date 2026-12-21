@@ -103,7 +103,7 @@ class IngestService
         try {
             $upload = DB::transaction(function () use ($base, $user, $game, $data, $mtime, $received) {
                 // Created first so the rows it inserts can carry its id (see UploadService::undo).
-                $upload = Upload::create($base + ['status' => Upload::STATUS_OK]);
+                $upload = Upload::create($base + ['status' => Upload::STATUS_OK, 'origin' => $data->origin]);
                 $upload->update(['counts' => $this->store($user, $game, $data, $mtime ?? $received, $mtime !== null, $upload->id)]);
 
                 return $upload;
@@ -142,7 +142,7 @@ class IngestService
         $skipped = $covered = 0;
         $counts = [];
         $addon = $data->origin === TsmData::ORIGIN_ADDON;
-        $spans = $addon ? TsmSpan::covering($user, $game) : [];
+        $span = $addon ? TsmSpan::get($user, $game) : null;
         // [earliest, latest] time of this TSM file's rows.
         $seen = null;
         $base = ['user_id' => $user->id, 'game' => $game, 'origin' => $data->origin, 'upload_id' => $uploadId, 'account' => $account];
@@ -186,9 +186,9 @@ class IngestService
             $time = self::LOG_TABLES[$table];
             $rows = $this->rows($base, $keyPrefix.$kind, $keyColumn, $source, $extra, $skipped);
 
-            if ($spans !== []) {
+            if ($span !== null) {
                 // TSM already covers this stretch; its rows are the ones we trust there.
-                $kept = array_values(array_filter($rows, fn (array $r): bool => ! TsmSpan::covers($spans, $r[$time])));
+                $kept = array_values(array_filter($rows, fn (array $r): bool => ! TsmSpan::covers($span, $r[$time])));
                 $covered += count($rows) - count($kept);
                 $rows = $kept;
             }
@@ -215,7 +215,7 @@ class IngestService
 
         // Price scans for games with no Blizzard feed: the user's own observations of the market,
         // not ledger rows, so no span filter and no upload_id (undo leaves them).
-        if ($addon && Game::market($game)->ownScans()) {
+        if ($addon && ! Game::market($game)->sharedCatalog()) {
             $prices = $data->priceRecords();
             if ($prices->valid()) {
                 $counts['prices'] = $this->scans->store($user, $game, $prices);

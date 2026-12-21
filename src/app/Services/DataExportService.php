@@ -17,7 +17,7 @@ use ZipArchive;
 /**
  * Everything the app holds about a user, as a zip of CSVs: the account's settings, trades (in
  * the import format, so it can be loaded back), TSM sales, expirations and cancellations, TSM
- * buy suggestions, the watchlist and the upload history; per-game rows carry their game. Never
+ * buy suggestions, the watchlist, the price alert states and the upload history; per-game rows carry their game. Never
  * the password or the shared price data. Times are ISO 8601 in the user's timezone;
  * text that starts with a spreadsheet formula character is prefixed with an apostrophe.
  */
@@ -123,22 +123,37 @@ class DataExportService
                     $this->named($user, 'watchlist_items', 'sort', ['item_id', 'group_name', 'target_buy_copper', 'target_sell_copper', 'notes'], false)->cursor(),
                     fn ($r) => ['i:'.$r->item_id, $r->item_name, $r->group_name, $r->target_buy_copper, $r->target_sell_copper, $r->notes],
                 ],
+                'alert_states.csv' => [
+                    ['item', 'item_name', 'kind', 'is_on', 'last_sent_at', 'updated_at'],
+                    $this->named($user, 'alert_states', 'item_id', ['item_id', 'kind', 'is_on', 'last_sent_at', 'updated_at'], false)->cursor(),
+                    fn ($r) => ['i:'.$r->item_id, $r->item_name, $r->kind, $r->is_on ? 1 : 0, $iso($r->last_sent_at), $iso($r->updated_at)],
+                ],
                 'uploads.csv' => [
-                    ['received_at', 'source', 'status', 'bytes', 'client_version', 'error', 'game'],
+                    ['received_at', 'source', 'origin', 'status', 'bytes', 'client_version', 'wow_account', 'error', 'game'],
                     DB::table('uploads')->ownedBy($user)->orderBy('received_at')->orderBy('id')
-                        ->select('received_at', 'source', 'status', 'bytes', 'client_version', 'error', 'game')->cursor(),
-                    fn ($r) => [$iso($r->received_at), $r->source, $r->status, $r->bytes, $r->client_version, $r->error, $r->game],
+                        ->select('received_at', 'source', 'origin', 'status', 'bytes', 'client_version', 'wow_account', 'error', 'game')->cursor(),
+                    fn ($r) => [$iso($r->received_at), $r->source, $r->origin, $r->status, $r->bytes, $r->client_version, $r->wow_account, $r->error, $r->game],
                 ],
                 'account.csv' => [
                     ['field', 'value'],
                     [
                         ['name', $user->name], ['email', $user->email], ['timezone', $user->timezone], ['region', $user->region],
-                        ['default_game', $user->default_game],
+                        ['email_verified', $iso($user->email_verified_at)],
+                        ['enabled_games', $user->enabled_games], ['game_view', $user->game_view], ['default_game', $user->default_game],
                         ['target_margin_pct', $user->target_margin_pct], ['market_share_pct', $user->market_share_pct],
                         ['stale_minutes', $user->stale_minutes], ['created', $iso($user->created_at)],
+                        ['alerts_enabled', $user->alerts_enabled ? 1 : 0], ['alert_buy_target', $user->alert_buy_target ? 1 : 0],
+                        ['alert_sell_target', $user->alert_sell_target ? 1 : 0], ['alert_profit', $user->alert_profit ? 1 : 0],
+                        ['is_admin', $user->is_admin ? 1 : 0],
                         ['scoreboard_opt_in', $user->scoreboard_opt_in ? 1 : 0], ['scoreboard_nickname', $user->scoreboard_nickname],
                     ],
                     fn ($r) => $r,
+                ],
+                'scoreboard.csv' => [
+                    ['game', 'period', 'pnl_copper', 'sales_copper', 'units', 'flips', 'computed_at'],
+                    DB::table('scoreboard_entries')->ownedBy($user)->orderBy('game')->orderBy('period')
+                        ->select('game', 'period', 'pnl_copper', 'sales_copper', 'units', 'flips', 'computed_at')->cursor(),
+                    fn ($r) => [$r->game, $r->period, $r->pnl_copper, $r->sales_copper, $r->units, $r->flips, $iso($r->computed_at)],
                 ],
                 'activity_days.csv' => [
                     ['day'],
@@ -230,18 +245,25 @@ class DataExportService
                                  scanned_at is when in that hour the scan was taken).
             gold.csv             Your total gold (every character plus the warband bank) as your addon
                                  saved it, one row per day (UTC) per game.
-            item_names.csv       Item names your addon learned in Forever and Classic (kept for your account only).
+            item_names.csv       Item names your uploads carried, per game (kept for your account only).
             buy_suggestions.csv  TSM's own buy log rows, kept only as suggestions to reconcile.
             watchlist.csv        Your watchlist and targets (copper per unit).
-            uploads.csv          Your upload history.
-            account.csv          Your account settings, including whether you are on the public
-                                 scoreboard and your nickname. Passwords are never exported.
+            alert_states.csv     Price alerts: per item and rule (buy_target, sell_target or profit),
+                                 whether it was on at the last check and when an email was last sent.
+            uploads.csv          Your upload history. client_version and wow_account are set only on
+                                 uploads from the old companion uploader; manual uploads leave them blank.
+            account.csv          Your account settings: name, email, timezone, region, enabled games,
+                                 game view, default game, margin and stale settings, price alert
+                                 settings, whether you are on the public scoreboard and your nickname.
+                                 Passwords are never exported.
+            scoreboard.csv       Your computed scoreboard figures per game and period (kept only while
+                                 you are opted in; copper).
             activity_days.csv    The days (UTC) you used the site or uploaded data, kept {$activityDays} days.
 
             item_name is the name your account shows for that item in that row's game: your own
             learned name for Forever and Classic (blank when none), the shared catalog for Retail.
-            Every file but watchlist.csv, account.csv and activity_days.csv has a game column (retail, forever
-            or classic): each game is a separate ledger.
+            Every file but watchlist.csv, alert_states.csv, account.csv and activity_days.csv has a game column
+            (retail, forever or classic): each game is a separate ledger.
             Times are ISO 8601 in your account timezone. 1 gold = 10,000 copper.
             Text starting with = + - or @ is prefixed with an apostrophe so spreadsheets
             do not run it as a formula.

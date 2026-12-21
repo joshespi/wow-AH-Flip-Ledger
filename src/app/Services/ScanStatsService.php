@@ -25,15 +25,15 @@ use Illuminate\Support\LazyCollection;
 class ScanStatsService
 {
     /**
-     * What store() saw before its first write, per user, region and game, until recompute() uses it:
-     * the anchor then, its window start, and each item's scans in that window as "count:sum of
-     * scan times". Scans are only ever added or replaced by a newer scan, so an item whose pair is
-     * unchanged has exactly the rows it had. Lives with this instance (one ingest); anything else
-     * recomputes in full.
+     * Per user, region and game, from store() until recompute() uses it: the newest scan hour before
+     * store()'s first write, and the item ids of every upsert chunk that changed a row since (a
+     * repeat upload of the same scans changes none). Lives with this
+     * instance (one ingest): store() runs inside the ingest transaction and its counts are saved on
+     * the upload, so the ids cannot ride back through the caller. Anything else recomputes in full.
      *
-     * @var array<string, array{anchor: string, from: string, items: array<int, string>}|null>
+     * @var array<string, array{anchor: string|null, ids: array<int, true>}>
      */
-    private array $before = [];
+    private array $touched = [];
 
     /**
      * Stores the valid rows of an upload's price scans, one per item per hour. The newest scan of an
@@ -46,11 +46,14 @@ class ScanStatsService
     public function store(User $user, string $game, iterable $rows, ?int $now = null): array
     {
         $key = self::key($user, $game);
-        if (! array_key_exists($key, $this->before)) {
-            $this->before[$key] = $this->fingerprint($user, $game);
-        }
+        $this->touched[$key] ??= ['anchor' => MarketStats::scans($user, $game)->max('taken_at'), 'ids' => []];
 
-        $seen = Bulk::upsertNewer('scan_prices', $this->hourlySamples($user, $game, $rows, $now), ['user_id', 'region', 'game', 'taken_at', 'item_id'], ['floor', 'quantity', 'num_auctions'], 'scanned_at');
+        $seen = Bulk::upsertNewer('scan_prices', $this->hourlySamples($user, $game, $rows, $now), ['user_id', 'region', 'game', 'taken_at', 'item_id'], ['floor', 'quantity', 'num_auctions'], 'scanned_at',
+            function (array $chunk) use ($key): void {
+                foreach ($chunk as $r) {
+                    $this->touched[$key]['ids'][$r['item_id']] = true;
+                }
+            });
 
         return ['seen' => $seen];
     }
@@ -88,15 +91,15 @@ class ScanStatsService
     /**
      * Rebuilds the user's scan_stats for a game. Runs under the ingest lock (one writer per user).
      * After store() on this instance, only the items whose numbers can have changed are rebuilt
-     * (see changedItems()); otherwise, or when that cannot be told, all of them.
+     * (see changedItems()); otherwise, when that cannot be told or is most items, all of them.
      *
      * @return int items written
      */
     public function recompute(User $user, string $game): int
     {
         $key = self::key($user, $game);
-        $before = $this->before[$key] ?? null;
-        unset($this->before[$key]);
+        $touched = $this->touched[$key] ?? null;
+        unset($this->touched[$key]);
 
         $stats = fn (): Builder => DB::table('scan_stats')->ownedBy($user)->where('region', $user->region)->inGame($game);
         $newest = MarketStats::scans($user, $game)->max('taken_at');
@@ -108,28 +111,19 @@ class ScanStatsService
         }
 
         $anchor = Utc::ts($newest);
-        $ids = $before === null ? null : $this->changedItems($user, $game, $before, $anchor, $stats);
+        $ids = $touched === null ? null : $this->changedItems($user, $game, $touched, $anchor, $stats);
 
-        if ($ids === null) {
-            $out = $this->statRows($user, $game, $anchor, self::since($user, $game, null, $anchor, self::WINDOW_DAYS, self::STAT_COLUMNS)->cursor());
-
-            DB::transaction(function () use ($out, $stats) {
-                // Replaced whole: items with no scan left in the window have nothing to show.
-                $stats()->delete();
-                Bulk::insertOrIgnore('scan_stats', $out);
-            });
-
-            return count($out);
-        }
-
+        // One null chunk: the whole game.
+        $chunks = $ids === null ? [null] : array_chunk($ids, Bulk::CHUNK);
         $out = [];
-        foreach (array_chunk($ids, Bulk::CHUNK) as $chunk) {
+        foreach ($chunks as $chunk) {
             array_push($out, ...$this->statRows($user, $game, $anchor, self::since($user, $game, $chunk, $anchor, self::WINDOW_DAYS, self::STAT_COLUMNS)->cursor()));
         }
 
-        DB::transaction(function () use ($out, $stats, $ids) {
-            foreach (array_chunk($ids, Bulk::CHUNK) as $chunk) {
-                $stats()->whereIn('item_id', $chunk)->delete();
+        DB::transaction(function () use ($out, $stats, $chunks) {
+            // Replaced whole, or per item: an item with no scan left in the window has nothing to show.
+            foreach ($chunks as $chunk) {
+                $stats()->when($chunk !== null, fn (Builder $q) => $q->whereIn('item_id', $chunk))->delete();
             }
             Bulk::insertOrIgnore('scan_stats', $out);
         });
@@ -189,31 +183,31 @@ class ScanStatsService
      * The items whose stats can differ from what is stored, now that the anchor is $anchor; null
      * when everything must be rebuilt. An item's numbers depend on its own rows in the window, the
      * window's days (fixed while the anchor stays on the same UTC day) and the 24 h cut-off of
-     * `recent`. So: items whose rows changed, plus items with a scan the moved cut-off now leaves out.
+     * `recent`. So: the items of chunks store() changed (the rest of such a chunk is rebuilt for
+     * nothing), plus items with a scan the moved cut-off now leaves out.
      *
-     * @param  array{anchor: string, from: string, items: array<int, string>}  $before
+     * @param  array{anchor: string|null, ids: array<int, true>}  $touched
      * @param  callable(): Builder  $stats  the user's scan_stats for the game (recompute()'s scope)
      * @return list<int>|null
      */
-    private function changedItems(User $user, string $game, array $before, int $anchor, callable $stats): ?array
+    private function changedItems(User $user, string $game, array $touched, int $anchor, callable $stats): ?array
     {
-        $old = Utc::ts($before['anchor']);
+        if ($touched['anchor'] === null) {
+            return null;
+        }
+
+        $old = Utc::ts($touched['anchor']);
         $stored = $stats()->max('taken_at');
 
         if ($anchor < $old || Utc::day($anchor) !== Utc::day($old)
             // Stats not built from the state store() saw (a failed or missed recompute).
             || $stored === null || Utc::ts($stored) !== $old
             // Pruning may have reached into the window since.
-            || $before['from'] < Utc::sql(Utc::daysAgo((int) config('ledger.prices.scan_days')))) {
+            || self::windowStart($old, self::WINDOW_DAYS) < Utc::sql(Utc::daysAgo((int) config('ledger.prices.scan_days')))) {
             return null;
         }
 
-        $ids = [];
-        foreach ($this->itemPrints($user, $game, $before['from']) as $id => $print) {
-            if (($before['items'][$id] ?? null) !== $print) {
-                $ids[$id] = true;
-            }
-        }
+        $ids = $touched['ids'];
 
         if ($anchor > $old) {
             $left = MarketStats::scans($user, $game)->where('taken_at', '>', Utc::sql(Utc::daysAgo(1, $old)))
@@ -224,42 +218,12 @@ class ScanStatsService
             }
         }
 
-        return array_keys($ids);
-    }
-
-    /** @return array{anchor: string, from: string, items: array<int, string>}|null null when nothing is stored */
-    private function fingerprint(User $user, string $game): ?array
-    {
-        $newest = MarketStats::scans($user, $game)->max('taken_at');
-
-        if ($newest === null) {
+        // Most items: one full pass is cheaper than chunked per-item reads and deletes.
+        if (count($ids) * 2 >= $stats()->count()) {
             return null;
         }
 
-        $from = self::windowStart(Utc::ts($newest), self::WINDOW_DAYS);
-
-        return ['anchor' => (string) $newest, 'from' => $from, 'items' => $this->itemPrints($user, $game, $from)];
-    }
-
-    /**
-     * Per item from $from on: "count:sum of scan times". A replacement always has a later scan
-     * time, so any change moves the pair.
-     *
-     * @return array<int, string>
-     */
-    private function itemPrints(User $user, string $game, string $from): array
-    {
-        $time = DB::getDriverName() === 'sqlite'
-            ? "cast(strftime('%Y%m%d%H%M%S', scanned_at) as integer)"
-            : 'cast(scanned_at + 0 as unsigned)';
-
-        $out = [];
-        foreach (MarketStats::scans($user, $game)->where('taken_at', '>=', $from)->groupBy('item_id')
-            ->selectRaw("item_id, count(*) as n, sum({$time}) as s")->cursor() as $r) {
-            $out[(int) $r->item_id] = $r->n.':'.$r->s;
-        }
-
-        return $out;
+        return array_keys($ids);
     }
 
     private static function key(User $user, string $game): string

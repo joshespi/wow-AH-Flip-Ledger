@@ -156,4 +156,39 @@ class ThemeAndComponentsTest extends TestCase
         $text = $this->text($html);
         $this->assertStringContainsString('This week +1g 00s 00c Last week: −2g 00s 00c This month —', $text);
     }
+
+    public function test_field_renders_label_input_and_every_error_message(): void
+    {
+        $html = Blade::render('<x-field id="nickname" label="Nickname" placeholder="Pick one" class="w-1/2" :error="$e" />', ['e' => ['Taken.', 'Too short.']]);
+
+        $this->assertMatchesRegularExpression('/<label[^>]*for="nickname"[^>]*>\s*Nickname\s*<\/label>/', $html);
+        $this->assertStringContainsString('<input id="nickname" type="text"', $html);
+        $this->assertStringContainsString('placeholder="Pick one"', $html);
+        $this->assertSame(2, substr_count($html, '<li>'));
+        $this->assertStringContainsString('<li>Taken.</li>', $html);
+        $this->assertStringContainsString('<li>Too short.</li>', $html);
+        // class lands on the wrapper, not the input
+        $this->assertStringContainsString('<div class="w-1/2">', $html);
+        $this->assertStringNotContainsString('w-1/2" placeholder', $html);
+    }
+
+    public function test_field_without_error_renders_no_error_list(): void
+    {
+        foreach ([null, []] as $error) {
+            $html = Blade::render('<x-field id="nickname" label="Nickname" type="email" :error="$e" />', ['e' => $error]);
+
+            $this->assertStringContainsString('<input id="nickname" type="email"', $html);
+            $this->assertStringNotContainsString('<ul', $html);
+            $this->assertStringNotContainsString('<li>', $html);
+            $this->assertStringNotContainsString('aria-invalid', $html);
+        }
+    }
+
+    public function test_field_error_comes_after_the_slot_hint(): void
+    {
+        $html = Blade::render('<x-field id="n" label="N" :error="[\'Bad.\']"><p>Hint text</p></x-field>');
+
+        $this->assertLessThan(strpos($html, 'Bad.'), strpos($html, 'Hint text'));
+        $this->assertGreaterThan(strpos($html, '<input'), strpos($html, 'Hint text'));
+    }
 }

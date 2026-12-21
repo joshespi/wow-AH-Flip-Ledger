@@ -37,7 +37,7 @@ class AlertsSend extends Command
                     continue;
                 }
 
-                if (now()->getTimestamp() - ($run->finished_at ?? $run->started_at)->getTimestamp() > FetchRun::staleAfter()) {
+                if ($run->isStale()) {
                     $this->warn("{$region}: the newest prices are stale, not alerting on them.");
 
                     continue;

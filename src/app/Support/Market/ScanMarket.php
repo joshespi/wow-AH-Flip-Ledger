@@ -34,7 +34,6 @@ final readonly class ScanMarket implements MarketSource
         return new Freshness(
             $savedAt,
             $scan === null ? null : Utc::ts($scan),
-            null,
             false,
             $user->stale_minutes,
             now()->getTimestamp(),
@@ -70,11 +69,6 @@ final readonly class ScanMarket implements MarketSource
     public function sharedCatalog(): bool
     {
         return false;
-    }
-
-    public function ownScans(): bool
-    {
-        return true;
     }
 
     public function supportsWatchlist(): bool

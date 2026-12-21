@@ -12,9 +12,7 @@ local check, eq = T.check, T.eq
 -- WoW API stubs -------------------------------------------------------------------------------
 
 T.stubClock()
-function GetCoinTextureString(n)
-    return string.format("%dg%02ds%02dc", math.floor(n / 10000), math.floor(n / 100) % 100, n % 100)
-end
+T.stubCoins()
 strlower = string.lower
 strtrim = function(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
 tinsert = table.insert

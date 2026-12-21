@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use Tests\Support\Fixtures;
 use Tests\Support\SeedsMarketData;
+use Tests\Support\SeedsUserRows;
 use Tests\TestCase;
 
 class TradesImportTest extends TestCase
@@ -19,6 +20,7 @@ class TradesImportTest extends TestCase
     use Fixtures;
     use RefreshDatabase;
     use SeedsMarketData;
+    use SeedsUserRows;
 
     private const HEAD = "time,item,qty,cost,note\n";
 
@@ -345,5 +347,33 @@ class TradesImportTest extends TestCase
 
         $this->artisan('trades:import', ['file' => base_path('tests/fixtures/tsm/trades.csv'), '--user' => 'nobody@example.com'])->assertFailed();
         $this->artisan('trades:import', ['file' => '/no/such/file.csv', '--user' => $user->email])->assertFailed();
+    }
+
+    public function test_reimporting_the_export_skips_buys_entered_any_way(): void
+    {
+        $user = User::factory()->create();
+        $at = strtotime('2026-10-12T10:51:00Z');
+        $this->seedBuy($user, 238371, 100, 50000, $at, extra: ['source' => 'manual']);
+        $this->seedBuy($user, 238371, 100, 50000, $at + 60, extra: ['source' => 'paste']);
+        $this->seedBuy($user, 242639, 5, 7000, $at, extra: ['source' => 'tsm', 'tsm_ref' => 'r1']);
+        $this->seedBuy($user, 242639, 7, 7000, $at, extra: ['source' => 'craft', 'craft_id' => 999]);
+
+        $csv = $this->actingAs($user)->get('/trades/export?game='.Game::RETAIL)->streamedContent();
+        $result = app(TradesImportService::class)->import($user, $csv, game: Game::RETAIL);
+
+        $this->assertSame(['new' => 0, 'duplicates' => 3], $result);
+        $this->assertSame(4, $user->trades()->count());
+
+        // A second identical lot in the file is new; a craft ingredient is no twin; other games don't match.
+        $this->assertSame(['new' => 2, 'duplicates' => 1], $this->import($user, "2026-10-12T10:51Z,i:238371,100,5,\n2026-10-12T10:51Z,i:238371,100,5,\n2026-10-12T10:51Z,i:242639,7,0.7,\n"));
+        $this->assertSame(['new' => 1, 'duplicates' => 0], app(TradesImportService::class)->import($user, self::HEAD."2026-10-12T10:51Z,i:242639,5,0.7,\n", game: Game::FOREVER));
+    }
+
+    public function test_a_bare_number_is_an_item_id(): void
+    {
+        $user = User::factory()->create();
+
+        $this->assertSame(['new' => 2, 'duplicates' => 0], $this->import($user, "2026-10-12T10:51Z,238371,1,1,\n2026-10-12T10:52Z,i:242639,1,1,\n"));
+        $this->assertEqualsCanonicalizing([238371, 242639], $user->trades()->pluck('item_id')->all());
     }
 }

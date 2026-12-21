@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Upload;
 use App\Models\User;
+use App\Services\Freshness;
 use App\Services\PositionsService;
 use App\Services\TradesImportService;
 use App\Support\Game;
@@ -205,6 +206,15 @@ class LedgerPagesTest extends TestCase
         $this->actingAs($user)->get('/dashboard')->assertSee('3 d ago');
     }
 
+    public function test_prices_are_stale_when_blizzards_snapshot_is_old_even_if_the_fetch_is_recent(): void
+    {
+        $user = User::factory()->create();
+
+        // Recent "unchanged" runs, but Blizzard published nothing new for 4 hours.
+        $this->seedFetchRun('unchanged', time() - 300, time() - 4 * 3600);
+        $this->actingAs($user)->get('/dashboard')->assertSee('Prices stale');
+    }
+
     public function test_prices_are_flagged_when_the_last_good_fetch_is_old_or_the_latest_failed(): void
     {
         $user = User::factory()->create();
@@ -217,6 +227,18 @@ class LedgerPagesTest extends TestCase
 
         $this->seedFetchRun('failed', time() - 60);
         $this->actingAs($user)->get('/dashboard')->assertSee('Price fetch failing')->assertSee('15 min ago');
+    }
+
+    public function test_freshness_reads_the_newest_upload_of_that_game_only(): void
+    {
+        $user = User::factory()->create();
+        $foreverAt = time() - 7200;
+        $retailAt = time() - 60;
+        $this->seedUpload($user, extra: ['game' => Game::FOREVER, 'file_mtime' => $foreverAt, 'received_at' => now()->subHours(2)]);
+        $this->seedUpload($user, extra: ['game' => Game::RETAIL, 'file_mtime' => $retailAt]);
+
+        $this->assertSame($foreverAt, Freshness::for($user, Game::FOREVER)->tsmSavedAt);
+        $this->assertSame($retailAt, Freshness::for($user, Game::RETAIL)->tsmSavedAt);
     }
 
     public function test_the_freshness_bar_renders_nothing_for_a_guest(): void

@@ -26,7 +26,7 @@ class AddonFeedService
      */
     public function forUser(User $user, string $game): array
     {
-        $portfolio = $this->positions->forUser($user, $game);
+        $portfolio = $this->positions->forUser($user, $game, events: false);
         $open = $portfolio->open();
         $cap = (int) config('ledger.addon.max_positions');
         $fresh = Freshness::for($user, $game);
@@ -58,12 +58,12 @@ class AddonFeedService
      * When the newest addon file the site holds for the game was saved (its mtime, epoch), null when
      * none. The addon replays its own records added after its save at or before this time, so a
      * back-dated mail collected after the upload still counts. Addon uploads are the ones whose
-     * counts carry `covered_by_tsm` (IngestService sets it for addon files only).
+     * origin is addon (older rows were backfilled by the migration that added the column).
      */
     private function savedAt(User $user, string $game): ?int
     {
         $newest = Upload::ownedBy($user)->inGame($game)->succeeded()
-            ->whereNotNull('counts->covered_by_tsm')->max('file_mtime');
+            ->where('origin', TsmData::ORIGIN_ADDON)->max('file_mtime');
 
         return $newest === null ? null : Utc::ts($newest);
     }

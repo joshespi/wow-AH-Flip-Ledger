@@ -130,6 +130,18 @@ class GameViewTest extends TestCase
         $this->assertSame([Game::FOREVER, Game::RETAIL], collect($data['rows'])->pluck('game')->sort()->values()->all());
     }
 
+    public function test_flips_per_day_counts_sales_only(): void
+    {
+        $user = $this->user();
+        $this->seedBuy($user, 111, 10, 1000, self::T);
+        $this->seedSale($user, 111, 3, 200, self::T + 60);
+        $this->seedBuy($user, 111, 2, 0, self::T + 120, extra: ['side' => 'writeoff']);
+
+        $data = app(CombinedService::class)->forUser($user, self::T + 86400);
+
+        $this->assertSame(1 / 30, $data['compare'][Game::RETAIL]['flips_per_day']);
+    }
+
     public function test_every_series_shares_one_axis(): void
     {
         $user = $this->user();

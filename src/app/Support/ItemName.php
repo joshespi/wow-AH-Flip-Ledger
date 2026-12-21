@@ -90,17 +90,29 @@ final class ItemName
      */
     public static function forUser(User $user, string $game, array $ids): array
     {
-        $names = [];
-        $catalog = Game::market($game)->sharedCatalog();
+        $names = Game::market($game)->sharedCatalog() ? self::catalogNames($ids) : [];
 
         foreach (array_chunk(array_values(array_unique($ids)), Bulk::CHUNK) as $chunk) {
-            if ($catalog) {
-                foreach (self::catalog()->whereIn('id', $chunk)->whereNotNull('name')->pluck('name', 'id') as $id => $name) {
-                    $names[(int) $id] = $name;
-                }
-            }
-
             foreach (DB::table('user_item_names')->ownedBy($user)->inGame($game)->whereIn('item_id', $chunk)->pluck('name', 'item_id') as $id => $name) {
+                $names[(int) $id] = $name;
+            }
+        }
+
+        return $names;
+    }
+
+    /**
+     * The catalog's names alone (watchlist, alert mails). Ids without a name are absent.
+     *
+     * @param  list<int>  $ids
+     * @return array<int, string>
+     */
+    public static function catalogNames(array $ids): array
+    {
+        $names = [];
+
+        foreach (array_chunk(array_values(array_unique($ids)), Bulk::CHUNK) as $chunk) {
+            foreach (self::catalog()->whereIn('id', $chunk)->whereNotNull('name')->pluck('name', 'id') as $id => $name) {
                 $names[(int) $id] = $name;
             }
         }

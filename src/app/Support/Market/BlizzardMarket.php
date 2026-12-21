@@ -24,8 +24,7 @@ final class BlizzardMarket implements MarketSource
 
         return new Freshness(
             $savedAt,
-            ($good?->last_modified ?? $good?->finished_at)?->getTimestamp(),
-            $good?->finished_at?->getTimestamp(),
+            $good?->pricesAt(),
             $last?->status === FetchRun::STATUS_FAILED,
             $user->stale_minutes,
             now()->getTimestamp(),
@@ -76,11 +75,6 @@ final class BlizzardMarket implements MarketSource
     public function sharedCatalog(): bool
     {
         return true;
-    }
-
-    public function ownScans(): bool
-    {
-        return false;
     }
 
     public function supportsWatchlist(): bool

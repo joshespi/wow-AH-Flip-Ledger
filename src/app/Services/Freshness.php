@@ -16,15 +16,15 @@ use App\Support\Utc;
  * stale after the user's `stale_minutes`.
  *
  * "Prices" is Blizzard's own snapshot time from the newest successful fetch run (falling back
- * to when that run finished). Prices are stale when that run is older than
- * `ledger.prices.stale_hours`, or when the most recent fetch failed.
+ * to when that run finished). Prices are stale when that snapshot time is older than
+ * `ledger.prices.stale_hours` (an "unchanged" run counts as good, so Blizzard publishing nothing
+ * new still ages it), or when the most recent fetch failed. Scans never go stale here.
  */
 final readonly class Freshness
 {
     public function __construct(
         public ?int $tsmSavedAt,
         public ?int $pricesAt,
-        public ?int $pricesFetchedAt,
         public bool $lastFetchFailed,
         public int $staleMinutes,
         public int $now,
@@ -33,7 +33,7 @@ final readonly class Freshness
 
     public static function for(User $user, string $game): self
     {
-        $upload = $user->uploads()->succeeded()->newest()->first(['file_mtime', 'received_at']);
+        $upload = $user->uploads()->inGame($game)->succeeded()->newest()->first(['file_mtime', 'received_at']);
 
         return Game::market($game)->freshness($user, ($upload?->file_mtime ?? $upload?->received_at)?->getTimestamp());
     }
@@ -46,7 +46,7 @@ final readonly class Freshness
     public function pricesStale(): bool
     {
         return $this->lastFetchFailed
-            || ($this->pricesFetchedAt !== null && $this->now - $this->pricesFetchedAt > FetchRun::staleAfter());
+            || (! $this->scans && $this->pricesAt !== null && FetchRun::staleAt($this->pricesAt, $this->now));
     }
 
     /** "just now", "5 min ago", "3 h ago", "2 d ago": coarse on purpose. */

@@ -10,7 +10,13 @@ class ItemController extends Controller
 {
     public function show(Request $request, ItemDetailService $details, int $item): View
     {
-        $data = $details->forUser($request->user(), $item, $request->user()->activeGame()) ?? abort(404);
+        // ?game= picks one of the user's enabled games and pins the page to it; anything else
+        // follows the switch (the active game).
+        $user = $request->user();
+        $pinned = $user->enabledGame($request->query('game'));
+        $game = $pinned ?? $user->activeGame();
+
+        $data = $details->forUser($user, $item, $game) ?? abort(404);
 
         $market = $data['market'];
 
@@ -34,6 +40,6 @@ class ItemController extends Controller
             ],
         ];
 
-        return view('items.show', ['d' => $data, 'chart' => $chart]);
+        return view('items.show', ['d' => $data, 'chart' => $chart, 'game' => $game, 'pinned' => $pinned]);
     }
 }

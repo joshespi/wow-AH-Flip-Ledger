@@ -1,5 +1,5 @@
-<x-app-layout :title="$d['name']">
-    <x-slot name="heading">{{ $d['name'] }} <span class="text-sm font-normal text-ink-muted">#{{ $d['id'] }}</span></x-slot>
+<x-app-layout :title="$d['name']" :game="$pinned">
+    <x-slot name="heading">{{ $d['name'] }} <span class="text-sm font-normal text-ink-muted">#{{ $d['id'] }}</span>@if (auth()->user()->playsSeveral()) <x-game-badge :game="$game" class="align-middle" />@endif</x-slot>
     <x-slot name="actions"><a href="{{ route('positions.index') }}" class="link text-sm">{{ __('All positions') }}</a></x-slot>
 
     @php($m = $d['market'])
@@ -100,5 +100,5 @@
         @endif
     </div>
 
-    <livewire:correct-holdings :item-id="$d['id']" :ledger-held="$p['held']" />
+    <livewire:correct-holdings :item-id="$d['id']" :ledger-held="$p['held']" :page-game="$pinned" />
 </x-app-layout>

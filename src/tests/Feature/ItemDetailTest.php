@@ -9,6 +9,7 @@ use App\Services\TradesService;
 use App\Support\Game;
 use App\Support\Utc;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\DB;
 use Tests\Support\SeedsMarketData;
 use Tests\Support\SeedsUserRows;
@@ -350,5 +351,57 @@ class ItemDetailTest extends TestCase
         $this->assertCount($n + 1, $d['sales']);
         $this->assertCount($n + 3, $d['steps']);
         $this->assertSame(9000, $d['sale_range']['high']);
+    }
+
+    public function test_game_query_scopes_the_page_to_an_enabled_game(): void
+    {
+        $user = $this->user();
+        $user->setEnabledGames([Game::RETAIL, Game::FOREVER]);
+        $this->seedBuy($user, 100, 7, 7000, self::T, Game::RETAIL);
+        $this->seedBuy($user, 100, 3, 3000, self::T, Game::FOREVER);
+
+        $held = fn (string $url) => $this->actingAs($user)->get($url)->assertOk()->viewData('d')['position']['held'];
+
+        $this->assertSame(3, $held('/items/100?game=forever'));
+        $this->assertSame(7, $held('/items/100?game=retail'));
+        $this->assertSame(7, $held('/items/100'), 'old links use the active game');
+        $this->assertSame(7, $held('/items/100?game=bogus'));
+        $this->assertSame(7, $held('/items/100?game[]=forever'));
+        $this->assertNull($user->fresh()->default_game, 'the session game is left alone');
+    }
+
+    public function test_game_not_enabled_falls_back_to_the_active_game(): void
+    {
+        $user = $this->user();
+        $this->seedBuy($user, 100, 7, 7000, self::T, Game::RETAIL);
+        $this->seedBuy($user, 100, 3, 3000, self::T, Game::FOREVER);
+
+        $d = $this->actingAs($user)->get('/items/100?game=forever')->assertOk()->viewData('d');
+
+        $this->assertSame(7, $d['position']['held']);
+    }
+
+    public function test_item_link_carries_the_game(): void
+    {
+        $this->assertStringContainsString('/items/5?game=forever', Blade::render('<x-item-link :id="5" game="forever" />'));
+        $this->assertStringNotContainsString('game=', Blade::render('<x-item-link :id="5" />'));
+    }
+
+    public function test_a_page_naming_its_game_is_drawn_for_it_under_the_all_view(): void
+    {
+        $user = $this->user();
+        $user->setEnabledGames([Game::RETAIL, Game::FOREVER]);
+        $user->setGameView(Game::ALL);
+        $this->seedBuy($user, 100, 3, 3000, self::T, Game::FOREVER);
+        $note = 'This page works on one game at a time';
+
+        // A page that follows the switch says so, so the absence below means something.
+        $this->actingAs($user)->get('/trades')->assertOk()->assertSee($note)->assertDontSee('data-game=', false);
+
+        $this->get('/items/100?game=forever')->assertOk()->assertSee('data-game="forever"', false)->assertDontSee($note);
+
+        // Without ?game= the page follows the switch, like any other page.
+        $plain = $this->get('/items/100')->assertOk()->assertSee($note)->assertDontSee('data-game=', false);
+        $this->assertNull($plain->viewData('pinned'));
     }
 }

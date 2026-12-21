@@ -17,12 +17,15 @@ use InvalidArgumentException;
 /**
  * Imports a trades CSV (`time,item,qty,cost,note`) as the user's buys. All-or-nothing: every
  * row is validated before anything is written, so a bad file never leaves a half-imported
- * ledger. Re-importing the same file adds nothing (see trades.import_key).
+ * ledger. Re-importing the same file, or the trades.csv export, adds nothing.
  *
- * A row's identity is time, item, quantity and cost (the note is not part of it), plus how many
- * identical rows came before it in the file. So two identical lines in one file are two lots,
- * and a later file that lists the same lot twice adds exactly one more than a file that listed
- * it once.
+ * A row's identity is game, time (to the second), item, quantity and cost (the note is not part
+ * of it), plus how many identical rows came before it in the file. The nth identical row is a
+ * duplicate when the user already has n or more such buys, however they were entered (hand,
+ * paste, reconcile, import); craft vendor ingredients don't count, as the export leaves them out
+ * and they go with their craft. So two identical lines in one file are two lots, and a later
+ * file that lists the same lot twice adds exactly one more than a file that listed it once.
+ * import_key stays as a backstop.
  */
 class TradesImportService
 {
@@ -87,11 +90,58 @@ class TradesImportService
                 'import_key' => sha1(Game::keyPrefix($game).$base.'|'.$n),
                 'created_at' => $now,
                 'updated_at' => $now,
+                'match' => self::matchKey($t['ts'], $id, $t['qty'], $t['cost']),
+                'nth' => $n,
             ];
         }
 
-        $new = DB::transaction(fn () => Bulk::insertOrIgnore('trades', $rows));
+        $new = DB::transaction(function () use ($user, $game, $rows) {
+            $held = $this->existing($user, $game, $rows);
+            $fresh = array_values(array_filter($rows, fn (array $r) => $r['nth'] >= ($held[$r['match']] ?? 0)));
+
+            return Bulk::insertOrIgnore('trades', array_map(fn (array $r) => array_diff_key($r, ['match' => 0, 'nth' => 0]), $fresh));
+        });
 
         return ['new' => $new, 'duplicates' => count($rows) - $new];
+    }
+
+    /**
+     * How many buys the user already has per match key (ts|item|qty|cost), in the file's span.
+     *
+     * @param  list<array<string, mixed>>  $rows
+     * @return array<string, int>
+     */
+    private function existing(User $user, string $game, array $rows): array
+    {
+        if ($rows === []) {
+            return [];
+        }
+
+        $times = array_column($rows, 'traded_at');
+        $span = [min($times), max($times)];
+        $held = [];
+
+        foreach (array_chunk(array_values(array_unique(array_column($rows, 'item_id'))), Bulk::CHUNK) as $items) {
+            $found = Trade::ownedBy($user)->inGame($game)
+                ->where('side', Trade::SIDE_BUY)
+                ->whereNull('craft_id')
+                ->whereIn('item_id', $items)
+                ->whereBetween('traded_at', $span)
+                ->toBase()
+                ->get(['traded_at', 'item_id', 'qty', 'cost_copper']);
+
+            foreach ($found as $t) {
+                $key = self::matchKey(Utc::ts($t->traded_at), (int) $t->item_id, (int) $t->qty, (int) $t->cost_copper);
+                $held[$key] = ($held[$key] ?? 0) + 1;
+            }
+        }
+
+        return $held;
+    }
+
+    /** A buy's content key: the CSV line and the stored row it duplicates agree on it. */
+    private static function matchKey(int $ts, int $item, int $qty, int $cost): string
+    {
+        return $ts.'|'.$item.'|'.$qty.'|'.$cost;
     }
 }

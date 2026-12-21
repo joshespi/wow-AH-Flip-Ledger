@@ -150,6 +150,12 @@ class User extends Authenticatable implements MustVerifyEmail
         return Game::normalize(explode(',', (string) $this->enabled_games));
     }
 
+    /** $game when it is one of the user's enabled games, else null (a page's own ?game=). */
+    public function enabledGame(mixed $game): ?string
+    {
+        return is_string($game) && in_array($game, $this->enabledGames(), true) ? $game : null;
+    }
+
     /** Every value the game switch accepts. @return list<string> */
     public function gameViews(): array
     {

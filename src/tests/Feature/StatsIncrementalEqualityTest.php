@@ -149,6 +149,56 @@ class StatsIncrementalEqualityTest extends TestCase
         $this->fullScanStats();
     }
 
+    /** Ten items, two hourly scans each on one UTC day, stored and computed. */
+    private function tenScannedItems(int $day): array
+    {
+        $rows = [];
+        foreach (range(1, 10) as $item) {
+            $rows[] = $this->scanRow($day + Utc::HOUR + 60, $item, 100 + $item);
+            $rows[] = $this->scanRow($day + 2 * Utc::HOUR + 60, $item, 200 + $item);
+        }
+
+        $svc = new ScanStatsService;
+        $svc->store($this->user, Game::FOREVER, $rows);
+        $this->assertSame(10, $svc->recompute($this->user, Game::FOREVER));
+
+        return $rows;
+    }
+
+    public function test_the_same_scans_again_rewrite_no_scan_stats(): void
+    {
+        $day = intdiv(time(), Utc::DAY) * Utc::DAY - 10 * Utc::DAY;
+        $rows = $this->tenScannedItems($day);
+        $floor = fn (int $item): int => (int) DB::table('scan_stats')->where('item_id', $item)->value('floor');
+
+        // Only a rebuild of the item would undo these.
+        DB::table('scan_stats')->whereIn('item_id', [1, 2])->update(['floor' => 1]);
+
+        $svc = new ScanStatsService;
+        $svc->store($this->user, Game::FOREVER, $rows);
+        $this->assertSame(0, $svc->recompute($this->user, Game::FOREVER));
+        $this->assertSame(1, $floor(1));
+        $this->assertSame(1, $floor(2));
+
+        $svc = new ScanStatsService;
+        $svc->store($this->user, Game::FOREVER, [$this->scanRow($day + 3 * Utc::HOUR + 60, 1, 999)]);
+        $this->assertSame(1, $svc->recompute($this->user, Game::FOREVER));
+        $this->assertSame(999, $floor(1), 'a new scan rebuilds its item');
+        $this->assertSame(1, $floor(2), 'and no other');
+    }
+
+    public function test_a_repeat_upload_then_a_new_scan_equals_a_full_rebuild(): void
+    {
+        $day = intdiv(time(), Utc::DAY) * Utc::DAY - 10 * Utc::DAY;
+        $rows = $this->tenScannedItems($day);
+
+        $svc = new ScanStatsService;
+        $svc->store($this->user, Game::FOREVER, $rows);
+        $svc->store($this->user, Game::FOREVER, [$this->scanRow($day + 3 * Utc::HOUR + 60, 4, 5)]);
+        $this->assertSame(1, $svc->recompute($this->user, Game::FOREVER));
+        $this->fullScanStats();
+    }
+
     // ---- rollup ----
 
     private function snap(string $at, int $item, int $floor): void

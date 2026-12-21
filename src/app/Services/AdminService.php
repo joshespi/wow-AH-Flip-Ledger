@@ -63,7 +63,7 @@ class AdminService
 
         foreach (array_keys(config('ledger.regions')) as $region) {
             [$last, $good] = FetchRun::latestPair($region);
-            $age = $good?->finished_at ? now()->getTimestamp() - $good->finished_at->getTimestamp() : null;
+            $age = $good ? now()->getTimestamp() - $good->pricesAt() : null; // snapshot age, the one stale() judges
 
             $h = [
                 'region' => $region,
@@ -71,7 +71,7 @@ class AdminService
                 'last' => $last,
                 'good' => $good,
                 'age' => $age,
-                'stale' => $good === null || $age > FetchRun::staleAfter() || $last?->status === FetchRun::STATUS_FAILED,
+                'stale' => $good === null || $good->isStale() || $last?->status === FetchRun::STATUS_FAILED,
             ];
 
             if ($withCounts) {

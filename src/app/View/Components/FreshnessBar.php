@@ -13,10 +13,12 @@ class FreshnessBar extends Component
 
     private ?User $user;
 
-    public function __construct()
+    /** $game: the page's own game, used when it is enabled; else the active game. */
+    public function __construct(?string $game = null)
     {
         $this->user = auth()->user();
-        $this->freshness = $this->user === null ? null : Freshness::for($this->user, $this->user->activeGame());
+        $this->freshness = $this->user === null ? null : Freshness::for($this->user,
+            $this->user->enabledGame($game) ?? $this->user->activeGame());
     }
 
     /** Nothing to show a guest (an error page, a future public page that uses the app layout). */

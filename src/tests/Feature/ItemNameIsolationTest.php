@@ -78,7 +78,7 @@ class ItemNameIsolationTest extends TestCase
         $this->assertSame([100], DB::table('tsm_sales')->where('user_id', $this->alice->id)->pluck('item_id')->map(fn ($id) => (int) $id)->all());
     }
 
-    public function test_the_watchlist_and_its_alerts_show_only_blizzard_or_own_names(): void
+    public function test_the_watchlist_and_its_alerts_show_only_blizzard_names(): void
     {
         $watchlist = app(WatchlistService::class);
 
@@ -88,7 +88,7 @@ class ItemNameIsolationTest extends TestCase
         }
 
         $this->assertSame(['Arcane Wyrmfish', 'Item #200', 'Item #300'], array_column($watchlist->rows($this->alice), 'name'));
-        $this->assertSame(['Junk', 'Arcane Wyrmfish', 'Planted Before The Fix'], array_column($watchlist->rows($this->mallory), 'name'));
+        $this->assertSame(['Arcane Wyrmfish', 'Item #200', 'Item #300'], array_column($watchlist->rows($this->mallory), 'name'), 'not even the uploader\'s own');
 
         $this->actingAs($this->alice)->get('/market')->assertOk()
             ->assertSee('Item #200')->assertDontSee('Planted Before The Fix')->assertDontSee('Junk');

@@ -12,6 +12,8 @@ use App\Models\Recipe;
 use App\Models\Trade;
 use App\Models\User;
 use App\Models\WatchlistItem;
+use App\Services\RecipesService;
+use App\Services\TradesService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
@@ -27,6 +29,8 @@ class GameLockTest extends TestCase
     use SeedsUserRows;
 
     private const STALE = 'The game changed in another tab. Reload this page.';
+
+    private const OTHER_GAME = 'That entry belongs to another game.';
 
     private User $user;
 
@@ -167,5 +171,112 @@ class GameLockTest extends TestCase
         $this->inGame('retail');
         $page->call('add', 100)->assertHasNoErrors();
         $this->assertSame(1, WatchlistItem::count());
+    }
+
+    public function test_editing_a_buy_is_refused_after_a_switch_or_for_another_games_row(): void
+    {
+        $id = $this->seedBuy($this->user, 100, 2, 200, time() - 3600, 'forever');
+        $other = $this->seedBuy($this->user, 100, 3, 300, time() - 3600, 'retail');
+        $before = Trade::orderBy('id')->get()->toArray();
+
+        $this->inGame('forever');
+        $page = Livewire::actingAs($this->user)->test(Trades::class)->call('edit', $id)->set('qty', '9');
+        $this->inGame('retail');
+        $page->call('save')->assertHasErrors('form')->assertSee(self::STALE);
+
+        $this->inGame('forever');
+        $page->call('edit', $other)->set('qty', '9')->call('save')->assertHasErrors(['form' => self::OTHER_GAME]);
+        $this->assertSame($before, Trade::orderBy('id')->get()->toArray());
+    }
+
+    public function test_deleting_a_buy_is_refused_after_a_switch_or_for_another_games_row(): void
+    {
+        $id = $this->seedBuy($this->user, 100, 2, 200, time() - 3600, 'forever');
+        $other = $this->seedBuy($this->user, 100, 3, 300, time() - 3600, 'retail');
+        $before = Trade::orderBy('id')->get()->toArray();
+
+        $this->inGame('forever');
+        $page = Livewire::actingAs($this->user)->test(Trades::class);
+        $this->inGame('retail');
+        $page->call('delete', $id)->assertHasErrors('form')->assertSee(self::STALE);
+
+        $this->inGame('forever');
+        $page->call('delete', $other)->assertHasErrors(['form' => self::OTHER_GAME]);
+        $this->assertSame($before, Trade::orderBy('id')->get()->toArray());
+    }
+
+    public function test_editing_a_craft_time_is_refused_after_a_switch_or_for_another_games_craft(): void
+    {
+        $craft = $this->recordForeverCraft();
+        $before = Trade::orderBy('id')->get()->toArray();
+        $time = $this->user->inputTime(time() - 60, seconds: true);
+
+        $this->inGame('forever');
+        $page = Livewire::actingAs($this->user)->test(Trades::class)->call('editCraftTime', $craft)->set('craftEditTime', $time);
+        $this->inGame('retail');
+        $page->call('saveCraftTime')->assertHasErrors('form')->assertSee(self::STALE);
+
+        $retail = Livewire::actingAs($this->user)->test(Trades::class)->call('editCraftTime', $craft)->set('craftEditTime', $time);
+        $retail->call('saveCraftTime')->assertHasErrors(['form' => self::OTHER_GAME]);
+        $this->assertSame($before, Trade::orderBy('id')->get()->toArray());
+    }
+
+    public function test_deleting_a_craft_is_refused_after_a_switch_or_for_another_games_craft(): void
+    {
+        $craft = $this->recordForeverCraft();
+        $before = Trade::orderBy('id')->get()->toArray();
+
+        $this->inGame('forever');
+        $page = Livewire::actingAs($this->user)->test(Trades::class);
+        $this->inGame('retail');
+        $page->call('deleteCraft', $craft)->assertHasErrors('form')->assertSee(self::STALE);
+
+        Livewire::actingAs($this->user)->test(Trades::class)->call('deleteCraft', $craft)
+            ->assertHasErrors(['form' => self::OTHER_GAME]);
+        $this->assertSame($before, Trade::orderBy('id')->get()->toArray());
+    }
+
+    public function test_editing_a_recipe_is_refused_after_a_switch_or_for_another_games_recipe(): void
+    {
+        [$id, $other] = [$this->recipeIn('forever'), $this->recipeIn('retail')];
+        $before = Recipe::orderBy('id')->get()->toArray();
+
+        $this->inGame('forever');
+        $page = Livewire::actingAs($this->user)->test(Recipes::class)->call('edit', $id)->set('name', 'Changed');
+        $this->inGame('retail');
+        $page->call('save')->assertHasErrors('form')->assertSee(self::STALE);
+
+        $this->inGame('forever');
+        $page->call('edit', $other)->set('name', 'Changed')->call('save')->assertHasErrors(['form' => self::OTHER_GAME]);
+        $this->assertSame($before, Recipe::orderBy('id')->get()->toArray());
+    }
+
+    public function test_deleting_a_recipe_is_refused_after_a_switch_or_for_another_games_recipe(): void
+    {
+        [$id, $other] = [$this->recipeIn('forever'), $this->recipeIn('retail')];
+        $before = Recipe::orderBy('id')->get()->toArray();
+
+        $this->inGame('forever');
+        $page = Livewire::actingAs($this->user)->test(Recipes::class);
+        $this->inGame('retail');
+        $page->call('delete', $id)->assertHasErrors('form')->assertSee(self::STALE);
+
+        $this->inGame('forever');
+        $page->call('delete', $other)->assertHasErrors(['form' => self::OTHER_GAME]);
+        $this->assertSame($before, Recipe::orderBy('id')->get()->toArray());
+    }
+
+    /** A one-ingredient Forever craft; returns its craft id. */
+    private function recordForeverCraft(): int
+    {
+        $this->seedBuy($this->user, 100, 10, 1000, time() - 7200, 'forever');
+        app(TradesService::class)->addCraft($this->user, 400, 1, [['item' => 100, 'qty' => 2, 'vendor' => null]], time() - 3600, null, 'forever');
+
+        return (int) Trade::where('side', Trade::SIDE_CRAFTIN)->value('craft_id');
+    }
+
+    private function recipeIn(string $game): int
+    {
+        return app(RecipesService::class)->add($this->user, $game.' recipe', 400, 500, time() - 3600, null, $game)->id;
     }
 }

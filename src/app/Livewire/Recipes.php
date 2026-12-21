@@ -50,6 +50,7 @@ class Recipes extends Component
                 $recipes->add($user, $this->name, $itemId, $cost, $ts, $this->note, $this->writeGame());
                 $this->message = __('Recipe added.');
             } else {
+                $this->writeRowGame(Recipe::ownedBy($user)->whereKey($this->editing));
                 $recipes->update($user, $this->editing, $this->name, $itemId, $cost, $ts, $this->note);
                 $this->message = __('Recipe updated.');
             }
@@ -81,7 +82,10 @@ class Recipes extends Component
 
     public function delete(int $id, RecipesService $recipes): void
     {
-        if (! $this->attempt('form', fn () => $recipes->delete(auth()->user(), $id))) {
+        if (! $this->attempt('form', function () use ($recipes, $id) {
+            $this->writeRowGame(Recipe::ownedBy(auth()->user())->whereKey($id));
+            $recipes->delete(auth()->user(), $id);
+        })) {
             return;
         }
 

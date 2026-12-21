@@ -107,6 +107,21 @@ class ScoreboardTest extends TestCase
         $this->assertSame(4 * 100, (int) $row->sales_copper);
     }
 
+    public function test_a_writeoff_is_not_a_flip(): void
+    {
+        $user = $this->utcUser();
+        $this->seedBuy($user, 100, 10, 500, time() - 7200);
+        $this->seedSale($user, 100, 4, 100, time() - 3600);
+        app(TradesService::class)->correctHeld($user, 100, 0, 'writeoff', null, game: Game::RETAIL);
+        $this->join($user);
+
+        app(ScoreboardService::class)->rebuildFor($user, time());
+
+        $this->assertCount(2, app(PositionsService::class)->realizedEvents($user, Game::RETAIL), 'the sale and the writeoff both book P/L');
+        $row = DB::table('scoreboard_entries')->where(['user_id' => $user->id, 'game' => 'retail', 'period' => 'all'])->first();
+        $this->assertSame(1, (int) $row->flips);
+    }
+
     public function test_the_seven_day_window_is_anchored_at_now(): void
     {
         $user = $this->fixtureUser();

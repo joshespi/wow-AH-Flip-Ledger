@@ -13,7 +13,7 @@
             [__('Realized P/L'), 'num', __('Profit on sales after the 5% AH cut, from the buy prices each player entered.')],
             [__('Sales'), 'num', __('Gold taken in from sales, after the 5% AH cut.')],
             [__('Units'), 'num'],
-            [__('Flips'), 'num', __('Sales and write-offs that realized a profit or loss.')],
+            [__('Flips'), 'num', __('Sales that realized a profit or loss.')],
         ];
     @endphp
 

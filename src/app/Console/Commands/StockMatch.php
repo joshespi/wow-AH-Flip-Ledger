@@ -25,7 +25,7 @@ class StockMatch extends Command
 
         $rows = [];
 
-        foreach ($positions->forUser($user, Game::RETAIL)->positions as $p) {
+        foreach ($positions->forUser($user, Game::RETAIL, events: false)->positions as $p) {
             if ($p->unaccounted) {
                 $rows[] = [$p->itemId, $p->name, $p->held, $p->held - $p->unaccounted, $p->unaccounted];
             }

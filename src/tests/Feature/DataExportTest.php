@@ -55,7 +55,7 @@ class DataExportTest extends TestCase
         $files = $this->unzip(app(DataExportService::class)->build($user));
 
         $this->assertEqualsCanonicalizing(
-            ['trades.csv', 'corrections.csv', 'crafts.csv', 'recipes.csv', 'sales.csv', 'expired.csv', 'cancelled.csv', 'deposits.csv', 'price_scans.csv', 'gold.csv', 'item_names.csv', 'buy_suggestions.csv', 'watchlist.csv', 'uploads.csv', 'account.csv', 'activity_days.csv', 'README.txt'],
+            ['trades.csv', 'corrections.csv', 'crafts.csv', 'recipes.csv', 'sales.csv', 'expired.csv', 'cancelled.csv', 'deposits.csv', 'price_scans.csv', 'gold.csv', 'item_names.csv', 'buy_suggestions.csv', 'watchlist.csv', 'alert_states.csv', 'uploads.csv', 'account.csv', 'scoreboard.csv', 'activity_days.csv', 'README.txt'],
             array_keys($files),
         );
         $this->assertCount(DB::table('trades')->where('user_id', $user->id)->count(), $this->rows($files['trades.csv']));
@@ -74,6 +74,56 @@ class DataExportTest extends TestCase
 
         // Times carry the user's offset.
         $this->assertMatchesRegularExpression('/-0[67]:00$/', $this->rows($files['trades.csv'])[0]['time']);
+    }
+
+    public function test_account_and_scoreboard_carry_every_stored_setting(): void
+    {
+        $user = User::factory()->create([
+            'enabled_games' => 'retail,forever', 'game_view' => 'forever', 'default_game' => 'all',
+            'alerts_enabled' => true, 'alert_profit' => true, 'alert_buy_target' => false,
+            'scoreboard_opt_in' => true, 'scoreboard_nickname' => 'Flipper',
+        ]);
+        $other = User::factory()->create();
+        foreach ([[$user, 100], [$other, 999]] as [$u, $pnl]) {
+            DB::table('scoreboard_entries')->insert(['user_id' => $u->id, 'game' => 'retail', 'period' => '7d',
+                'pnl_copper' => $pnl, 'sales_copper' => 500, 'units' => 3, 'flips' => 2, 'computed_at' => '2026-12-01 00:00:00']);
+        }
+
+        $files = $this->unzip(app(DataExportService::class)->build($user));
+        $account = array_column($this->rows($files['account.csv']), 'value', 'field');
+
+        $this->assertSame('retail,forever', $account['enabled_games']);
+        $this->assertSame('forever', $account['game_view']);
+        $this->assertSame('all', $account['default_game']);
+        $this->assertSame('1', $account['alerts_enabled']);
+        $this->assertSame('1', $account['alert_profit']);
+        $this->assertSame('0', $account['alert_buy_target']);
+        $this->assertSame('1', $account['alert_sell_target']);
+        $this->assertSame('Flipper', $account['scoreboard_nickname']);
+
+        $board = $this->rows($files['scoreboard.csv']);
+        $this->assertCount(1, $board);
+        $this->assertSame(['retail', '7d', '100', '500', '3', '2'], array_values(array_slice($board[0], 0, 6)));
+        $this->assertStringContainsString('scoreboard.csv', $files['README.txt']);
+    }
+
+    public function test_alert_states_are_exported(): void
+    {
+        $this->seedItem(500, 'Retail Name');
+        $user = User::factory()->create(['timezone' => 'UTC']);
+        $other = User::factory()->create();
+        foreach ([[$user, 'sell_target'], [$other, 'profit']] as [$u, $kind]) {
+            DB::table('alert_states')->insert(['user_id' => $u->id, 'item_id' => 500, 'kind' => $kind, 'is_on' => true,
+                'last_sent_at' => '2026-12-01 12:00:00', 'updated_at' => '2026-12-02 12:00:00']);
+        }
+
+        $files = $this->unzip(app(DataExportService::class)->build($user));
+
+        $this->assertSame([[
+            'item' => 'i:500', 'item_name' => 'Retail Name', 'kind' => 'sell_target', 'is_on' => '1',
+            'last_sent_at' => '2026-12-01T12:00:00+00:00', 'updated_at' => '2026-12-02T12:00:00+00:00',
+        ]], $this->rows($files['alert_states.csv']));
+        $this->assertStringContainsString('alert_states.csv', $files['README.txt']);
     }
 
     public function test_rows_carry_their_game(): void

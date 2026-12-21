@@ -13,14 +13,8 @@ function GetBuildInfo() return "1.60.1", "70790", "Nov 4 2026", toc end
 function GetNormalizedRealmName() return "Realm" end
 function GetTime() return 1 end
 
-local frame = { registered = {} }
-function CreateFrame()
-    function frame:RegisterEvent(e) self.registered[e] = true end
-    function frame:SetScript(name, f) self[name] = f end
-    return frame
-end
-local function fire(event, ...) frame.OnEvent(frame, event, ...) end
-function hooksecurefunc() end
+local frame, fire = T.stubFrames()
+T.stubHooks()
 
 Enum = { ItemCommodityStatus = { Unknown = 0, Item = 1, Commodity = 2 } }
 local CLASS = { [2774] = 7, [5001] = 2, [6000] = 7, [6001] = 2, [2589] = 7 }
