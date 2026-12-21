@@ -31,12 +31,16 @@ class WatchlistService
      */
     public function rows(User $user): array
     {
-        // Names as the user sees them (their own, else Blizzard's), also in alert emails.
-        return ItemName::joinUser(DB::table('watchlist_items as w'), $user, Game::RETAIL, 'w.item_id')
-            ->leftJoin('item_stats as s', fn ($j) => $j->on('s.item_id', '=', 'w.item_id')->where('s.region', $user->region))
+        // Catalog names only, the ones add() accepts; also in alert emails. Never the user's own.
+        return DB::table('watchlist_items as w')
+            ->leftJoinSub(ItemName::catalog()->select(['id', 'name']), 'n', 'n.id', '=', 'w.item_id')
+            ->leftJoinSub(
+                Game::market(Game::RETAIL)->statsQuery($user)->select(['s.item_id', 's.floor', 's.recent', 's.typical', 's.sold_per_day_est', 's.days_of_data']),
+                's', 's.item_id', '=', 'w.item_id',
+            )
             ->ownedBy($user, 'w.user_id')
             ->orderByRaw('w.group_name is null')->orderBy('w.group_name')->orderBy('w.sort')->orderBy('w.id')
-            ->addSelect(['w.id', 'w.item_id', 'w.group_name', 'w.target_buy_copper', 'w.target_sell_copper', 'w.notes',
+            ->select(['n.name', 'w.id', 'w.item_id', 'w.group_name', 'w.target_buy_copper', 'w.target_sell_copper', 'w.notes',
                 's.floor', 's.recent', 's.typical', 's.sold_per_day_est', 's.days_of_data'])
             ->get()
             ->map(function ($r) {

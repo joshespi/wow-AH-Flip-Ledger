@@ -412,6 +412,25 @@ class ReconcileTest extends TestCase
         app(TradesService::class)->correctHeld($user, 100, 0, 'vendor', null, game: Game::RETAIL);
     }
 
+    public function test_accepting_an_already_accepted_candidate_is_refused(): void
+    {
+        $user = $this->user();
+        $reconcile = app(ReconcileService::class);
+        $id = $this->candidate($user, 'a', 10);
+        $reconcile->accept($user, $id);
+
+        foreach ([fn () => $reconcile->accept($user, $id), fn () => $reconcile->acceptVendored($user, $id, 200)] as $again) {
+            try {
+                $again();
+                $this->fail('accepted a handled suggestion twice');
+            } catch (\InvalidArgumentException $e) {
+                $this->assertSame('That suggestion was already handled.', $e->getMessage());
+            }
+        }
+
+        $this->assertSame(1, Trade::count());
+    }
+
     public function test_bad_edit_keeps_the_candidate_pending(): void
     {
         $user = $this->user();

@@ -53,6 +53,24 @@ class FetchRun extends Model
         return (int) (config('ledger.prices.stale_hours') * Utc::HOUR);
     }
 
+    /** Blizzard's snapshot time, falling back to when the run finished (or started). */
+    public function pricesAt(): int
+    {
+        return ($this->last_modified ?? $this->finished_at ?? $this->started_at)->getTimestamp();
+    }
+
+    /** The one staleness rule: the snapshot this run holds is older than staleAfter(). */
+    public function isStale(?int $now = null): bool
+    {
+        return self::staleAt($this->pricesAt(), $now ?? now()->getTimestamp());
+    }
+
+    /** Prices taken at $pricesAt are stale at $now. */
+    public static function staleAt(int $pricesAt, int $now): bool
+    {
+        return $now - $pricesAt > self::staleAfter();
+    }
+
     /**
      * [latest finished, latest good] for a region. The common case (the newest run succeeded) is one query.
      *

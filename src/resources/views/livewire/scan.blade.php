@@ -4,7 +4,7 @@
     @endif
 
     <x-section :title="__('Scan the market')" width="max-w-none"
-               :description="! \App\Support\Game::market($game)->ownScans() ? __('Finds items that look cheap right now compared with their own recent prices, so you can decide what to buy and relist. Pick a ranking, narrow it with the filters if you like, then click an item to see its price history, or Watch it to keep an eye on it.') : __('Compare prices from your :game addon scans. Click an item to see its price history.', ['game' => \App\Support\Game::label($game)])">
+               :description="\App\Support\Game::market($game)->sharedCatalog() ? __('Finds items that look cheap right now compared with their own recent prices, so you can decide what to buy and relist. Pick a ranking, narrow it with the filters if you like, then click an item to see its price history, or Watch it to keep an eye on it.') : __('Compare prices from your :game addon scans. Click an item to see its price history.', ['game' => \App\Support\Game::label($game)])">
         <div class="mt-4 flex flex-wrap gap-1" role="group" aria-label="{{ __('Ranking') }}">
             @foreach ($modes as $key => $label)
                 <button type="button" wire:click="$set('mode', '{{ $key }}')" aria-pressed="{{ $activeMode === $key ? 'true' : 'false' }}"

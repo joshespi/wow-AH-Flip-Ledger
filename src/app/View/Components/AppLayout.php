@@ -19,8 +19,10 @@ class AppLayout extends Component
     /**
      * @param  string|null  $title  page name for the browser tab ("Positions · WoW Flip Ledger")
      * @param  string  $games  how the page uses the game switch (GAMES_*), for `<x-game-banner>`
+     * @param  string|null  $game  the game the page shows when it names its own (an enabled game, item page
+     *                             `?game=`), for the banner, freshness and `data-game`; null follows the switch
      */
-    public function __construct(public ?string $title = null, public string $games = self::GAMES_ONE) {}
+    public function __construct(public ?string $title = null, public string $games = self::GAMES_ONE, public ?string $game = null) {}
 
     public function render(): View
     {

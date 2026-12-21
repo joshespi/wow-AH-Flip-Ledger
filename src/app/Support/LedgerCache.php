@@ -102,7 +102,13 @@ final class LedgerCache
         $old = Cache::get(self::versionKey($id));
 
         if ($old !== null) {
-            Cache::deleteMultiple(array_map(fn (string $g) => self::key($id, $g, $old), Game::GAMES));
+            $keys = [];
+
+            foreach (Game::GAMES as $g) {
+                $keys[] = self::key($id, $g, $old);
+            }
+
+            Cache::deleteMultiple($keys);
         }
 
         Cache::forever(self::versionKey($id), Str::random(16));
@@ -120,6 +126,7 @@ final class LedgerCache
 
     private static function key(int $id, string $game, string $version): string
     {
-        return "ledger:{$id}:{$game}:{$version}";
+        // v3: one entry with P/L events [ts, pnl, isSale]; older plain and :pnl entries are never read.
+        return "ledger:{$id}:{$game}:{$version}:v3";
     }
 }

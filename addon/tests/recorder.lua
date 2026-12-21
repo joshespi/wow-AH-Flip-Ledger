@@ -25,24 +25,8 @@ C_Item = {
     GetItemInfoInstant = function(name) return ({ ["Cached Thing"] = 4242 })[name] end,
 }
 
-local frame = { registered = {} }
-function CreateFrame()
-    function frame:RegisterEvent(e) self.registered[e] = true end
-    function frame:SetScript(name, f) self[name] = f end
-    return frame
-end
-local function fire(event, ...) frame.OnEvent(frame, event, ...) end
-
-function hooksecurefunc(a, b, c)
-    local tbl, name, fn = _G, a, b
-    if type(a) == "table" then tbl, name, fn = a, b, c end
-    local orig = tbl[name]
-    tbl[name] = function(...)
-        local r = orig(...)
-        fn(...)
-        return r
-    end
-end
+local frame, fire = T.stubFrames()
+T.stubHooks()
 
 -- Auction house
 local results = {}

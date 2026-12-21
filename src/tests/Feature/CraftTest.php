@@ -342,6 +342,13 @@ class CraftTest extends TestCase
         $this->assertRefusedNamingTheCraft($user, fn () => app(TradesService::class)->delete($user, $buy->id));
     }
 
+    public function test_vendoring_a_buy_a_later_craft_used_is_refused(): void
+    {
+        [$user, $buy] = $this->craftUsedTheBuy();
+
+        $this->assertRefusedNamingTheCraft($user, fn () => app(TradesService::class)->vendorBuy($user, $buy->game, (int) $buy->item_id, fn () => $buy, 50));
+    }
+
     public function test_deleting_a_craft_whose_product_a_later_craft_used_is_refused(): void
     {
         $this->seedItem(100, 'Ore');

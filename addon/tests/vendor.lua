@@ -8,11 +8,8 @@ local check, eq = T.check, T.eq
 T.stubClock()
 function GetBuildInfo() return "12.1.5", "70783", "Nov 1 2026", 120105 end
 function GetTime() return 1 end
-function GetCoinTextureString(n)
-    return string.format("%dg%02ds%02dc", math.floor(n / 10000), math.floor(n / 100) % 100, n % 100)
-end
+T.stubCoins()
 
-local frame = { registered = {} }
 local function mock()
     local o = { _scripts = {} }
     function o:RegisterEvent(e) self.registered = self.registered or {}; self.registered[e] = true end
@@ -28,28 +25,8 @@ local function mock()
     end
     return o
 end
-local first = true
-function CreateFrame()
-    if first then
-        first = false
-        function frame:RegisterEvent(e) self.registered[e] = true end
-        function frame:SetScript(name, f) self[name] = f end
-        return frame
-    end
-    return mock()
-end
-local function fire(event, ...) frame.OnEvent(frame, event, ...) end
-
-function hooksecurefunc(a, b, c)
-    local tbl, name, fn = _G, a, b
-    if type(a) == "table" then tbl, name, fn = a, b, c end
-    local orig = tbl[name]
-    tbl[name] = function(...)
-        local r = orig(...)
-        fn(...)
-        return r
-    end
-end
+local frame, fire = T.stubFrames(mock)
+T.stubHooks()
 
 local printed = {}
 function print(...) printed[#printed + 1] = table.concat({ ... }, " ") end

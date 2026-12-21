@@ -37,9 +37,6 @@ interface MarketSource
     /** Whether the shared item catalog (Blizzard's names) names this game's items, next to the user's own. */
     public function sharedCatalog(): bool;
 
-    /** Whether prices are the user's own uploaded scans (stored at ingest; a held item may have none). */
-    public function ownScans(): bool;
-
     /** Watchlist, alerts and the addon feed's watch rows. */
     public function supportsWatchlist(): bool;
 

@@ -17,7 +17,7 @@ final class LedgerResult
      * @param  array<int, int>  $craftCosts  craft id => copper its ingredients cost
      * @param  array<int, array{sold: int, profit: int}>  $recipeStats  recipe id => units of its crafts sold and their P/L
      * @param  array<int, array<int|string, int>>  $shortages  craft id => ingredient => units used but not held
-     * @param  list<array{0: int, 1: int}>  $pnlEvents  [ts, copper] per sale, correction, deposit or recipe that moved P/L (only when asked)
+     * @param  list<array{0: int, 1: int, 2: bool}>  $pnlEvents  [ts, copper, is a sale] per sale, correction, deposit or recipe that moved P/L (only when asked)
      * @param  int  $depositsLost  lost deposits the ledger counted (recipes excluded)
      */
     public function __construct(

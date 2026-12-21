@@ -36,7 +36,7 @@ class Trade extends Model
     /** Every side that removes stock, in replay order at the same time (after buys and sales). */
     public const CORRECTIONS = [self::SIDE_ADJUST, self::SIDE_WRITEOFF, self::SIDE_VENDOR];
 
-    /** What the Correct holdings form books (no proceeds); a vendor sale goes through TradesService::vendor(). */
+    /** What the Correct holdings form books (no proceeds); a vendor sale goes through TradesService::vendorBuy(). */
     public const HOLDING_CORRECTIONS = [self::SIDE_ADJUST, self::SIDE_WRITEOFF];
 
     /** An ingredient used up in a craft: removes units at average cost, no P/L; its cost goes into the product (`craft_id` groups the rows). */

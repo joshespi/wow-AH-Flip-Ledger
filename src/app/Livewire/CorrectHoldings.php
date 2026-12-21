@@ -40,9 +40,10 @@ class CorrectHoldings extends Component
 
     public string $note = '';
 
-    public function mount(int $itemId, int $ledgerHeld, PositionsService $positions): void
+    /** $pageGame: the game the item page was pinned to (its ?game=), null for the active game. */
+    public function mount(int $itemId, int $ledgerHeld, PositionsService $positions, ?string $pageGame = null): void
     {
-        $this->lockGame();
+        $this->lockGame($pageGame);
         $this->itemId = $itemId;
         $this->ledgerHeld = $ledgerHeld;
         $this->message = session('holdings');
@@ -77,7 +78,7 @@ class CorrectHoldings extends Component
 
     public function edit(int $id): void
     {
-        $c = Trade::ownedBy(auth()->user())->whereIn('side', Trade::HOLDING_CORRECTIONS)->findOrFail($id);
+        $c = $this->correction($id, Trade::HOLDING_CORRECTIONS);
 
         $this->editing = $c->id;
         $this->editQty = (string) $c->qty;
@@ -96,7 +97,8 @@ class CorrectHoldings extends Component
     {
         $saved = $this->attempt('corrections', function () use ($trades) {
             $qty = Bounds::wholeNumber($this->editQty) ?? throw new InvalidArgumentException('Removed must be a whole number.');
-            $trades->updateCorrection(auth()->user(), (int) $this->editing, $qty, $this->editReason, $this->editNote);
+            $this->writeGame();
+            $trades->updateCorrection(auth()->user(), $this->correction((int) $this->editing, Trade::HOLDING_CORRECTIONS)->id, $qty, $this->editReason, $this->editNote);
         });
 
         if ($saved) {
@@ -106,7 +108,10 @@ class CorrectHoldings extends Component
 
     public function undo(int $id, TradesService $trades): void
     {
-        if ($this->attempt('corrections', fn () => $trades->deleteCorrection(auth()->user(), $id))) {
+        if ($this->attempt('corrections', function () use ($id, $trades) {
+            $this->writeGame();
+            $trades->deleteCorrection(auth()->user(), $this->correction($id, Trade::CORRECTIONS)->id);
+        })) {
             $this->reload(__('Correction undone.'));
         }
     }
@@ -119,9 +124,19 @@ class CorrectHoldings extends Component
         return view('livewire.correct-holdings', ['corrections' => $corrections]);
     }
 
+    /**
+     * One of this card's corrections: the user's, this item's and this game's.
+     *
+     * @param  list<string>  $sides
+     */
+    private function correction(int $id, array $sides): Trade
+    {
+        return Trade::ownedBy(auth()->user())->inGame($this->game)->where('item_id', $this->itemId)->whereIn('side', $sides)->findOrFail($id);
+    }
+
     private function reload(string $message): void
     {
         session()->flash('holdings', $message);
-        $this->redirect(route('items.show', $this->itemId).'#correct');
+        $this->redirect(route('items.show', array_filter(['item' => $this->itemId, 'game' => $this->pinnedGame ? $this->game : null])).'#correct');
     }
 }

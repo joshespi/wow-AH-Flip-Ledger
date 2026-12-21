@@ -353,9 +353,9 @@ class LedgerService
 
             $a['pnl'] += $pnl ?? 0;
 
-            // A deposit or recipe always is; a sale or correction only when it moved P/L.
+            // A deposit or recipe always is; a sale or correction only when it moved P/L. Third: is it a sale.
             if ($collect && ($side === self::DEPOSIT || $pnl)) {
-                $pnlEvents[] = [$ts, $pnl];
+                $pnlEvents[] = [$ts, $pnl, $side === self::SALE];
             }
 
             unset($a);

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Livewire\Market;
 use App\Mail\PriceAlertsMail;
 use App\Models\FetchRun;
 use App\Models\User;
@@ -16,6 +17,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\URL;
+use Livewire\Livewire;
 use Tests\Support\SeedsMarketData;
 use Tests\TestCase;
 
@@ -126,6 +128,33 @@ class AlertTest extends TestCase
         $this->assertSame(0, $this->alert($user, 7200));
 
         Mail::assertSent(PriceAlertsMail::class, fn ($m) => $m->alerts[0]['kind'] === 'profit' && $m->alerts[0]['floor'] === 20_000);
+    }
+
+    public function test_names_are_the_catalogs_never_the_users_own(): void
+    {
+        $user = $this->user(['alert_profit' => true]);
+        DB::table('user_item_names')->insert([
+            ['user_id' => $user->id, 'game' => Game::RETAIL, 'item_id' => 100, 'name' => 'My Secret Pork'],
+            ['user_id' => $user->id, 'game' => Game::RETAIL, 'item_id' => 400, 'name' => 'My Secret Fish'],
+        ]);
+
+        $this->actingAs($user);
+        Livewire::test(Market::class)->set('item', 'practically pork')->call('add')->assertHasNoErrors()
+            ->assertSee('Practically Pork')->assertDontSee('My Secret Pork')
+            ->set('item', 'My Secret Pork')->call('add')->assertHasErrors('add');
+
+        $w = WatchlistItem::where('user_id', $user->id)->sole();
+        app(WatchlistService::class)->update($user, $w->id, '10s', '', null, null);
+        app(WatchlistService::class)->add($user, 400, null, game: Game::RETAIL);   // no catalog name
+        app(TradesService::class)->add($user, 100, 10, 100_000, $this->t - 86400, null, game: Game::RETAIL);
+        app(TradesService::class)->add($user, 400, 10, 100_000, $this->t - 86400, null, game: Game::RETAIL);
+        $this->floor(100, 500);
+        $this->floor(400, 500);
+
+        $this->assertSame(['Practically Pork', 'Item #400'], array_column(app(WatchlistService::class)->rows($user), 'name'));
+        $names = array_column(app(AlertService::class)->current($user->fresh()), 'name', null);
+        sort($names);
+        $this->assertSame(['Item #400', 'Practically Pork', 'Practically Pork'], $names);
     }
 
     public function test_one_digest_per_run_with_everything_that_fired(): void
@@ -247,6 +276,17 @@ class AlertTest extends TestCase
         $this->artisan('alerts:send --force')->assertSuccessful();
         Mail::assertSent(PriceAlertsMail::class, 1);
         Mail::assertNotSent(PriceAlertsMail::class, fn ($m) => $m->hasTo('demo@demo.invalid'));
+    }
+
+    public function test_command_skips_an_old_snapshot_even_when_the_run_just_finished(): void
+    {
+        $user = $this->user();
+        $this->watch($user, 100, '10s');
+        $this->floor(100, 500);
+
+        $this->seedFetchRun('ok', time() - 60, time() - 5 * 3600);
+        $this->artisan('alerts:send')->expectsOutputToContain('the newest prices are stale')->assertSuccessful();
+        $this->assertSame(0, $this->sentCount());
     }
 
     public function test_the_job_is_scheduled_after_the_fetch(): void

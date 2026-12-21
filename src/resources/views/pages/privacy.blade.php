@@ -11,16 +11,17 @@
             <li><strong>From the addon's record or your TradeSkillMaster data:</strong> your auction sales, expired and cancelled auctions (with the deposit lost on each, when the addon recorded it), your auction buys (kept only as suggestions) and your inventory counts: item, quantity, price, time and realm. <strong>Buyer and seller names are not stored.</strong> The addon's file also holds a hashed label per character and the item names it has learned. The label is not stored. See below for how we use item names. The site reads the uploaded file in memory and then discards it; the file is not kept.</li>
             <li><strong>Price scans (Forever, Classic):</strong> the auction house prices the addon saw when you opened the auction house: item, lowest price, quantity, number of listings and the hour, with your region and game. They price your own positions only and are never shown to anyone else. Kept {{ config('ledger.prices.scan_days') }} days.</li>
             <li><strong>Gold:</strong> the total gold of your characters plus the warband bank, as the addon last saw each one, once per day and per game. No character names; it is shown only to you.</li>
-            <li><strong>Item names (Forever, Classic):</strong> we keep the names your addon learned, including names for items from earlier uploads. We keep TradeSkillMaster names for items recorded in the current upload. These names are kept for your account only.</li>
+            <li><strong>Item names:</strong> for every game (Retail, Forever and Classic) we keep the names your addon learned, including names for items from earlier uploads, and TradeSkillMaster names for items recorded in the current upload. These names are kept for your account only and never change the shared catalog.</li>
             <li><strong>What you enter:</strong> your buys, crafts, recipes you bought (name, item, cost and date), notes, watchlist items, targets and groups.</li>
-            <li><strong>Upload history:</strong> when each upload arrived, its size, whether it worked, any error message, the client version and a short label derived from your WoW account folder (not the folder name itself).</li>
+            <li><strong>Price alerts:</strong> for each item and alert rule, whether it was on at the last check and when an alert email was last sent.</li>
+            <li><strong>Upload history:</strong> when each upload arrived, its size, what kind of file it was (addon or TradeSkillMaster), whether it worked, and any error message. Uploads made with the old companion uploader (since removed) also carry its client version and a short label derived from your WoW account folder (not the folder name itself); uploads made on this site set neither.</li>
             <li><strong>Activity:</strong> the days you used the site or uploaded data (the date only, not the time or what you did). Kept {{ config('ledger.stats.activity_days') }} days, then deleted. Used only to count active users.</li>
             <li><strong>Technical data:</strong> your IP address is used to limit abuse, and the web server keeps ordinary request logs for security and troubleshooting.</li>
         </ul>
-        <p>Retail item prices and names come from Blizzard's public data and are shared by everyone. Uploaded item names can fill gaps in the Retail catalog. None of your personal data is sent to Blizzard. Forever and Classic use your own price scans for your account only.</p>
+        <p>Retail item prices and names come from Blizzard's public data and are shared by everyone. Item names from your uploads are kept for your account only and never change the shared catalog. None of your personal data is sent to Blizzard. Forever and Classic use your own price scans for your account only.</p>
 
         <h2>Cookies and tracking</h2>
-        <p>The site sets a session cookie and a security (CSRF) cookie so you can stay signed in. Your light, dark or system theme choice is kept in your browser's local storage. There are no analytics, advertising or tracking scripts, and no pages load anything from third parties.</p>
+        <p>The site sets a session cookie and a security (CSRF) cookie so you can stay signed in, and a remember-me cookie when you tick "Remember me" at sign-in (it stops working when you sign out or change your password). Your light, dark or system theme choice is kept in your browser's local storage. There are no analytics, advertising or tracking scripts, and no pages load anything from third parties.</p>
 
         <h2 id="stats">Public stats</h2>
         <p>The <a class="underline" href="{{ route('stats') }}">stats page</a> shows site-wide totals only: how many accounts there are, how many were active each day, and how many sales, buys and uploads were recorded each day. These are counts added up across everyone. They never include names, emails, nicknames, realms, items, prices or gold amounts, and no figure is shown per person. The demo account is not counted. There is nothing to opt out of because nothing on it identifies you.</p>
@@ -34,7 +35,7 @@
         <h2>Your choices</h2>
         <ul class="list-disc ps-5 space-y-2">
             <li><strong>Export:</strong> Settings, then Download my data, gives you everything above as CSV files.</li>
-            <li><strong>Delete:</strong> deleting your account on the Profile page removes your account, trades, recipes, sales, watchlist and upload history immediately. Copies in backups disappear when those backups expire.</li>
+            <li><strong>Delete:</strong> deleting your account on the Profile page removes your account, trades, recipes, sales, watchlist and upload history immediately. Copies in backups disappear when those backups expire. The admin audit log is kept: if an admin viewed your account, the log still holds the admin's email address and yours, the admin's IP address and the time.</li>
         </ul>
 
         <h2>The demo</h2>

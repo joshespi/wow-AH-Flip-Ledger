@@ -50,9 +50,11 @@ final class Bulk
      * @param  iterable<array<string, mixed>>  $rows  same keys in the same order; $time holds sortable `Y-m-d H:i:s` strings
      * @param  list<string>  $uniqueBy
      * @param  list<string>  $update  columns to overwrite, without $time
+     * @param  (callable(list<array<string, mixed>>): void)|null  $changed  gets each chunk that inserted or
+     *                                                                      replaced a row (unchanged chunks report 0 affected rows on both drivers)
      * @return int rows submitted
      */
-    public static function upsertNewer(string $table, iterable $rows, array $uniqueBy, array $update, string $time): int
+    public static function upsertNewer(string $table, iterable $rows, array $uniqueBy, array $update, string $time, ?callable $changed = null): int
     {
         $written = 0;
         $g = DB::getQueryGrammar();
@@ -77,9 +79,13 @@ final class Bulk
                 $tuple = '('.Sql::placeholders(count($cols)).')';
             }
 
-            DB::statement($prefix.implode(', ', array_fill(0, count($chunk), $tuple)).$tail,
+            $affected = DB::affectingStatement($prefix.implode(', ', array_fill(0, count($chunk), $tuple)).$tail,
                 array_merge(...array_map(fn (array $r) => array_values($r), $chunk)));
             $written += count($chunk);
+
+            if ($changed !== null && $affected > 0) {
+                $changed($chunk);
+            }
         }
 
         return $written;

@@ -3,7 +3,7 @@
     <div class="min-h-screen">
         @include('layouts.navigation')
 
-        <div class="flex min-h-screen flex-col lg:ps-64" @auth @unless (auth()->user()->viewsAll()) data-game="{{ auth()->user()->activeGame() }}" @endunless @endauth>
+        <div class="flex min-h-screen flex-col lg:ps-64" @auth @if ($game !== null || ! auth()->user()->viewsAll()) data-game="{{ $game ?? auth()->user()->activeGame() }}" @endif @endauth>
             @if (auth()->user()?->isBeingImpersonated())
                 <x-session-banner tone="red" :action="route('impersonate.stop')" :button="__('Stop viewing as this user')">
                     {{ __('Viewing as :name (:email), read-only. This is logged.', ['name' => auth()->user()->name, 'email' => auth()->user()->email]) }}
@@ -20,8 +20,8 @@
             @endif
 
             @auth
-                <livewire:freshness-strip />
-                <x-game-banner :games="$games" />
+                <livewire:freshness-strip :game="$game" />
+                <x-game-banner :games="$games" :game="$game" />
             @endauth
 
             {{-- Page heading: the header slot, else the title (or a `heading` slot) with an optional `actions` slot --}}

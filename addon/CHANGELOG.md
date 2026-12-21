@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.3
+
+- No addon changes: this release fixes site bugs (item names, TSM spans across accounts, ledger cache, scan stats, trade import) and adds the behavior spec.
+
 ## 1.6.0
 
 - Warns when an auction pays less than a vendor would: a red line on the auction house sell frame while the price, after the 5% cut, is below the vendor price, and a chat and on-screen warning after any such post (TSM posts too).
@@ -13,7 +17,7 @@
 - Fixed: a sale, expiry or lost deposit collected from the mailbox after your last upload no longer goes missing from "since import" until the next upload, even when the mail is dated before it.
 - Positions imported from the site now use the exact cost, so profit after an import matches the site to the copper.
 - A lost deposit on an item the site tracks now counts since import even when you hold none of it.
-- Site: "Send to addon" text carries the last upload's save time, exact cost and tracked items. Older addon versions still read it but may report one more imported position.
+- Site: "Send to addon" text carries the last upload's save time, exact cost and tracked items. Older addon versions (1.2.0 on) still read it but may report more imported positions than they show: 1.3.0 and later count one extra, 1.2.0 also counts each per-item entry.
 - Site: realms with accented or non-Latin names are no longer dropped from uploads.
 
 ## 1.4.1

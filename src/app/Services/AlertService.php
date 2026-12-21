@@ -6,6 +6,7 @@ use App\Mail\PriceAlertsMail;
 use App\Models\User;
 use App\Support\Bulk;
 use App\Support\Game;
+use App\Support\ItemName;
 use App\Support\Utc;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -110,10 +111,13 @@ class AlertService
         }
 
         if ($user->alert_profit) {
-            foreach (($portfolio ?? $this->positions->forUser($user, Game::RETAIL))->open() as $p) {
-                if ($p->status !== null && $p->floor > 0) {
-                    $out['profit:'.$p->itemId] = ['kind' => 'profit', 'item_id' => $p->itemId, 'name' => $p->name, 'on' => $p->status === 'profit', 'floor' => $p->floor, 'target' => (int) ceil($p->breakEven)];
-                }
+            $open = array_filter([...($portfolio ?? $this->positions->forUser($user, Game::RETAIL, events: false))->open()],
+                fn ($p) => $p->status !== null && $p->floor > 0);
+            // Position names include the user's own; mail takes the catalog's only.
+            $names = ItemName::catalogNames(array_map(fn ($p) => $p->itemId, $open));
+
+            foreach ($open as $p) {
+                $out['profit:'.$p->itemId] = ['kind' => 'profit', 'item_id' => $p->itemId, 'name' => ItemName::display($names[$p->itemId] ?? null, $p->itemId), 'on' => $p->status === 'profit', 'floor' => $p->floor, 'target' => (int) ceil($p->breakEven)];
             }
         }
 

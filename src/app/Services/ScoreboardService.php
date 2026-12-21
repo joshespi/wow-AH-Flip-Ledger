@@ -152,6 +152,7 @@ class ScoreboardService
             foreach (array_keys(self::PERIODS) as $i => $period) {
                 $from = $since[$period];
                 $in = array_filter($events, fn (array $e) => ($from === null || $e[0] >= $from) && $e[0] <= $now);
+                $flips = count(array_filter($in, fn (array $e) => $e[2]));
 
                 $rows[] = [
                     'user_id' => $user->id,
@@ -160,7 +161,7 @@ class ScoreboardService
                     'pnl_copper' => array_sum(array_column($in, 1)),
                     'sales_copper' => (int) $sales->{"copper{$i}"},
                     'units' => (int) $sales->{"units{$i}"},
-                    'flips' => count($in),
+                    'flips' => $flips, // sales only, as the All view counts them
                     'computed_at' => Utc::sql($now),
                 ];
             }

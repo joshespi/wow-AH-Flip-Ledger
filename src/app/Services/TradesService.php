@@ -83,13 +83,20 @@ class TradesService
     }
 
     /**
-     * Sells all of $buy to a vendor at $unitProceeds copper each, at the buy's time: removed at
-     * average cost, the difference is realized P/L (see LedgerService). It takes the buy's
-     * tsm_ref, so delete() of the buy takes this with it.
+     * Sells all of the buy $makeBuy returns (of $item in $game; recorded in this transaction, e.g.
+     * reconcile's accept, or an existing one) to a vendor at $unitProceeds copper each, at the
+     * buy's time: removed at average cost, the difference is realized P/L (see LedgerService). It
+     * takes the buy's tsm_ref, so delete() of the buy takes this with it. One later-craft check
+     * runs around both writes: the vendor row is backdated to the buy and can take units a later
+     * craft used, but a new buy and its sale net to zero, so a check after the buy alone could
+     * refuse a craft that was short anyway.
+     *
+     * @param  callable(): Trade  $makeBuy
+     * @return Trade the vendor row
      *
      * @throws InvalidArgumentException
      */
-    public function vendor(User $user, Trade $buy, int $unitProceeds): Trade
+    public function vendorBuy(User $user, string $game, int $item, callable $makeBuy, int $unitProceeds): Trade
     {
         $user->assertWritable();
 
@@ -98,18 +105,26 @@ class TradesService
             throw new InvalidArgumentException('Enter what the vendor paid for each, at most '.Bounds::gold(Bounds::MAX_PRICE).' gold.');
         }
 
-        return DB::transaction(function () use ($user, $buy, $unitProceeds) {
+        return DB::transaction(function () use ($user, $game, $item, $makeBuy, $unitProceeds) {
             $this->lockStock($user);
 
-            return $this->create($user, Trade::SIDE_VENDOR, (int) $buy->item_id, (int) $buy->qty, $unitProceeds * (int) $buy->qty,
-                Utc::ts($buy->getRawOriginal('traded_at')), null, Trade::SOURCE_MANUAL, $buy->tsm_ref, $buy->game);
+            return $this->keepLaterCrafts($user, $game, [$item], function () use ($user, $game, $item, $makeBuy, $unitProceeds): Trade {
+                $buy = $makeBuy();
+
+                if ((int) $buy->item_id !== $item || $buy->game !== $game) {
+                    throw new \LogicException('vendorBuy: the buy is not the item and game checked.');
+                }
+
+                return $this->create($user, Trade::SIDE_VENDOR, (int) $buy->item_id, (int) $buy->qty, $unitProceeds * (int) $buy->qty,
+                    Utc::ts($buy->getRawOriginal('traded_at')), null, Trade::SOURCE_MANUAL, $buy->tsm_ref, $buy->game);
+            });
         });
     }
 
     /**
      * Brings the ledger's held quantity down to $held now, by one correction ($side, one of
      * Trade::HOLDING_CORRECTIONS) for the difference. Stock can only be removed here; more stock is
-     * a buy, and a vendor sale goes through vendor().
+     * a buy, and a vendor sale goes through vendorBuy().
      *
      * @throws InvalidArgumentException
      */
@@ -320,7 +335,8 @@ class TradesService
 
             abort_if($rows->isEmpty(), 404);
 
-            // All rows of a craft share its game.
+            // All rows of a craft share its game. Only its product leaves stock when deleted: the
+            // ingredients come back, and a vendor buy nets to zero with the use it was bought for.
             $product = $rows->firstWhere('side', Trade::SIDE_CRAFTIN);
             $this->keepLaterCrafts($user, $rows->first()->game, $product ? [(int) $product->item_id] : [],
                 fn () => Trade::ownedBy($user)->where('craft_id', $craftId)->delete());
@@ -421,7 +437,7 @@ class TradesService
                 }
             }
 
-            // Removing more at its time can take units a later craft used.
+            // Removing more at its time can take units a later craft used; less or a new kind cannot.
             return $this->keepLaterCrafts($user, $trade->game, $qty > (int) $trade->qty ? [$item] : [], function () use ($trade, $item, $qty, $ts, $note, $side): Trade {
                 $trade->update($this->attributes($item, $qty, 0, $ts, $note) + ['side' => $side]);
 
@@ -478,7 +494,7 @@ class TradesService
             // Fewer units, a later time or another item can leave a later craft short.
             return $this->keepLaterCrafts($user, $trade->game, array_values(array_unique([(int) $trade->item_id, $itemId])), function () use ($user, $trade, $attributes, $itemId, $qty, $ts): Trade {
                 if (($vendor = $this->vendorOf($user, $trade)) !== null) {
-                    // vendor() stored unit x qty, so this division is exact.
+                    // vendorBuy() stored unit x qty, so this division is exact.
                     $unit = Money::unit((int) $vendor->cost_copper, (int) $vendor->qty);
                     $vendor->update($this->attributes($itemId, $qty, $unit * $qty, $ts, $vendor->note));
                 }

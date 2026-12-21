@@ -2,7 +2,7 @@
     @php($user = auth()->user())
 
     <x-section :title="__('Upload your saved data')"
-               :description="__('Choose WowFlipLedger.lua (from our addon) or TradeSkillMaster.lua from WTF/Account/<your account>/SavedVariables. The game only writes them when you /reload or log out, so do that first. The file is read once and not kept; only your sales, expirations, cancellations, buy suggestions, item counts and your daily gold total are stored.')">
+               :description="__('Choose WowFlipLedger.lua (from our addon) or TradeSkillMaster.lua from WTF/Account/<your account>/SavedVariables. The game only writes them when you /reload or log out, so do that first. The file is read once and not kept; only your sales, expirations, cancellations, buy suggestions, lost deposits, item counts, item names (for your account only), price scans (Forever, Classic) and your daily gold total are stored.')">
         @if (session('status') === 'upload-ok')
             <x-success class="mt-4">{{ __('Upload processed.') }}</x-success>
         @elseif (session('status') === 'upload-undone')
@@ -110,6 +110,7 @@
                                             <input type="checkbox" name="clear_inventory" value="1" checked class="mt-0.5">
                                             {{ __('Also clear this game\'s inventory snapshot') }}
                                         </label>
+                                        <p class="note">{{ __('Also removes this upload\'s pending and ignored buy suggestions.') }}</p>
                                         <x-danger-button>{{ __('Undo upload') }}</x-danger-button>
                                     </form>
                                 @endif

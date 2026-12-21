@@ -223,4 +223,31 @@ class PriceFetchServiceTest extends TestCase
 
         $this->assertSame(['ok', 'unchanged'], FetchRun::orderBy('id')->pluck('status')->all());
     }
+
+    public function test_prices_age_from_blizzards_snapshot_over_the_runs_own_times(): void
+    {
+        $now = 1_800_000_000;
+        $old = $now - FetchRun::staleAfter() - 1;
+        $run = new FetchRun(['started_at' => $now - 90, 'finished_at' => $now - 60, 'last_modified' => $old]);
+
+        $this->assertSame($old, $run->pricesAt());
+        $this->assertTrue($run->isStale($now));
+    }
+
+    public function test_prices_age_from_the_finish_time_without_a_snapshot_time(): void
+    {
+        $now = 1_800_000_000;
+        $run = new FetchRun(['started_at' => $now - FetchRun::staleAfter() - 90, 'finished_at' => $now - 60]);
+
+        $this->assertSame($now - 60, $run->pricesAt());
+        $this->assertFalse($run->isStale($now));
+    }
+
+    public function test_prices_go_stale_only_past_the_threshold(): void
+    {
+        $at = 1_800_000_000;
+
+        $this->assertFalse(FetchRun::staleAt($at, $at + FetchRun::staleAfter()));
+        $this->assertTrue(FetchRun::staleAt($at, $at + FetchRun::staleAfter() + 1));
+    }
 }

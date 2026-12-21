@@ -79,6 +79,21 @@ class LedgerCacheTest extends TestCase
         $this->assertNotSame([], $events);
     }
 
+    public function test_a_portfolio_without_events_matches_and_shares_one_entry(): void
+    {
+        $this->seedSale($this->user, 100, 2, 300, self::T + 60);
+        $positions = app(PositionsService::class);
+        $light = $positions->forUser($this->user, game: Game::RETAIL, events: false);
+        $full = $positions->forUser($this->user, game: Game::RETAIL);
+
+        $this->assertSame([], $light->realizedEvents);
+        $this->assertNotSame([], $full->realizedEvents);
+        $this->assertSame($full->summary, $light->summary);
+        $this->assertEquals($full->positions, $light->positions);
+        $key = 'ledger:'.$this->user->id.':retail:'.Cache::get('ledger:'.$this->user->id.':version').':v3';
+        $this->assertNotSame([], Cache::get($key)['result']['pnlEvents'], 'the plain call stored the full replay');
+    }
+
     public function test_a_write_bypasses_the_cache_in_its_own_process(): void
     {
         $before = $this->portfolio();

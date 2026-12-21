@@ -13,6 +13,7 @@ use App\Support\Utc;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use InvalidArgumentException;
+use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use Tests\Support\SeedsMarketData;
 use Tests\Support\SeedsUserRows;
@@ -237,5 +238,74 @@ class CorrectHoldingsTest extends TestCase
         // Listed on the trades page as a correction, with no edit.
         Livewire::actingAs($user)->test(Trades::class)->assertSee('Written off')->assertSee('Undo this correction?')
             ->call('edit', Trade::where('side', 'writeoff')->value('id'))->assertNotFound();
+    }
+
+    /** user() plus Forever enabled with 30 held there; the session shows Retail. */
+    private function twoGameUser(): User
+    {
+        $user = $this->user();
+        $user->setEnabledGames([Game::RETAIL, Game::FOREVER]);
+        $user->setGameView(Game::RETAIL);
+        $this->seedBuy($user, 100, 30, 30_000, self::T, Game::FOREVER);
+
+        return $user;
+    }
+
+    private function card(User $user, string $game, int $ledgerHeld = 30): Testable
+    {
+        return Livewire::actingAs($user)->test(CorrectHoldings::class, ['itemId' => 100, 'ledgerHeld' => $ledgerHeld, 'pageGame' => $game]);
+    }
+
+    public function test_a_pinned_game_takes_the_correction_while_the_session_shows_another(): void
+    {
+        $user = $this->twoGameUser();
+
+        $this->card($user, Game::FOREVER)
+            ->assertSet('game', Game::FOREVER)->assertSet('pinnedGame', true)
+            ->set('held', '10')->call('save')
+            ->assertHasNoErrors()->assertRedirect(route('items.show', ['item' => 100, 'game' => Game::FOREVER]).'#correct');
+
+        $this->assertSame(Game::RETAIL, $user->activeGame());
+        $this->assertSame(['forever'], Trade::where('side', 'adjust')->pluck('game')->all());
+        $this->assertSame(20, (int) Trade::where('side', 'adjust')->value('qty'));
+        $this->assertSame(10, app(PositionsService::class)->held($user, 100, game: Game::FOREVER));
+        $this->assertSame(60, app(PositionsService::class)->held($user, 100, game: Game::RETAIL));
+    }
+
+    public function test_a_game_that_is_not_enabled_falls_back_to_the_active_game(): void
+    {
+        $user = $this->twoGameUser();
+
+        $this->card($user, Game::CLASSIC, 60)
+            ->assertSet('game', Game::RETAIL)->assertSet('pinnedGame', false)
+            ->set('held', '10')->call('save')
+            ->assertHasNoErrors()->assertRedirect(route('items.show', 100).'#correct');
+
+        $this->assertSame(['retail'], Trade::where('side', 'adjust')->pluck('game')->all());
+    }
+
+    public function test_a_pinned_game_cannot_touch_another_games_correction(): void
+    {
+        $user = $this->twoGameUser();
+        $retail = app(TradesService::class)->correctHeld($user, 100, 10, 'writeoff', 'retail one', game: Game::RETAIL);
+        $before = $retail->fresh()->getAttributes();
+
+        $this->card($user, Game::FOREVER)->call('edit', $retail->id)->assertNotFound();
+        $this->card($user, Game::FOREVER)->call('undo', $retail->id)->assertNotFound();
+        $this->card($user, Game::FOREVER)
+            ->set('editing', $retail->id)->set('editQty', '1')->set('editReason', 'adjust')->call('saveEdit')->assertNotFound();
+
+        $this->assertSame($before, $retail->fresh()?->getAttributes());
+    }
+
+    public function test_a_pinned_game_disabled_since_the_page_loaded_refuses_the_write(): void
+    {
+        $user = $this->twoGameUser();
+        $page = $this->card($user, Game::FOREVER)->set('held', '10');
+
+        $user->setEnabledGames([Game::RETAIL]);
+
+        $page->call('save')->assertHasErrors('correct')->assertSee('The game changed in another tab')->assertNoRedirect();
+        $this->assertSame(0, Trade::whereIn('side', Trade::CORRECTIONS)->count());
     }
 }

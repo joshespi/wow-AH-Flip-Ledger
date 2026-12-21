@@ -14,43 +14,26 @@ use Illuminate\Support\Facades\DB;
  * (`tsm_spans`). Addon rows inside it are not stored; widening it drops the addon rows it now
  * covers. Ingest and undo go through here only.
  *
- * The WoW account is not read: only the removed uploader sent one, and every upload since is
- * UNKNOWN. Older span rows keep their `account` value but cover every account's addon rows, and a
- * game's spans are read together. Writes store UNKNOWN.
+ * The WoW account is not read: a game has one span row (account UNKNOWN; a migration collapsed
+ * older per-account rows) that covers every account's addon rows.
  */
 final class TsmSpan
 {
     public const UNKNOWN = '';
 
-    /** @return array{0: string, 1: string}|null [from, to] database times, the hull of all the game's span rows, or null */
+    /** @return array{0: string, 1: string}|null [from, to] database times of the game's one span row, or null */
     public static function get(User $user, string $game): ?array
     {
-        $r = self::bounds(DB::table('tsm_spans')->ownedBy($user)->inGame($game), 'from', 'to');
+        // One row per game; min/max still reads right if a stray second row appears.
+        $r = DB::table('tsm_spans')->ownedBy($user)->inGame($game)->selectRaw('min(`from`) as lo, max(`to`) as hi')->first();
 
-        return $r->lo === null ? null : [$r->lo, $r->hi];
+        return $r?->lo === null ? null : [$r->lo, $r->hi];
     }
 
-    /**
-     * Every span row of the game (they may be disjoint, so none is merged).
-     *
-     * @return list<array{0: string, 1: string}>
-     */
-    public static function covering(User $user, string $game): array
+    /** @param  array{0: string, 1: string}|null  $span  from get() */
+    public static function covers(?array $span, string $time): bool
     {
-        return DB::table('tsm_spans')->ownedBy($user)->inGame($game)
-            ->get(['from', 'to'])->map(fn ($r) => [$r->from, $r->to])->all();
-    }
-
-    /** @param  list<array{0: string, 1: string}>  $spans */
-    public static function covers(array $spans, string $time): bool
-    {
-        foreach ($spans as [$from, $to]) {
-            if ($time >= $from && $time <= $to) {
-                return true;
-            }
-        }
-
-        return false;
+        return $span !== null && $time >= $span[0] && $time <= $span[1];
     }
 
     /**
@@ -72,7 +55,6 @@ final class TsmSpan
             ['user_id', 'game', 'account'], ['from', 'to'],
         );
 
-        // Rows of every account; the whole span, as old rows may leave a gap inside the hull.
         $addonIn = fn (string $table) => DB::table($table)->ownedBy($user)->inGame($game)
             ->where('origin', TsmData::ORIGIN_ADDON)
             ->whereBetween(IngestService::LOG_TABLES[$table], [$from, $to]);
@@ -123,7 +105,7 @@ final class TsmSpan
         $span = null;
 
         foreach (IngestService::LOG_TABLES as $table => $column) {
-            $r = self::bounds(DB::table($table)->ownedBy($user)->inGame($game)->where('origin', TsmData::ORIGIN_TSM), $column, $column);
+            $r = self::bounds(DB::table($table)->ownedBy($user)->inGame($game)->where('origin', TsmData::ORIGIN_TSM), $column);
 
             if ($r->lo !== null) {
                 $span = $span === null ? [$r->lo, $r->hi] : [min($span[0], $r->lo), max($span[1], $r->hi)];
@@ -137,11 +119,11 @@ final class TsmSpan
         }
     }
 
-    /** min($lo) as `lo` and max($hi) as `hi` in one query (both null without rows). */
-    private static function bounds(Builder $query, string $lo, string $hi): object
+    /** min($column) as `lo` and max($column) as `hi` in one query (both null without rows). */
+    private static function bounds(Builder $query, string $column): object
     {
-        $g = $query->getGrammar();
+        $c = $query->getGrammar()->wrap($column);
 
-        return $query->selectRaw('min('.$g->wrap($lo).') as lo, max('.$g->wrap($hi).') as hi')->first();
+        return $query->selectRaw("min({$c}) as lo, max({$c}) as hi")->first();
     }
 }

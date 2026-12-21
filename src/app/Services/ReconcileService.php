@@ -145,6 +145,15 @@ class ReconcileService
         return $this->pendingRows($user, $game)->where('id', $id)->first();
     }
 
+    /** The pending candidate, or "already handled" for a form error. */
+    private function pendingOrFail(User $user, int $id, bool $lock = false): object
+    {
+        $q = $this->pendingRows($user)->where('id', $id);
+
+        return ($lock ? $q->lockForUpdate() : $q)->first()
+            ?? throw new InvalidArgumentException('That suggestion was already handled.');
+    }
+
     /**
      * The ids among $ids that are pending candidates of this user's in $game.
      *
@@ -181,11 +190,7 @@ class ReconcileService
         $user->assertWritable();
 
         return DB::transaction(function () use ($user, $id, $qty, $cost, $ts) {
-            $c = $this->pendingRows($user)->where('id', $id)->lockForUpdate()->first();
-
-            if ($c === null) {
-                throw new InvalidArgumentException('That suggestion was already handled.');
-            }
+            $c = $this->pendingOrFail($user, $id, lock: true);
 
             $trade = app(TradesService::class)->add(
                 $user, (int) $c->item_id, $qty ?? (int) $c->qty, $cost ?? (int) $c->cost_copper,
@@ -208,7 +213,12 @@ class ReconcileService
     {
         $user->assertWritable();
 
-        return DB::transaction(fn () => app(TradesService::class)->vendor($user, $this->accept($user, $id, $qty, $cost, $ts), $unitProceeds));
+        return DB::transaction(function () use ($user, $id, $unitProceeds, $qty, $cost, $ts) {
+            $c = $this->pendingOrFail($user, $id);
+
+            return app(TradesService::class)->vendorBuy($user, $c->game, (int) $c->item_id,
+                fn (): Trade => $this->accept($user, $id, $qty, $cost, $ts), $unitProceeds);
+        });
     }
 
     /**

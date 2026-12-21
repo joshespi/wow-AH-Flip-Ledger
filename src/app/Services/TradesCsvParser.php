@@ -10,8 +10,8 @@ use InvalidArgumentException;
 use Throwable;
 
 /**
- * Reads a trades CSV (`time,item,qty,cost,note`). `item` is `i:ID` or an item name that
- * matches exactly one id; `cost` is the lot total in gold text ("2730.82", "2,730g 82s").
+ * Reads a trades CSV (`time,item,qty,cost,note`). `item` is `i:ID`, a bare item id (digits,
+ * as in an item box) or an item name that matches exactly one id; `cost` is the lot total in gold text ("2730.82", "2,730g 82s").
  * Times without an offset are read in the given timezone.
  */
 class TradesCsvParser
@@ -70,7 +70,7 @@ class TradesCsvParser
         fclose($stream);
 
         $used = array_map(fn (array $r) => trim($r['item'] ?? ''), $rows);
-        $byName = $names(array_values(array_unique(array_filter($used, fn (string $i) => $i !== '' && ! str_starts_with($i, 'i:')))));
+        $byName = $names(array_values(array_unique(array_filter($used, fn (string $i) => $i !== '' && ! str_starts_with($i, 'i:') && ! ctype_digit($i)))));
         $trades = [];
 
         foreach ($rows as $line => $row) {
@@ -94,7 +94,9 @@ class TradesCsvParser
     {
         $item = trim($row['item'] ?? '');
 
-        if (! str_starts_with($item, 'i:')) {
+        if (ctype_digit($item)) {
+            $item = 'i:'.$item;
+        } elseif (! str_starts_with($item, 'i:')) {
             $ids = $byName[mb_strtolower($item)] ?? [];
 
             if (count($ids) !== 1) {

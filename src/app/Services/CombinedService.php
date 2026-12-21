@@ -77,7 +77,7 @@ class CombinedService
         }
 
         $since = Utc::daysAgo(self::FLIP_DAYS, $now);
-        $flips = count(array_filter($p->realizedEvents, fn (array $e) => $e[0] >= $since && $e[0] <= $now));
+        $flips = count(array_filter($p->realizedEvents, fn (array $e) => $e[2] && $e[0] >= $since && $e[0] <= $now));
 
         return [
             'open' => $open,

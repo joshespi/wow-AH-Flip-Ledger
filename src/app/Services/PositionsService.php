@@ -28,9 +28,10 @@ class PositionsService
 {
     public function __construct(private LedgerService $ledger) {}
 
-    public function forUser(User $user, string $game): Portfolio
+    /** $events false leaves Portfolio::$realizedEvents empty (the same cached replay, events dropped from the copy). */
+    public function forUser(User $user, string $game, bool $events = true): Portfolio
     {
-        $replay = $this->replay($user, $game);
+        $replay = $this->replay($user, $game, $events);
 
         if ($replay === null) {
             return new Portfolio([], $this->summary([], $game), null, []);
@@ -67,17 +68,18 @@ class PositionsService
      */
     public function realizedEvents(User $user, string $game): array
     {
-        return $this->replay($user, $game)['result']['pnlEvents'] ?? [];
+        return $this->replay($user, $game, true)['result']['pnlEvents'] ?? [];
     }
 
     /**
-     * The whole ledger's replay (P/L events on), with the newest buys and ledger-counted sales for
-     * recent activity; null without a buy. Cached until the user's next write (LedgerCache), as
-     * arrays only so the cache never unserializes an object.
+     * The whole ledger's replay (one cache entry, always built with P/L events; without $events
+     * they are dropped from the copy returned, so plain and P/L callers share one replay), with the
+     * newest buys and ledger-counted sales for recent activity; null without a buy. Cached until
+     * the user's next write (LedgerCache), as arrays only so the cache never unserializes an object.
      *
      * @return ?array{result: array<string, mixed>, buys: list<array{ts: int, item: int, qty: int, cost: int}>, sales: list<array{0: int, 1: int, 2: int, 3: int}>}
      */
-    private function replay(User $user, string $game): ?array
+    private function replay(User $user, string $game, bool $events): ?array
     {
         $replay = LedgerCache::remember($user, $game, function () use ($user, $game): array {
             $newest = new SplMinHeap;
@@ -101,7 +103,15 @@ class PositionsService
             ];
         });
 
-        return $replay === [] ? null : $replay;
+        if ($replay === []) {
+            return null;
+        }
+
+        if (! $events) {
+            $replay['result']['pnlEvents'] = [];
+        }
+
+        return $replay;
     }
 
     /** @return list<array{ts: int, item: int, qty: int, cost: int}> the input's buys, corrections left out */
@@ -117,7 +127,7 @@ class PositionsService
      */
     public function recipeStats(User $user, string $game): array
     {
-        $replay = $this->replay($user, $game);
+        $replay = $this->replay($user, $game, false);
 
         if ($replay !== null) {
             return $replay['result']['recipeStats'];
@@ -136,7 +146,7 @@ class PositionsService
      */
     public function craftCosts(User $user, string $game): array
     {
-        $replay = $this->replay($user, $game);
+        $replay = $this->replay($user, $game, false);
 
         if ($replay !== null) {
             return $replay['result']['craftCosts'];
@@ -429,7 +439,7 @@ class PositionsService
             }
         }
 
-        if (Game::market($game)->ownScans() && ! array_filter($rows, fn (PositionRow $r): bool => $r->valueAtFloor !== null)) {
+        if (! Game::market($game)->sharedCatalog() && ! array_filter($rows, fn (PositionRow $r): bool => $r->valueAtFloor !== null)) {
             $s['stock_at_floor'] = $s['unrealized'] = null;
         }
 
