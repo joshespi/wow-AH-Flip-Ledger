@@ -8,7 +8,7 @@ Track World of Warcraft auction house flips. Sign up, send your data (manual upl
 
 Built on [TradeSkillMaster](https://www.tradeskillmaster.com), whose records are the main source of sales, expirations and cancellations. If you trade on the AH, use TSM. Not affiliated with Blizzard Entertainment or TradeSkillMaster.
 
-[PLAN.md](PLAN.md) is the roadmap; [CLAUDE.md](CLAUDE.md) is the codebase guide.
+[PLAN.md](PLAN.md) is the roadmap; [CLAUDE.md](CLAUDE.md) is the codebase guide; [docs/spec/](docs/spec/README.md) is the behavior spec (what the app promises users).
 
 ## Run it locally
 
