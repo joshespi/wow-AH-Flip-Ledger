@@ -52,7 +52,8 @@ class AddonParser
 
     private const MAX_NAMES = 50_000;
 
-    private const REALM = '/^[A-Za-z0-9\' -]{1,64}$/Du';
+    // Letters of any script ("Aggra (Português)"), digits, spaces, apostrophes, hyphens, parentheses.
+    private const REALM = '/^[\p{L}\p{M}\p{N}\' ()-]{1,64}$/Du';
 
     public function __construct(
         private readonly int $maxBytes = TsmParser::MAX_BYTES,
@@ -92,6 +93,7 @@ class AddonParser
         $priceHour = null;
         $goldRows = 0;
         $noRealm = 0;
+        $badRealm = 0;
         foreach (LuaLines::of($contents, $this->maxLines, 'WoW Flip Ledger') as $line) {
             $line = trim($line);
 
@@ -138,7 +140,7 @@ class AddonParser
                         if (preg_match(self::INV, $m[1], $i)) {
                             $inventory['i:'.$i[1]] = ($inventory['i:'.$i[1]] ?? 0) + (int) $i[2];
                         }
-                    } elseif (($row = $this->event($m[1], byName: $mode === 'unresolved', noRealm: $noRealm)) !== null) {
+                    } elseif (($row = $this->event($m[1], byName: $mode === 'unresolved', noRealm: $noRealm, badRealm: $badRealm)) !== null) {
                         if (++$rows > $this->maxRows) {
                             throw new TsmParseException('That file has too many log entries to be a WoW Flip Ledger data file.');
                         }
@@ -182,6 +184,7 @@ class AddonParser
             takenAt: $last !== null && Bounds::plausibleTime($last) ? $last : null,
             game: $interface === null ? null : Game::fromInterface($interface),
             noRealm: $noRealm,
+            badRealm: $badRealm,
             priceRecords: $prices,
         );
     }
@@ -195,7 +198,7 @@ class AddonParser
      *
      * @return array{0: string, 1: array<string, string>}|null
      */
-    private function event(string $record, bool $byName, int &$noRealm): ?array
+    private function event(string $record, bool $byName, int &$noRealm, int &$badRealm): ?array
     {
         $f = explode('|', $record);
         $kind = $f[0];
@@ -221,6 +224,8 @@ class AddonParser
             return null;
         }
         if (! preg_match(self::REALM, $f[2])) {
+            $badRealm++;
+
             return null;
         }
 

@@ -6,6 +6,8 @@ local ADDON, ns = ...
 ns.HOUR = 3600
 ns.DAY = 86400
 ns.STALE_AFTER = ns.DAY
+-- The auction house's cut of a sale; Money::AH_CUT on the site.
+ns.AH_CUT = 0.05
 
 -- Rounds to a whole number; non-numbers are 0.
 function ns.whole(n)
@@ -185,26 +187,107 @@ end
 -- d.events rows (`kind|time|realm|item|qty|a|b`) as parallel arrays, shared by ns.merge and
 -- ns.history. The log only grows at its end (ns.addEvent); a trim replaces the table, so a new
 -- table, or one shorter than what was decoded, is decoded again in full and bumps `gen`.
-local log = { events = nil, gen = 0, n = 0, kind = {}, t = {}, id = {}, qty = {}, a = {}, b = {} }
+-- `seq` is each row's record number (ns.seqAt), 0 when unknown.
+local log = { events = nil, gen = 0, n = 0, kind = {}, t = {}, id = {}, qty = {}, a = {}, b = {}, seq = {} }
 
 -- Drops the decoded rows when a trim replaced d.events, so the old log is not kept until next use.
 function ns.forgetDecoded()
     log.events, log.n = nil, 0
-    log.kind, log.t, log.id, log.qty, log.a, log.b = {}, {}, {}, {}, {}, {}
+    log.kind, log.t, log.id, log.qty, log.a, log.b, log.seq = {}, {}, {}, {}, {}, {}, {}
+end
+
+-- Record numbers, kept beside the log so no record changes shape (the site and 1.2.0 read them):
+-- d.seq counts the records ns.addEvent added (a trim never lowers it), so the newest row is d.seq,
+-- the one before d.seq - 1 and so on, down to the first d.seqLegacy rows, which are 0 (in the log
+-- before 1.5.0). d.seqRows is #d.events as ns.addEvent left it: rows changed behind its back make
+-- the whole log legacy again (ns.seqSync). 0 means "on the site if at or before through".
+function ns.seqSync(d)
+    if d.seq == nil or d.seqRows ~= #d.events then
+        d.seq = d.seq or 0
+        d.seqLegacy, d.seqRows = #d.events, #d.events
+    end
+end
+
+-- Row i's record number in d.events, or 0.
+function ns.seqAt(d, i)
+    if type(d) ~= "table" or not d.seq or d.seqRows ~= #d.events or i <= (d.seqLegacy or 0) then
+        return 0
+    end
+    return d.seq - (#d.events - i)
 end
 
 function ns.decoded(events)
     if log.events ~= events or log.n > #events then
         log.events, log.gen, log.n = events, log.gen + 1, 0
-        log.kind, log.t, log.id, log.qty, log.a, log.b = {}, {}, {}, {}, {}, {}
+        log.kind, log.t, log.id, log.qty, log.a, log.b, log.seq = {}, {}, {}, {}, {}, {}, {}
     end
+    local d = WowFlipLedgerDB
+    -- ns.seqAt, worked out once for the whole loop.
+    local numbered = type(d) == "table" and d.events == events and d.seq and d.seqRows == #events
+    local base, legacy = numbered and d.seq - #events, numbered and (d.seqLegacy or 0)
     for i = log.n + 1, #events do
         local e = split(events[i], "|")
         log.kind[i], log.t[i], log.id[i] = e[1], num(e[2]), num(e[4])
         log.qty[i], log.a[i], log.b[i] = num(e[5]) or 0, num(e[6]) or 0, num(e[7]) or 0
+        log.seq[i] = (numbered and i > legacy) and base + i or 0
     end
     log.n = #events
     return log
+end
+
+-- Which own records the imported feed does not hold yet. Today's rule: those after through. With a
+-- meta entry (saved_at) and a save of this log at or before it (d.saves, "time|seq" at each
+-- logout), also every record added after that save, whatever its time: a mail collected after the
+-- upload is back-dated, often before through. Records inside the TSM span are left out of that
+-- second rule (the site keeps TSM's copy), deposits excepted (TSM has none).
+
+-- A d.saves row ("time|seq") as two numbers, or nil.
+function ns.saveRow(s)
+    local t, n = tostring(s):match("^(%d+)|(%d+)$")
+    if t then
+        return tonumber(t), tonumber(n)
+    end
+end
+
+local function savedSeq(feed)
+    local d = WowFlipLedgerDB
+    if not (feed.saved_at and type(d) == "table" and type(d.saves) == "table") then
+        return nil
+    end
+    local seq
+    for _, s in ipairs(d.saves) do
+        local t, n = ns.saveRow(s)
+        if t and t <= feed.saved_at then
+            seq = n
+        end
+    end
+    return seq
+end
+
+-- Kept until the feed or d.saves changes: ns.history asks on every tooltip.
+local lastCut = {}
+
+function ns.cutoff(feed)
+    local d = WowFlipLedgerDB
+    local saves = type(d) == "table" and type(d.saves) == "table" and d.saves or {}
+    if lastCut.feed == feed and lastCut.saves == saves and lastCut.n == #saves and lastCut.last == saves[#saves] then
+        return lastCut.c
+    end
+    local c = { through = feed.through or 0, seq = savedSeq(feed), from = feed.tsm_from, to = feed.tsm_to }
+    c.key = table.concat({ c.through, tostring(c.seq), tostring(c.from), tostring(c.to) }, ":")
+    lastCut = { feed = feed, saves = saves, n = #saves, last = saves[#saves], c = c }
+    return c
+end
+
+-- Whether decoded row i (its time known) is not in the feed.
+function ns.after(c, L, i)
+    local t = L.t[i]
+    if t > c.through then
+        return true
+    elseif not c.seq or L.seq[i] <= c.seq then
+        return false
+    end
+    return L.kind[i] == "deposit" or not (c.from and c.to and t >= c.from and t <= c.to)
 end
 
 local STATUS = { p = "profit", u = "underwater" }
@@ -247,6 +330,8 @@ function ns.parseImport(s, interface)
         truncated = f[11] == "1",
         positions = {},
         expiries = {},
+        cost = {},
+        tracked = {},
     }
 
     if f[12] ~= "" then
@@ -256,14 +341,22 @@ function ns.parseImport(s, interface)
             if not id or #p < 12 then
                 return nil, "The text is damaged. Copy it again from the site."
             end
-            -- A negative id is an item's expiry counts up to through: -id,,since,total,ago,sold
-            -- (1.2.0 reads it as a held-0 position it never shows).
+            -- A negative id is an item's expiry counts up to through, the exact cost basis and
+            -- whether the site tracks it: -id,,since,total,ago,sold,cost,tracked (total 0 = no
+            -- expiry counts). Id 0 is the meta entry: 0,,saved_at,tsm_from,tsm_to. 1.2.0 reads
+            -- both as held-0 positions it never shows.
             if id < 0 then
                 local since, total, ago = num(p[3]), num(p[4]), num(p[5])
                 if not (since and total and ago and feed.through) then
                     return nil, "The text is damaged. Copy it again from the site."
                 end
-                feed.expiries[-id] = { since = since, total = total, last_expired_at = feed.through - ago, sold = p[6] == "1" }
+                if total > 0 then
+                    feed.expiries[-id] = { since = since, total = total, last_expired_at = feed.through - ago, sold = p[6] == "1" }
+                end
+                feed.cost[-id] = num(p[7])
+                feed.tracked[-id] = p[8] == "1" or nil
+            elseif id == 0 then
+                feed.saved_at, feed.tsm_from, feed.tsm_to = num(p[3]), num(p[4]), num(p[5])
             else
                 feed.positions[#feed.positions + 1] = {
                     item_id = id,
@@ -301,7 +394,7 @@ end
 
 -- Since the import ------------------------------------------------------------------------------
 
-local NET = 0.95
+local NET = 1 - ns.AH_CUT
 
 local round = ns.whole
 
@@ -320,17 +413,19 @@ local function revalue(p, margin)
 end
 
 -- The feed's positions and summary with the addon's own buys, sales and lost deposits after
--- feed.through replayed on top at weighted average cost (Support\Holding's rules). Changed
+-- the feed (ns.after) replayed on top at weighted average cost (Support\Holding's rules). Changed
 -- positions carry `delta` = { bought, sold, realized }. A merge state is replayed up to a row of
 -- the decoded log and resumes from there (ns.positions); ns.merge does it all at once.
 local function mergeState(feed)
-    local m = { feed = feed, byId = {}, order = {}, n = 0, total = { bought = 0, sold = 0, realized = 0 } }
+    local m = { feed = feed, cut = ns.cutoff(feed), byId = {}, order = {}, n = 0, total = { bought = 0, sold = 0, realized = 0 } }
+    local exact = feed.cost or {}
     for _, p in ipairs(feed.positions or {}) do
         local q = {}
         for k, v in pairs(p) do
             q[k] = v
         end
-        q.cost = (p.avg_cost or 0) * p.held
+        -- The site's exact cost basis when sent (1.5.0+), else from the rounded average.
+        q.cost = exact[p.item_id] or (p.avg_cost or 0) * p.held
         m.byId[p.item_id] = q
         m.order[#m.order + 1] = q
     end
@@ -344,18 +439,24 @@ local function touch(p)
     return p.delta
 end
 
--- Replays the decoded rows m.n+1 .. L.n into the state.
+local function newPosition(m, id)
+    local p = { item_id = id, held = 0, cost = 0, stats_ready = false }
+    m.byId[id] = p
+    m.order[#m.order + 1] = p
+    return p
+end
+
+-- Replays the decoded rows m.n+1 .. L.n into the state. A lost deposit counts where the site would
+-- book it: an item it tracks (feed.tracked, 1.5.0+) or one with a position here.
 local function replay(m, L)
-    local through, total = m.feed.through or 0, m.total
+    local cut, total, tracked = m.cut, m.total, m.feed.tracked or {}
     for i = m.n + 1, L.n do
         local kind, t, id, qty, a, b = L.kind[i], L.t[i], L.id[i], L.qty[i], L.a[i], L.b[i]
-        if t and id and t > through then
+        if t and id and ns.after(cut, L, i) then
             local p = m.byId[id]
             if kind == "buy" and qty > 0 then
                 if not p then
-                    p = { item_id = id, held = 0, cost = 0, stats_ready = false }
-                    m.byId[id] = p
-                    m.order[#m.order + 1] = p
+                    p = newPosition(m, id)
                 end
                 p.held = p.held + qty
                 p.cost = p.cost + a
@@ -372,7 +473,8 @@ local function replay(m, L)
                 p.delta.realized = p.delta.realized + pnl
                 total.sold = total.sold + q
                 total.realized = total.realized + pnl
-            elseif kind == "deposit" and p then
+            elseif kind == "deposit" and (p or tracked[id]) then
+                p = p or newPosition(m, id)
                 touch(p).realized = p.delta.realized - a
                 total.realized = total.realized - a
             end
@@ -577,8 +679,8 @@ local HISTORY_DAYS = 30
 -- highest and lowest sale per unit, expiries (auctions, all time and since the newest sale) and
 -- the newest sale. Only what this addon recorded. New records are added as they come (ns.decoded);
 -- an item's 30-day figures are recounted from its own sales when the hour turns or it sells again.
--- With an imported feed, `after` holds the same expiry times and newest sale for records after
--- its through.
+-- With an imported feed, `after` holds the same expiry times and newest sale for records the feed
+-- does not hold yet (ns.after).
 local hist = { gen = nil, n = 0, items = {} }
 
 -- One record per auction (mail attachment), whatever its stack size. Times are kept and counted
@@ -614,9 +716,9 @@ function ns.history(id)
     local d = WowFlipLedgerDB
     local L = ns.decoded(type(d) == "table" and d.events or {})
     local feed = ns.feed()
-    local cut = feed and feed.expiries and (feed.through or 0)
-    if hist.gen ~= L.gen or hist.cut ~= cut then
-        hist.gen, hist.cut, hist.n, hist.items = L.gen, cut, 0, {}
+    local cut = feed and feed.expiries and ns.cutoff(feed)
+    if hist.gen ~= L.gen or hist.cut ~= (cut and cut.key) then
+        hist.gen, hist.cut, hist.n, hist.items = L.gen, cut and cut.key, 0, {}
     end
 
     for i = hist.n + 1, L.n do
@@ -649,7 +751,7 @@ function ns.history(id)
                 s.expired = s.expired + 1
                 addExpired(s, t)
             end
-            if cut and t > cut and kind ~= "buy" then
+            if cut and kind ~= "buy" and ns.after(cut, L, i) then
                 local a = s.after
                 if not a then
                     a = { expiredAt = {} }
@@ -878,6 +980,8 @@ function ns.db()
     d.pendingRealm = d.pendingRealm or {}
     d.depositMissed = d.depositMissed or 0
     d.ahSeen = d.ahSeen or {}
+    d.saves = d.saves or {}
+    ns.seqSync(d)
     -- Which client wrote the file (120105 retail, 16001 Forever, 11509 Classic Era): the server
     -- refuses a file uploaded as another game.
     d.interface = ns.interface() or d.interface

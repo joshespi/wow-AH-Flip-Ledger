@@ -367,6 +367,89 @@ eq(select(2, ns.takeLots(950, 10, "Area52", NOW + 41 * DAY)), 0, "a lot past its
 
 d.events, d.lots = {}, {}
 
+-- Identical mails ------------------------------------------------------------------------------
+-- Several auctions of one item expiring together send identical mails: each is booked. A repeated
+-- hook call on one mail (another hook, a click per attachment, a take refused for full bags) is not.
+
+local function countOf(kind)
+    local n = 0
+    for _, e in ipairs(d.events) do
+        if e:match("^" .. kind .. "|") then n = n + 1 end
+    end
+    return n
+end
+local function expiryMail(qty, n)
+    local items = {}
+    for j = 1, n or 1 do items[j] = { name = "Wyrmfish", id = 238371, qty = qty } end
+    return { subject = "Auction expired: Wyrmfish", daysLeft = 29, items = items }
+end
+
+-- Two identical mails side by side, then the first one gone so the second moves to index 1.
+mail = { expiryMail(20), expiryMail(20) }
+TakeInboxItem(1, 1)
+TakeInboxItem(1, 1)
+eq(countOf("expired"), 1, "a mail taken twice before it is gone is booked once")
+table.remove(mail, 1)
+TakeInboxItem(1, 1)
+eq(countOf("expired"), 2, "an identical mail that moved into its index is booked too")
+
+d.events = {}
+mail = { expiryMail(20), expiryMail(20) }
+AutoLootMailItem(2)
+AutoLootMailItem(1)
+AutoLootMailItem(2)
+eq(countOf("expired"), 2, "two identical mails in the inbox are both booked, each once")
+
+-- One mail with three identical stacks, taken one attachment at a time.
+d.events = {}
+mail = { expiryMail(200, 3) }
+TakeInboxItem(1, 1)
+TakeInboxItem(1, 1)
+eq(countOf("expired"), 1, "a click on an attachment not yet taken books it once")
+table.remove(mail[1].items, 1)
+TakeInboxItem(1, 1)
+mail[1].items[1] = nil
+TakeInboxItem(1, 2)
+AutoLootMailItem(1)
+eq(countOf("expired"), 3, "each stack of the mail is booked once, whether the slots move up or not")
+
+d.events = {}
+mail = { expiryMail(50, 2) }
+TakeInboxItem(1, 1)
+AutoLootMailItem(1)
+eq(countOf("expired"), 2, "loot all after one attachment books only the rest")
+TakeInboxMoney(1)
+eq(countOf("expired"), 2, "taking money books no items")
+
+-- Two identical sales: each is booked; the same one seen again is not.
+d.events = {}
+local saleMail = { subject = "Auction successful: Wyrmfish", money = 95000, daysLeft = 25,
+    invoice = { type = "seller", name = "Wyrmfish", bid = 100000, buyout = 0, deposit = 0, cut = 5000, count = 10 } }
+mail = { saleMail, saleMail }
+TakeInboxMoney(1)
+AutoLootMailItem(1)
+TakeInboxMoney(1)
+eq(countOf("sale"), 1, "one sale mail touched by several hooks is booked once")
+TakeInboxMoney(2)
+eq(countOf("sale"), 2, "an identical second sale is booked")
+mail = {}
+fire("MAIL_INBOX_UPDATE")
+mail = { saleMail }
+fire("MAIL_INBOX_UPDATE")
+TakeInboxMoney(1)
+eq(countOf("sale"), 3, "an identical sale arriving after the inbox emptied is booked")
+
+-- A take the server refused (bags full) leaves the mail as it was: trying again books nothing.
+d.events = {}
+mail = { expiryMail(30) }
+TakeInboxItem(1, 1)
+fire("MAIL_INBOX_UPDATE")
+TakeInboxItem(1, 1)
+eq(countOf("expired"), 1, "retrying a refused take books it once")
+
+d.events, d.lots = {}, {}
+mail = {}
+
 -- Prune --------------------------------------------------------------------------------------
 
 ns.MAX_EVENTS, ns.TRIM_SLACK = 5, 2
@@ -378,7 +461,47 @@ eq(d.events[1], rec("expired", NOW + 4, 1, 4), "oldest dropped")
 eq(d.events[#d.events], rec("expired", NOW + 8, 1, 8), "newest kept")
 ns.addEvent("expired", NOW + 9, "Area52", 1, 9)
 eq(#d.events, 6, "within the slack nothing is copied")
+-- Record numbers stay with their rows across a trim.
+eq(ns.seqAt(d, 6), d.seq, "the newest row is d.seq")
+eq(ns.seqAt(d, 1), d.seq - 5, "a trimmed log counts back from it")
+-- Rows from before record numbers stay 0 while some of them remain.
+d.events = {}
+for i = 1, 4 do d.events[i] = rec("expired", NOW + i, 1, i) end
+for i = 5, 8 do ns.addEvent("expired", NOW + i, "Area52", 1, i) end
+eq(#d.events, 5, "trimmed")
+eq(d.events[1], rec("expired", NOW + 4, 1, 4), "one legacy row left")
+eq(ns.seqAt(d, 1), 0, "a legacy row stays 0 after a trim")
+eq(ns.seqAt(d, 2), d.seq - 3, "the first numbered row")
+eq(ns.seqAt(d, 5), d.seq, "the newest row")
+local decoded = ns.decoded(d.events)
+check(decoded.seq[1] == 0 and decoded.seq[5] == d.seq, "the decoded log carries the record numbers")
 d.events = kept
+
+-- Saves: each logout (or /reload) records the newest record number, once per new record.
+d.saves = {}
+fire("PLAYER_LOGOUT")
+eq(d.saves[1], string.format("%d|%d", NOW, d.seq), "a save records time and record number")
+fire("PLAYER_LOGOUT")
+eq(#d.saves, 1, "no new record, no new save")
+ns.addEvent("expired", NOW + 20, "Area52", 1, 1)
+fire("PLAYER_LOGOUT")
+eq(d.saves[2], string.format("%d|%d", NOW, d.seq), "a new record, a new save")
+local maxSaves = ns.MAX_SAVES
+ns.MAX_SAVES = 2
+ns.addEvent("expired", NOW + 21, "Area52", 1, 1)
+fire("PLAYER_LOGOUT")
+eq(#d.saves, 2, "saves are capped")
+eq(d.saves[2], string.format("%d|%d", NOW, d.seq), "the newest save kept")
+-- A record added during logout (a sale released by ns.resolveWaiting) is inside the save.
+local resolve = ns.resolveWaiting
+ns.resolveWaiting = function() ns.addEvent("buy", NOW, "Realm", 1, 1, 1) end
+fire("PLAYER_LOGOUT")
+ns.resolveWaiting = resolve
+eq(d.saves[#d.saves], string.format("%d|%d", NOW, d.seq), "a record added at logout is in that save")
+table.remove(d.events)
+ns.MAX_SAVES = maxSaves
+table.remove(d.events)
+table.remove(d.events)
 
 -- Status -------------------------------------------------------------------------------------
 
@@ -564,6 +687,70 @@ do
     C_Bank, Enum.BankType = nil, nil
     UnitGUID = current
     fire("PLAYER_LOGIN")
+    T.now = NOW
+end
+
+-- Copper past 2^31 -----------------------------------------------------------------------------
+-- A client whose %d is 32-bit would wrap these negative; emulate one by refusing them.
+
+do
+    local db = ns.db()
+    local format = string.format
+    string.format = function(fmt, ...)
+        local args, i = { ... }, 0
+        for spec in fmt:gmatch("%%[-+ #0]*%d*%.?%d*(%a)") do
+            i = i + 1
+            if (spec == "d" or spec == "i") and math.abs(tonumber(args[i]) or 0) > 2147483647 then
+                error("%d given " .. tostring(args[i]), 2)
+            end
+        end
+        return format(fmt, ...)
+    end
+
+    local ok, err = pcall(function()
+        buy(238371, 1000, 4000000, 4000000000)
+        eq(db.events[#db.events], rec("buy", NOW, 238371, 1000, "4000000000"), "a buy above 2^31 copper is written exactly")
+
+        playerMoney = 3000000000
+        fire("PLAYER_MONEY")
+        fire("PLAYER_LOGOUT")
+        local want = db.warbandMoney or 0
+        for _, c in pairs(db.chars) do want = want + (c.money or 0) end
+        check(want > 2 ^ 31, "the gold total is past 2^31")
+        eq(db.gold[#db.gold], NOW .. "|" .. format("%.0f", want), "gold above 2^31 copper is written exactly")
+    end)
+    string.format = format
+    check(ok, "no %d of a large number: " .. tostring(err))
+    table.remove(db.events)
+    playerMoney = 7
+end
+
+-- Characters not seen for CHAR_DAYS are dropped --------------------------------------------------
+
+do
+    local db = ns.db()
+    db.chars.deadbeef = { t = NOW - 91 * DAY, money = 1000000, bags = { [999] = 5 } }
+    db.chars.abcd0000 = { t = NOW - 89 * DAY, money = 20, bags = { [998] = 1 } }
+    db.chars.feed0000 = { money = 30, bags = { [997] = 2 } }
+    fire("PLAYER_LOGOUT")
+
+    check(db.chars.deadbeef == nil, "a character not seen for 91 days is dropped")
+    check(db.chars.abcd0000 ~= nil, "one seen 89 days ago is kept")
+    eq(db.chars.feed0000 and db.chars.feed0000.t, NOW, "one with no stamp starts its clock now")
+    local inv = invMap(db)
+    check(inv[999] == nil and inv[998] == 1 and inv[997] == 2, "a dropped character's stock no longer counts")
+    local want = db.warbandMoney or 0
+    for _, c in pairs(db.chars) do want = want + (c.money or 0) end
+    check(want < 1000000, "nor its gold")
+    eq(db.gold[#db.gold], NOW .. "|" .. want, "the day's total leaves it out")
+
+    T.now = NOW + 60 * DAY
+    fire("PLAYER_LOGIN")
+    eq(db.chars[ns.charKey()].t, NOW + 60 * DAY, "logging in marks the character as seen")
+    T.now = NOW + 100 * DAY
+    fire("PLAYER_LOGOUT")
+    check(db.chars[ns.charKey()] ~= nil, "the character playing is never dropped")
+    check(db.chars.abcd0000 == nil and db.chars.feed0000 == nil, "the others age out")
     T.now = NOW
 end
 

@@ -27,4 +27,15 @@ class BoundsTest extends TestCase
         $this->assertSame('abc', Bounds::text('abcdef', 3));
         $this->assertNull(Bounds::note(" \u{200B}\x02 "));
     }
+
+    public function test_realm_cut_never_splits_a_multibyte_character(): void
+    {
+        $this->assertSame('Argent Dawn', Bounds::realm('Argent Dawn'));
+        // 63 ASCII bytes then a two-byte "é": cutting at 64 bytes drops the whole character.
+        $long = str_repeat('a', 63).'éé';
+        $cut = Bounds::realm($long);
+        $this->assertSame(str_repeat('a', 63), $cut);
+        $this->assertTrue(mb_check_encoding($cut, 'UTF-8'));
+        $this->assertSame(str_repeat('é', 32), Bounds::realm(str_repeat('é', 40)));
+    }
 }

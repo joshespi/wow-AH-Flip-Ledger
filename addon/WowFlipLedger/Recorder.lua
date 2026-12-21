@@ -17,7 +17,6 @@ ns.MAX_EVENTS = 50000
 -- The log is cut back to MAX_EVENTS only once it is this far over, not on every new record.
 ns.TRIM_SLACK = 1000
 ns.MAX_NAMES = 6000
-ns.MAX_SEEN = 400
 ns.MAX_UNRESOLVED = 500
 ns.MAX_LOTS = 2000
 -- Mail lives 30 days after a 48 h auction; a lot older than this can no longer be collected.
@@ -199,7 +198,7 @@ local whole = ns.whole
 local function join(...)
     local parts = { ... }
     for i = 1, #parts do
-        parts[i] = type(parts[i]) == "number" and string.format("%d", whole(parts[i])) or clean(parts[i])
+        parts[i] = type(parts[i]) == "number" and string.format("%.0f", whole(parts[i])) or clean(parts[i])
     end
     return table.concat(parts, "|")
 end
@@ -215,6 +214,9 @@ local function trim(d)
         kept[#kept + 1] = d.events[i]
     end
     d.events = kept
+    -- Record numbers stay with their rows (ns.seqAt counts back from d.seq).
+    d.seqLegacy = math.max(0, (d.seqLegacy or 0) - over)
+    d.seqRows = #kept
     ns.forgetDecoded()
 end
 
@@ -228,9 +230,30 @@ function ns.addEvent(kind, t, realm, id, qty, a, b)
         row[#row + 1] = b
     end
 
+    ns.seqSync(d)
     d.events[#d.events + 1] = join(unpack(row))
+    d.seq, d.seqRows = d.seq + 1, #d.events
     d.last = time()
     trim(d)
+end
+
+-- Each save of the file ("time|seq", the newest record number at logout or /reload), so an import
+-- knows which records the uploaded file held (ns.cutoff). A save with no new record adds nothing:
+-- its earliest time is the one that matters. Called last at logout (Inventory.lua), after
+-- anything that may still add records (ns.resolveWaiting).
+ns.MAX_SAVES = 200
+
+function ns.stampSave()
+    local d = ns.db()
+    ns.seqSync(d)
+    local last = d.saves[#d.saves]
+    if last and select(2, ns.saveRow(last)) == d.seq then
+        return
+    end
+    d.saves[#d.saves + 1] = string.format("%d|%d", time(), d.seq)
+    while #d.saves > ns.MAX_SAVES do
+        table.remove(d.saves, 1)
+    end
 end
 
 function ns.addUnresolved(kind, t, realm, name, qty, a, b)
@@ -517,46 +540,48 @@ local function subjectIs(subject, fmt)
     return (p and type(subject) == "string" and subject:find(p) ~= nil) or false
 end
 
--- A mail's identity: the character first, since two alts can collect identical mails (the db is account-wide).
-local function mailSig(kind, ...)
-    return table.concat({ kind, ns.charKey and ns.charKey() or "", ... }, "|")
+-- True the first time a hook books this mail in this state. Repeats (several hooks, a take the
+-- server refused, e.g. bags full) find the same index and contents; a take that went through
+-- changes the contents, and a mail removed changes the inbox count, which clears the memory, so
+-- a distinct identical mail at the same index is booked again. Known gap: new mail arriving
+-- between a refused take and its retry also changes the count, so that retry books it twice. Per character (the db is
+-- account-wide); kept in d.seen so a /reload does not forget it.
+local function takenMemory(d)
+    local char = ns.charKey and ns.charKey() or ""
+    local n = GetInboxNumItems and tonumber((GetInboxNumItems())) or 0
+    local s = d.seen
+    if type(s) ~= "table" or s.char ~= char or s.n ~= n or type(s.keys) ~= "table" then
+        s = { char = char, n = n, keys = {} }
+        d.seen = s
+        d.seenOrder = nil
+    end
+    return s
 end
 
--- True the first time a mail is seen (it may be touched by several hooks, or again next session).
-local function firstSight(d, sig, t)
-    local bucket = floor(t / 600)
-
-    for b = bucket - 1, bucket + 1 do
-        if d.seen[sig .. "#" .. b] then
-            return false
-        end
+local function firstTake(d, key)
+    local s = takenMemory(d)
+    if s.keys[key] then
+        return false
     end
-
-    d.seen[sig .. "#" .. bucket] = true
-    d.seenOrder = d.seenOrder or {}
-    d.seenOrder[#d.seenOrder + 1] = sig .. "#" .. bucket
-
-    while #d.seenOrder > ns.MAX_SEEN do
-        d.seen[table.remove(d.seenOrder, 1)] = nil
-    end
-
+    s.keys[key] = true
     return true
 end
 
--- A mail's attachments as {id, qty}, learning their names on the way. Inventory sums them too.
+-- A mail's attachments as {slot, id, qty}, learning their names on the way. Inventory sums them too.
 function ns.attachments(index)
     local out = {}
     for j = 1, (ATTACHMENTS_MAX_RECEIVE or 16) do
         local name, id, _, count = GetInboxItem(index, j)
         if id then
             ns.learn(id, name)
-            out[#out + 1] = { id = id, qty = count or 1 }
+            out[#out + 1] = { slot = j, id = id, qty = count or 1 }
         end
     end
     return out
 end
 
-function ns.onMailTaken(index)
+-- slot: the attachment taken (TakeInboxItem), "all" (AutoLootMailItem) or nil (TakeInboxMoney).
+function ns.onMailTaken(index, slot)
     index = tonumber(index)
     if not index or not GetInboxHeaderInfo then
         return
@@ -586,7 +611,7 @@ function ns.onMailTaken(index)
         if not gross or gross <= 0 or count < 1 then
             return
         end
-        if not firstSight(d, mailSig("sale", clean(name), count, gross), t) then
+        if not firstTake(d, table.concat({ "sale", index, clean(name), count, gross }, "|")) then
             return
         end
 
@@ -609,13 +634,18 @@ function ns.onMailTaken(index)
         return
     end
 
-    -- TakeInboxItem fires once per attachment: dedupe before reading all the slots.
-    if not hasItem or not firstSight(d, mailSig(kind, clean(subject), money or 0), t) then
+    -- Taking money takes no items. Each attachment is booked as it is taken; the attachment count
+    -- in the key tells a stack that moved into a taken slot from the same stack taken twice.
+    if not hasItem or slot == nil then
         return
     end
 
-    for _, it in ipairs(ns.attachments(index)) do
-        ns.record({ op = "expiry", kind = kind, t = t, id = it.id, qty = it.qty })
+    local items = ns.attachments(index)
+    for _, it in ipairs(items) do
+        if (slot == "all" or it.slot == tonumber(slot))
+            and firstTake(d, table.concat({ kind, index, it.slot, it.id, it.qty, #items }, "|")) then
+            ns.record({ op = "expiry", kind = kind, t = t, id = it.id, qty = it.qty })
+        end
     end
 end
 
@@ -669,9 +699,19 @@ if C_AuctionHouse then
     end
 end
 
+-- The last mail taken may leave an empty inbox: forget it then, before an identical one arrives.
+ns.on("MAIL_INBOX_UPDATE", function()
+    takenMemory(ns.db())
+end)
+
 -- Each of these collects a mail's contents, so a mail is booked when you take it.
-for _, name in ipairs({ "TakeInboxMoney", "TakeInboxItem", "AutoLootMailItem" }) do
+local takes = {
+    TakeInboxMoney = function(index) ns.onMailTaken(index, nil) end,
+    TakeInboxItem = function(index, slot) ns.onMailTaken(index, tonumber(slot) or "all") end,
+    AutoLootMailItem = function(index) ns.onMailTaken(index, "all") end,
+}
+for name, fn in pairs(takes) do
     if type(_G[name]) == "function" then
-        hooksecurefunc(name, ns.onMailTaken)
+        hooksecurefunc(name, fn)
     end
 end

@@ -196,4 +196,19 @@ WowFlipLedgerDB = {
         $this->assertSame('60', $row['quantity']);
         $this->assertSame('i:238371', $row['itemString']);
     }
+
+    public function test_accented_and_non_latin_realm_names_are_kept_and_rejects_are_counted(): void
+    {
+        $data = (new AddonParser)->parse(AddonFile::make([
+            'expired|'.self::T.'|Aggra (Português)|238371|1',
+            'expired|'.(self::T + 1).'|Азурегос|238371|1',
+            'expired|'.(self::T + 2).'|Ravencrest\'s-Ñandú|238371|1',
+            'expired|'.(self::T + 3).'|Bad<Realm>|238371|1',
+            'expired|'.(self::T + 4).'||238371|1',
+        ]));
+
+        $this->assertSame(['Aggra (Português)', 'Азурегос', "Ravencrest's-Ñandú"], array_column($data->rows('csvExpired'), 'realm'));
+        $this->assertSame(1, $data->noRealm, 'the empty realm');
+        $this->assertSame(1, $data->badRealm, 'the rejected realm, counted apart');
+    }
 }

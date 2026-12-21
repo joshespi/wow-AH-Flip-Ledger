@@ -40,7 +40,7 @@ final class Bounds
     /** A log row's realm as stored (bytes, as the column holds it); the realm check compares with this. */
     public static function realm(string $realm): string
     {
-        return substr($realm, 0, self::MAX_REALM);
+        return mb_strcut($realm, 0, self::MAX_REALM, 'UTF-8');
     }
 
     /**

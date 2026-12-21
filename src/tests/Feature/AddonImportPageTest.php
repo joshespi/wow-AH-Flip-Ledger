@@ -24,13 +24,13 @@ class AddonImportPageTest extends TestCase
     {
         $this->freezeTime();
         $user = $this->fixtureUser(prices: true);
-        $feed = app(AddonFeedService::class)->forUser($user);
+        $feed = app(AddonFeedService::class)->forUser($user, game: Game::RETAIL);
 
         $this->actingAs($user)->get('/addon/import')->assertOk()
             ->assertSee(e(AddonImportString::encode($feed)), false)
             ->assertSee('/wfl import');
 
-        $open = app(PositionsService::class)->forUser($user)->open();
+        $open = app(PositionsService::class)->forUser($user, game: Game::RETAIL)->open();
         $this->assertSame(array_map(fn ($p) => $p->itemId, $open), array_column($feed['positions'], 'item_id'));
         $this->assertSame('retail', $feed['game']);
     }
@@ -44,7 +44,7 @@ class AddonImportPageTest extends TestCase
 
         $feeds = app(AddonFeedService::class);
 
-        $this->assertSame($at, $feeds->forUser($user)['through']);
+        $this->assertSame($at, $feeds->forUser($user, game: Game::RETAIL)['through']);
         $this->assertSame($at + 99, $feeds->forUser($user, Game::FOREVER)['through']);
         $this->assertNull($feeds->forUser($user, Game::CLASSIC)['through']);
     }
@@ -58,7 +58,7 @@ class AddonImportPageTest extends TestCase
             'qty' => 1, 'lost_copper' => 50, 'at' => Utc::sql($at + 60), 'dedupe_key' => str_repeat('d', 40)]);
 
         // The addon must not replay that deposit "since import": the site already booked it.
-        $this->assertSame($at + 60, app(AddonFeedService::class)->forUser($user)['through']);
+        $this->assertSame($at + 60, app(AddonFeedService::class)->forUser($user, game: Game::RETAIL)['through']);
     }
 
     public function test_a_capped_feed_says_so_on_the_page(): void
@@ -76,7 +76,7 @@ class AddonImportPageTest extends TestCase
         // The string carries generated_at: keep it the same for the page's encode below.
         $this->freezeSecond();
 
-        $string = AddonImportString::encode(app(AddonFeedService::class)->forUser($user));
+        $string = AddonImportString::encode(app(AddonFeedService::class)->forUser($user, game: Game::RETAIL));
 
         $this->assertMatchesRegularExpression('/:0:0:0:0::[0-9a-f]{8}$/', $string);
         $this->actingAs($user)->get('/addon/import')->assertOk()->assertSee(e($string), false);

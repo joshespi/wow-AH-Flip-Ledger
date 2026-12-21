@@ -100,7 +100,7 @@ local function put(log, id, t, lowest, quantity, auctions)
         log.counts[hour] = log.counts[hour] + 1
         log.total = log.total + 1
     end
-    bucket[key] = string.format("%d|%d|%d|%d", offset, lowest, quantity, auctions)
+    bucket[key] = string.format("%d|%.0f|%d|%d", offset, lowest, quantity, auctions)
     return true
 end
 
@@ -174,7 +174,7 @@ function ns.noteSeen(id, t, lowest, seen)
     local old = seen[id]
     local oldT = old and rowTime(old)
     if not oldT or oldT <= t then
-        seen[id] = string.format("%d|%d", t, lowest)
+        seen[id] = string.format("%d|%.0f", t, lowest)
     end
 end
 

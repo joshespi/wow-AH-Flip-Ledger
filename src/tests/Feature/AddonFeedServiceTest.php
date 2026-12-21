@@ -20,7 +20,7 @@ class AddonFeedServiceTest extends TestCase
     /** @return array<string, mixed> */
     private function feed(User $user): array
     {
-        return app(AddonFeedService::class)->forUser($user->fresh());
+        return app(AddonFeedService::class)->forUser($user->fresh(), game: Game::RETAIL);
     }
 
     public function test_it_returns_the_owners_open_positions_with_exact_and_derived_fields(): void

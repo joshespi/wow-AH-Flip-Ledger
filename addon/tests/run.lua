@@ -107,7 +107,7 @@ end
 
 -- Load the addon the way WoW does: every file gets the addon name and a shared table -----------
 
-local ns = T.load(ADDON_DIR, { "Core.lua", "Recorder.lua", "Prices.lua", "Scan.lua", "Inventory.lua", "Tooltip.lua", "Panel.lua", "Import.lua", "Support.lua", "Alerts.lua" })
+local ns = T.load(ADDON_DIR, { "Core.lua", "Recorder.lua", "Vendor.lua", "Prices.lua", "Scan.lua", "Inventory.lua", "Tooltip.lua", "Panel.lua", "Import.lua", "Support.lua", "Alerts.lua" })
 
 local function sameColor(got, name)
     local want = ns.COLOR[name]
@@ -402,6 +402,13 @@ check(fx and fx.since == 3 and fx.total == 5 and fx.last_expired_at == 176428000
 fx = feed.expiries[801]
 check(fx and fx.since == 2 and fx.total == 2 and fx.last_expired_at == 1764250000 and not fx.sold, "expiry counts of a never sold item")
 check(feed.expiries[238365] == nil, "no entry, no counts")
+check(feed.expiries[238360] == nil, "a tracked item's total 0 is no counts")
+eq(feed.saved_at, 1764289000, "meta entry: saved_at")
+check(feed.tsm_from == 1764000000 and feed.tsm_to == 1764200000, "meta entry: TSM span")
+eq(feed.cost[238371], 1800000, "exact cost basis")
+eq(feed.cost[238365], 8401, "exact cost basis, not the rounded average")
+check(feed.tracked[238371] and feed.tracked[238365] and feed.tracked[238360], "tracked items")
+check(not feed.tracked[801], "an expiry-only item is not tracked")
 
 -- The released 1.2.0 parser, verbatim: it must accept the new line and leave the expiry entries inert.
 local function oldParseImport(s, interface)
@@ -477,8 +484,11 @@ end
 
 local old, oldErr = oldParseImport(golden, 120105)
 check(old ~= nil, "the 1.2.0 parser accepts the new line: " .. tostring(oldErr))
-eq(#old.positions, 4, "1.2.0 sees the expiry entries as two more positions")
-check(old.positions[3].item_id < 0 and old.positions[3].held == 0, "with a negative id and nothing held")
+eq(#old.positions, 7, "1.2.0 sees the meta and item entries as five more positions")
+check(old.positions[3].item_id == 0 and old.positions[3].held == 0, "the meta entry: id 0, nothing held")
+for i = 4, 7 do
+    check(old.positions[i].item_id < 0 and old.positions[i].held == 0, "item entry " .. i .. ": negative id, nothing held")
+end
 -- 1.2.0's merge is the current ns.merge (unchanged since): records after through on the held item
 -- and on an expiry-only item, including a lost deposit, give the same result either way.
 local after = {
@@ -562,6 +572,84 @@ local _, s9, d9 = ns.merge(f9, { "deposit|101|R|2|5|3000" })
 eq(s9.realized, 100, "a deposit for an unknown item adds nothing")
 check(d9 == nil, "and is no change")
 check(s9.unrealized == nil, "unknown unrealized stays nil")
+
+-- A deposit on an item the site tracks books even with nothing held (the site books it too).
+f9.tracked = { [2] = true }
+_, s9, d9 = ns.merge(f9, { "deposit|101|R|2|5|3000", "deposit|102|R|3|5|700" })
+eq(s9.realized, 100 - 3000, "a tracked item's deposit counts, an untracked one's does not")
+eq(d9.realized, -3000, "and is the change")
+
+-- The exact cost basis, not the rounded average, prices a sale.
+local fc = oneFeed(100)
+fc.positions[1].held, fc.positions[1].avg_cost, fc.cost = 7, 1200, { [1] = 8401 }
+_, ms = ns.merge(fc, { "sale|101|R|1|7|20000|1000" })
+eq(ms.realized, 100 + 19000 - 8401, "sale P/L from the exact cost")
+fc.cost = nil
+_, ms = ns.merge(fc, { "sale|101|R|1|7|20000|1000" })
+eq(ms.realized, 100 + 19000 - 8400, "an old feed: cost from the average")
+
+-- Merge cutoff by record number --------------------------------------------------------------
+-- A mail collected after the upload is back-dated (often before through); records added after the
+-- save the upload held replay whatever their time.
+do
+    local thr = 1000
+    local function seqFeed(savedAt, from, to)
+        local f = oneFeed(thr)
+        f.saved_at, f.tsm_from, f.tsm_to, f.tracked = savedAt, from, to, { [1] = true }
+        return f
+    end
+    WowFlipLedgerDB = { interface = 120105, events = { "sale|900|R|1|1|10000|500" } } -- before 1.5.0
+    ns.db()
+    eq(ns.seqAt(WowFlipLedgerDB, 1), 0, "a row from before record numbers is 0")
+    ns.addEvent("sale", 950, "R", 1, 1, 20000, 1000)  -- uploaded
+    WowFlipLedgerDB.saves = { "5000|1" }              -- the file saved at 5000 held records up to 1
+    ns.addEvent("sale", 960, "R", 1, 1, 40000, 2000)  -- collected after the upload, back-dated
+    ns.addEvent("sale", 1100, "R", 1, 1, 80000, 4000) -- after through
+    local d = WowFlipLedgerDB
+    check(ns.seqAt(d, 2) == 1 and ns.seqAt(d, 3) == 2 and ns.seqAt(d, 4) == 3, "record numbers follow ns.addEvent")
+    local unit = 45000
+
+    _, ms = ns.merge(seqFeed(5000), d.events)
+    eq(ms.realized, 100 + 38000 - unit + 76000 - unit, "back-dated mail after the save replays; uploaded ones do not")
+    _, ms = ns.merge(seqFeed(nil), d.events)
+    eq(ms.realized, 100 + 76000 - unit, "an import without meta: after through only")
+    _, ms = ns.merge(seqFeed(4999), d.events)
+    eq(ms.realized, 100 + 76000 - unit, "no save at or before saved_at: after through only")
+    d.saves = { "4000|0", "5000|1", "6000|2" }
+    _, ms = ns.merge(seqFeed(5500), d.events)
+    eq(ms.realized, 100 + 38000 - unit + 76000 - unit, "the newest save at or before saved_at counts")
+    _, ms = ns.merge(seqFeed(5000, 955, 965), d.events)
+    eq(ms.realized, 100 + 76000 - unit, "inside the TSM span the site keeps TSM's copy")
+    ns.addEvent("deposit", 958, "R", 1, 1, 300)
+    _, ms = ns.merge(seqFeed(5000, 955, 965), d.events)
+    eq(ms.realized, 100 + 76000 - unit - 300, "a deposit inside the TSM span still replays (TSM has none)")
+    _, ms = ns.merge(seqFeed(5000), { "sale|960|R|1|1|40000|2000" })
+    eq(ms.realized, 100, "another log than the saved one has no record numbers: through only")
+
+    -- A log changed behind ns.addEvent's back: every row is legacy until the next record.
+    d.events = { "sale|960|R|1|1|40000|2000" }
+    eq(ns.seqAt(d, 1), 0, "a replaced log reads as legacy")
+    _, ms = ns.merge(seqFeed(5000), d.events)
+    eq(ms.realized, 100, "so the time rule decides")
+    ns.addEvent("sale", 970, "R", 1, 1, 40000, 2000)
+    eq(ns.seqAt(d, 1), 0, "still legacy after a new record")
+    eq(ns.seqAt(d, 2), 5, "the new record continues the count")
+
+    -- ns.cutoff is kept per feed until d.saves changes: a save appended, or the cap dropping the
+    -- oldest row (same length, new last row), gives a fresh cutoff.
+    local f = seqFeed(5500)
+    d.saves = { "5000|1" }
+    local c1 = ns.cutoff(f)
+    eq(c1.seq, 1, "the save at or before saved_at")
+    eq(ns.cutoff(f), c1, "asked again: the kept cutoff")
+    d.saves[#d.saves + 1] = "5400|3"
+    local c2 = ns.cutoff(f)
+    eq(c2.seq, 3, "a save appended to d.saves gives a fresh cutoff")
+    check(c2.key ~= c1.key, "with a new key")
+    table.remove(d.saves, 1)
+    d.saves[#d.saves + 1] = "5450|4"
+    eq(ns.cutoff(f).seq, 4, "the cap replacing a row at the same length gives a fresh cutoff too")
+end
 
 -- Importing stores the feed --------------------------------------------------------------
 
@@ -791,6 +879,39 @@ eq(ex["Expired"][2], "1× since last sale (last just now)", "counting starts aga
 eq(ex["Expired all time"][2], "7×", "all time keeps everything")
 ns.addEvent("sale", H - 600, "R", 805, 1, 50000, 2500)
 check(lineMap(ns.tooltipLines(805))["Expired"] == nil, "a first own sale after through resets a never-sold item")
+
+-- With a meta entry and a save before it: a back-dated expiry collected after that save adds on,
+-- one the uploaded file held does not; ns.positions replays the back-dated sale too.
+do
+    local SAVED = H - 5 * 86400
+    reset(importFeed("801,4,1000,,,,,,,,,0;0,," .. SAVED .. ",,,,,,,,,;-801,,3,5,86400,1,4000,1,,,,"))
+    eq(WowFlipLedgerDB.feed.saved_at, SAVED, "meta entry read")
+    ns.addEvent("expired", TH - 7200, "R", 801, 1)  -- in the uploaded file
+    WowFlipLedgerDB.saves = { string.format("%d|%d", SAVED - 60, WowFlipLedgerDB.seq) }
+    ns.addEvent("expired", TH - 3600, "R", 801, 1)  -- collected after the upload, back-dated
+    ex = lineMap(assert(ns.tooltipLines(801)))
+    eq(ex["Expired"][2], "4× since last sale (last 10 d ago)", "the back-dated expiry adds on, the uploaded one does not")
+    eq(ex["Expired all time"][2], "6×", "to the all-time count too")
+
+    -- A re-import with the same saved_at (so the same save) but a TSM span over the back-dated
+    -- expiry: the tooltip counts are rebuilt, not kept from the last feed.
+    local plainFeed = WowFlipLedgerDB.feed
+    local spanned = importFeed("801,4,1000,,,,,,,,,0;0,," .. SAVED .. "," .. (TH - 4000) .. "," .. (TH - 3000) .. ",,,,,,,;-801,,3,5,86400,1,4000,1,,,,")
+    eq(spanned.tsm_from, TH - 4000, "span read")
+    eq(ns.cutoff(spanned).seq, ns.cutoff(plainFeed).seq, "same save as before")
+    WowFlipLedgerDB.feed = spanned
+    ns._index = nil
+    ex = lineMap(assert(ns.tooltipLines(801)))
+    eq(ex["Expired"][2], "3× since last sale (last 11 d ago)", "inside the new TSM span the back-dated expiry no longer adds on")
+    eq(ex["Expired all time"][2], "5×", "nor to the all-time count")
+    WowFlipLedgerDB.feed = plainFeed
+    ns._index = nil
+    eq(lineMap(ns.tooltipLines(801))["Expired"][2], "4× since last sale (last 10 d ago)", "back to the old feed: it adds on again")
+    ns.addEvent("sale", TH - 1800, "R", 801, 1, 3000, 150)
+    local pos = ns.index().pos[801]
+    eq(pos.held, 3, "the back-dated sale replays")
+    eq(pos.delta.realized, 2850 - 1000, "at the exact cost")
+end
 
 -- A feed stored before this addon version has no expiries: own records alone, as before.
 local plain = importFeed("")

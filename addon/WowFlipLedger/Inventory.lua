@@ -87,20 +87,39 @@ local function scan(kinds)
     return out
 end
 
+-- A character not seen for this long (deleted, transferred) no longer counts toward stock or gold.
+ns.CHAR_DAYS = 90
+
+-- This character's entry, stamped as seen now (c.t).
 local function mine()
     local d = ns.db()
     d.chars = d.chars or {}
 
     local key = charKey()
-    d.chars[key] = d.chars[key] or {}
+    local c = d.chars[key] or {}
+    d.chars[key] = c
+    c.t = time()
 
-    return d.chars[key], d
+    return c, d
+end
+
+-- Drops characters not seen for CHAR_DAYS. One with no stamp (older files) starts its clock now.
+local function pruneChars(d)
+    local now = time()
+    for k, c in pairs(d.chars or {}) do
+        if type(c) ~= "table" then
+            d.chars[k] = nil
+        elseif not tonumber(c.t) then
+            c.t = now
+        elseif now - c.t > ns.CHAR_DAYS * ns.DAY then
+            d.chars[k] = nil
+        end
+    end
 end
 
 local function scanBags()
     local c = mine()
     c.bags = scan({ bags = true }).bags or {}
-    c.t = time()
 end
 
 local function scanBank()
@@ -215,7 +234,7 @@ local function flushGold(d)
     if lastT and math.floor(lastT / DAY) == math.floor(now / DAY) then
         d.gold[#d.gold] = nil
     end
-    d.gold[#d.gold + 1] = string.format("%d|%d", now, total)
+    d.gold[#d.gold + 1] = string.format("%d|%.0f", now, total)
     while #d.gold > ns.MAX_GOLD_DAYS do
         table.remove(d.gold, 1)
     end
@@ -242,7 +261,7 @@ function ns.flushInventory()
 
     d.inv = {}
     for _, id in ipairs(ids) do
-        d.inv[#d.inv + 1] = string.format("%d:%d", id, total[id])
+        d.inv[#d.inv + 1] = string.format("%d:%.0f", id, total[id])
     end
     d.last = time()
 end
@@ -281,6 +300,9 @@ ns.on("PLAYER_LOGOUT", function()
     noteWarbandMoney()
     -- Names learned this session may release sales that were waiting.
     ns.resolveWaiting()
+    pruneChars(ns.db())
     ns.flushInventory()
     flushGold(ns.db())
+    -- Last: every record added at logout must be inside this save.
+    ns.stampSave()
 end)

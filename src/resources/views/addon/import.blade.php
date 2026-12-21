@@ -18,9 +18,9 @@
                 @if ($feed['truncated'])
                     <p class="note">{{ __('Only your first :n positions fit.', ['n' => count($feed['positions'])]) }}</p>
                 @endif
-                @unless ($hasMarket)
+                @if ($ownScans)
                     <p class="note">{{ __(':game prices come from your own auction house scans.', ['game' => Game::label($game)]) }}</p>
-                @endunless
+                @endif
             </div>
         </x-section>
 
