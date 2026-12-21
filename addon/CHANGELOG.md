@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.6.0
+
+- Warns when an auction pays less than a vendor would: a red line on the auction house sell frame while the price, after the 5% cut, is below the vendor price, and a chat and on-screen warning after any such post (TSM posts too).
+
+## 1.5.0
+
+- Fixed: several identical auction mails (auctions of one item expiring or cancelled together, or identical sales) were booked as one, which undercounted expiries and lost deposits.
+- Fixed: gold, a buy or a price above about 214,748 gold could be written as a negative number on some clients and dropped by the site.
+- Characters not seen for 90 days (deleted or transferred) no longer count toward your stock and gold.
+- Added Classic Era (interface 11509) to the TOC.
+- Fixed: a sale, expiry or lost deposit collected from the mailbox after your last upload no longer goes missing from "since import" until the next upload, even when the mail is dated before it.
+- Positions imported from the site now use the exact cost, so profit after an import matches the site to the copper.
+- A lost deposit on an item the site tracks now counts since import even when you hold none of it.
+- Site: "Send to addon" text carries the last upload's save time, exact cost and tracked items. Older addon versions still read it but may report one more imported position.
+- Site: realms with accented or non-Latin names are no longer dropped from uploads.
+
+## 1.4.1
+
+- No addon changes: this release fixes site bugs (item page order, scoreboard totals, pasted Forever buys, deleting a reconciled buy) and hardens deploys.
+
 ## 1.4.0
 
 - The site dashboard now shows unrealized profit or loss for each priced position, based on its value at the floor minus its cost.

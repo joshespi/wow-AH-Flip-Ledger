@@ -17,4 +17,5 @@ alpine_run '
     lua5.1 addon/tests/run.lua addon/tests/fixtures/feed.lua addon/WowFlipLedger addon/tests/fixtures/import.txt
     lua5.1 addon/tests/recorder.lua addon/WowFlipLedger addon/tests/out/WowFlipLedger.lua
     lua5.1 addon/tests/prices.lua addon/WowFlipLedger
+    lua5.1 addon/tests/vendor.lua addon/WowFlipLedger
 '

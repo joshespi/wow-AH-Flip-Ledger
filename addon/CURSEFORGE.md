@@ -16,6 +16,8 @@ It saves this in a file in your WoW folder when you log out or `/reload`. Addons
 
 **See your ledger in game:** on the site, open Send to addon and copy the text, then `/wfl import` and paste. Tooltips and the `/wfl` panel show your positions, break-even, target sell, floor and P/L, and add what you buy and sell after that.
 
+**Under-vendor warning:** the auction house sell frame shows a red line when your price, after the 5% cut, pays less than a vendor would, and a post like that gets a warning in chat.
+
 **Commands:** `/wfl` panel, `/wfl import`, `/wfl status`, `/wfl recorder` (what has been recorded), `/wfl support` (copy Discord and donation links).
 
 **Privacy:** the file holds item ids, quantities, prices, times and your realm. It has no character names (characters are an anonymous hash), and the site never stores the raw file.

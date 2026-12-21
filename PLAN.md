@@ -139,7 +139,7 @@ Dashboard (per game, or the combined All view), Positions, Item detail, Trades (
 Same pattern as tv-tracking: checks on GitHub's runners, deploy on a self-hosted homelab runner that SSHes to core-services and runs `deploy-app ledger <ref>`. Steps in `docs/deploy-runner.md`.
 
 - [x] `.github/workflows/ci.yml` builds the Docker image and runs phpunit, Pint, Composer audit and the asset build in it, plus the addon tests. A `v*` tag on main or a merged PR labelled `deploy` deploys. Failures flag the deploy step for manual recovery.
-- [x] `scripts/deploy.sh` locks the checkout, verifies a database dump before switching refs, and records the dump with both commit hashes. `--status` reports a failed attempt's record (`--rollback` is a deprecated alias; nothing rolls back automatically, migrations may have run). A successful deploy clears the record; an older `--ref` needs `ALLOW_DOWNGRADE=1`. The script restarts scheduler, nginx and backup and checks `/up`.
+- [x] `scripts/deploy.sh` locks the checkout, verifies a database dump before switching refs, and records the dump with both commit hashes. `--status` reports a failed attempt's record (nothing rolls back automatically, migrations may have run). A successful deploy clears the record; an older `--ref` needs `ALLOW_DOWNGRADE=1`. The script restarts scheduler, nginx and backup and checks `/up`.
 - [ ] GitHub: `production` environment and `deploy` label (mine).
 - [ ] Register a second runner on the homelab for this repo, labels `homelab,ledger` (mine).
 - [ ] Add the `ledger` case to `/usr/local/bin/deploy-app` on core-services (mine).
@@ -201,6 +201,7 @@ Order: codes, migration and parser; ingest and per-market stats with `MarketHome
 - [ ] Measure a player's full-scan SavedVariables file after two weeks of use: retained price rows, serialized size, and login/reload time. If that cost warrants reducing retention, compare the resulting hourly coverage and derived price history before changing the 150k cap or sampling frequency.
 - [ ] Import string: paste a real one, compare tooltip and panel with Positions, buy one item and see "since import" move (Phase 20).
 - [ ] Tooltip history: browse the AH, collect a sale mail, hover the item, Retail and Forever (Phase 20).
+- [ ] Under-vendor warning: the sell frame line on Retail (`CommoditiesSellFrame` / `ItemSellFrame`, `GetItem`, `GetUnitPrice`, below `PostButton`) and Classic/Forever (`AuctionFrameAuctions.priceType`, `BuyoutPrice`, `AuctionsStackSizeEntry`, `GetAuctionSellItemInfo` itemID); whether `PostItem` buyout is per unit; that the line does not overlap the frame (Under-vendor warning).
 - [ ] Gold: `PLAYER_MONEY` / `ACCOUNT_MONEY` timing, `C_Bank.FetchDepositedMoney(Enum.BankType.Account)`, Forever and Classic (Phase 21).
 
 **Code work**
@@ -280,6 +281,9 @@ TSM promo removed (file support, stock-mismatch warnings and disclaimers kept). 
 Addon 1.3.0 adds a full AH scan on Forever and Classic, available from the auction house button or `/wfl scan` every 15 minutes. It reads modern replicate results in chunks and captures the legacy getAll list before it can change. Both paths spread commodity classification and price writes across frames. The addon migrates flat prices to hourly buckets on login and trims whole buckets by age and count. Release the addon and the updated upload parser together. The parser continues to accept flat files and expands one hour at a time for SQLite or MariaDB writes.
 
 A synthetic two-week fixture with 14 daily 10,000-item scans occupied 4.90 MB flat and 4.76 MB bucketed. A separate 200,000-row parse and SQLite store used 223.2 MiB peak before the change, then 65.2 MiB flat and 63.0 MiB bucketed. See Open work for live-client measurements.
+
+### Under-vendor warning
+Addon 1.6.0 (`Vendor.lua`): warns when unit price x 0.95 is below the vendor sell price. A red line on the sell frame (Retail and legacy) while the price is too low, and a chat plus `UIErrorsFrame` warning after `PostCommodity`, `PostItem` or `PostAuction` (TSM posts included; once per item per 30 s). Read-only hooks: it cannot stop a post. Frame names unverified in game: see Open work.
 
 ### Tip jar
 `/donate` page (404 unless a method is set) with Venmo (`LEDGER_VENMO` and `public/venmo-qr.png`), GitHub Sponsors (`LEDGER_GITHUB_SPONSORS`) and Bitcoin (`LEDGER_BITCOIN_ADDRESS`). The shared footer links to the tip jar when any donation method is set, and to Discord when `LEDGER_DISCORD_URL` is set. The addon Support panel (`/wfl support`) offers copyable links and the Bitcoin address.
