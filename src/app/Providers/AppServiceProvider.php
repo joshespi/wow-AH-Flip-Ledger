@@ -11,6 +11,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Validation\Rules\Password;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -35,6 +36,9 @@ class AppServiceProvider extends ServiceProvider
             /** @var QueryBuilder $this */
             return is_array($game) ? $this->whereIn($column, $game) : $this->where($column, $game);
         });
+
+        // New passwords only (sign-up, reset, change); no uncompromised(): it calls a third party.
+        Password::defaults(fn () => Password::min(10)->mixedCase()->numbers());
 
         $this->rateLimiters();
 

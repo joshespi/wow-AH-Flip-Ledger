@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Models\Trade;
+use App\Models\Upload;
 use App\Models\User;
 use App\Support\Bulk;
 use App\Support\Game;
@@ -54,8 +56,13 @@ class ScoreboardService
         }
     }
 
-    /** Rebuilds every listed user; a failure skips that user only. Returns users rebuilt. */
-    public function rebuild(?int $now = null): int
+    /**
+     * Rebuilds the listed users; a failure skips that user only. Returns users rebuilt.
+     * Unless $all, a user with entries and no upload, trade or recipe change since their last
+     * build is skipped (a delete leaves no row to compare, so it calls markStale(); the daily $all
+     * run moves the 7d/30d windows).
+     */
+    public function rebuild(?int $now = null, bool $all = false): int
     {
         $now ??= time();
         $n = 0;
@@ -64,6 +71,10 @@ class ScoreboardService
         DB::table('scoreboard_entries')->whereNotIn('user_id', User::onScoreboard()->select('id'))->delete();
 
         foreach (User::onScoreboard()->lazyById() as $user) {
+            if (! $all && ! $this->stale($user)) {
+                continue;
+            }
+
             try {
                 $this->rebuildFor($user, $now);
                 $n++;
@@ -73,6 +84,41 @@ class ScoreboardService
         }
 
         return $n;
+    }
+
+    /**
+     * The next hourly build picks the user up: for deletes (trade, craft, recipe, undone upload),
+     * which leave nothing newer than computed_at for stale() to find. A no-op without entries.
+     */
+    public static function markStale(User $user): void
+    {
+        DB::table('scoreboard_entries')->ownedBy($user)->update(['computed_at' => Utc::sql(0)]);
+    }
+
+    /**
+     * The newest build time among board rows, or null. Rows markStale() flagged are skipped.
+     *
+     * @param  list<array{computed_at: string}>  $rows
+     */
+    public static function updatedAt(array $rows): ?string
+    {
+        $times = array_filter(array_column($rows, 'computed_at'), fn (string $t) => Utc::ts($t) > 0);
+
+        return $times === [] ? null : max($times);
+    }
+
+    /** No entries yet, or something that moves realized P/L changed after the last build. */
+    private function stale(User $user): bool
+    {
+        $built = DB::table('scoreboard_entries')->ownedBy($user)->min('computed_at');
+
+        if ($built === null) {
+            return true;
+        }
+
+        return Upload::ownedBy($user)->where('created_at', '>', $built)->exists()
+            || Trade::ownedBy($user)->where('updated_at', '>', $built)->exists()
+            || DB::table('recipes')->ownedBy($user)->where('updated_at', '>', $built)->exists();
     }
 
     /** One user's entries for each game they play and each period. */
@@ -97,7 +143,8 @@ class ScoreboardService
 
         foreach ($games as $game) {
             $events = $this->positions->realizedEvents($user, $game);
-            $sales = DB::table('tsm_sales')->ownedBy($user)->inGame($game)
+            // Auction sales only, as the ledger counts them.
+            $sales = LedgerEvents::auctionSales($user, $game)
                 ->where('sold_at', '<=', Utc::sql($now))
                 ->selectRaw(implode(', ', $sums), $bindings)
                 ->first();

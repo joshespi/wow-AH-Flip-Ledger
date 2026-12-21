@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Livewire\Crafts;
 use App\Livewire\Recipes;
 use App\Livewire\Trades;
 use App\Models\User;
@@ -170,7 +171,7 @@ class ItemNameLookupTest extends TestCase
     {
         $this->seedItem(100, 'Ore');
         $user = User::factory()->create();
-        $trade = app(TradesService::class)->add($user, 100, 1, 100, time() - 60, null);
+        $trade = app(TradesService::class)->add($user, 100, 1, 100, time() - 60, null, game: Game::RETAIL);
 
         Livewire::actingAs($user)->test(Trades::class)
             ->call('edit', $trade->id)->set('item', 'or')->assertSee('Suggested items');
@@ -195,7 +196,7 @@ class ItemNameLookupTest extends TestCase
         foreach (range(1, 5) as $i) {
             $this->seedItem(100 + $i, "Ore {$i}");
         }
-        $box = Livewire::actingAs(User::factory()->create())->test(Trades::class)
+        $box = Livewire::actingAs(User::factory()->create())->test(Crafts::class)
             ->set('ingredients', array_map(fn ($i) => ['item' => 'i:'.(100 + $i), 'qty' => '1', 'vendor' => false, 'price' => ''], range(1, 5)));
 
         DB::enableQueryLog();

@@ -10,6 +10,7 @@ use App\Models\Trade;
 use App\Models\User;
 use App\Models\WatchlistItem;
 use App\Services\TradesService;
+use App\Support\Game;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
@@ -143,7 +144,7 @@ class DemoTest extends TestCase
 
         $this->actingAs($user)->patch('/settings', ['timezone' => 'Asia/Tokyo', 'region' => 'us'])->assertSessionDoesntHaveErrors();
         $this->assertSame('Asia/Tokyo', $user->fresh()->timezone);
-        $this->assertNotNull(app(TradesService::class)->add($user, 100, 1, 1, time(), null));
+        $this->assertNotNull(app(TradesService::class)->add($user, 100, 1, 1, time(), null, game: Game::RETAIL));
     }
 
     public function test_is_demo_cannot_be_mass_assigned(): void

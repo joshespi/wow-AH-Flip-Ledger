@@ -15,11 +15,6 @@ class SetupTest extends TestCase
     use RefreshDatabase;
     use SeedsUserRows;
 
-    private function upload(User $user, string $status, ?string $error = null): void
-    {
-        $this->seedUpload($user, $status, ['error' => $error]);
-    }
-
     public function test_setup_page_links_to_the_addon_and_the_upload_step(): void
     {
         config(['ledger.addon.url' => 'https://example.test/addon']);
@@ -34,16 +29,16 @@ class SetupTest extends TestCase
     {
         $user = User::factory()->create();
         $other = User::factory()->create();
-        $this->upload($other, Upload::STATUS_OK);
+        $this->seedUpload($other, Upload::STATUS_OK);
 
         Livewire::actingAs($user)->test(SetupProgress::class)
             ->assertSee('Waiting for your first upload')->assertSeeHtml('wire:poll.visible.3s');
 
-        $this->upload($user, Upload::STATUS_FAILED, 'Not a TSM file');
+        $this->seedUpload($user, Upload::STATUS_FAILED, ['error' => 'Not a TSM file']);
 
         Livewire::actingAs($user)->test(SetupProgress::class)->assertSee('Not a TSM file')->assertSee('Waiting');
 
-        $this->upload($user, Upload::STATUS_OK);
+        $this->seedUpload($user, Upload::STATUS_OK);
 
         Livewire::actingAs($user)->test(SetupProgress::class)
             ->assertSee('First upload received')->assertDontSeeHtml('wire:poll');

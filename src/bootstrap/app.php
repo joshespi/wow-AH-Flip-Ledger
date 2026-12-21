@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\BlockWhenImpersonating;
 use App\Http\Middleware\EnsureAdmin;
+use App\Http\Middleware\FlushLedgerCache;
 use App\Http\Middleware\ForceHttps;
 use App\Http\Middleware\ReadOnlySession;
 use App\Http\Middleware\RecordActivity;
@@ -33,7 +34,9 @@ return Application::configure(basePath: dirname(__DIR__))
         // Tells the admins when fetching or backups go wrong (idle for what is not set up).
         $schedule->command('health:check')->everyThirtyMinutes()->onOneServer()->withoutOverlapping(20);
         $schedule->command('prices:prune')->dailyAt('03:30')->onOneServer()->withoutOverlapping(60);
+        // Hourly: only users with changes. Daily just after 00:00 UTC: everyone, so the 7d/30d windows slide.
         $schedule->command('scoreboard:build')->hourlyAt(40)->onOneServer()->withoutOverlapping(30);
+        $schedule->command('scoreboard:build --all')->dailyAt('00:05')->timezone('UTC')->onOneServer()->withoutOverlapping(30);
         $schedule->command('stats:prune')->dailyAt('03:45')->onOneServer()->withoutOverlapping(10);
     })
     ->withMiddleware(function (Middleware $middleware): void {
@@ -57,7 +60,13 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // The demo account and impersonating admins can only read.
         // Web requests count as activity.
-        $middleware->web(append: [ReadOnlySession::class, RecordActivity::class]);
+        // A write's ledger cache bump lands before the response leaves (terminate is too late under php-fpm).
+        $middleware->web(append: [ReadOnlySession::class, RecordActivity::class, FlushLedgerCache::class]);
+
+        // auth.session in the web group (Livewire updates included): a session or remember-me
+        // cookie made before a password change is signed out. Sessions without the stored hash
+        // (made before this was on) get it on their next request instead of being signed out.
+        $middleware->authenticateSessions();
 
         // After TrustProxies/TrustHosts, so the scheme and host it judges are the real ones.
         $middleware->append(ForceHttps::class);

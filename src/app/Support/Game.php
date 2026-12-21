@@ -2,6 +2,10 @@
 
 namespace App\Support;
 
+use App\Support\Market\BlizzardMarket;
+use App\Support\Market\MarketSource;
+use App\Support\Market\ScanMarket;
+
 /**
  * The WoW economies a user can have data for. Each is separate: Forever (`_forever_`) and Classic
  * (`_classic_`) rows never mix into the retail ledger. `ALL` is a view over every enabled game,
@@ -104,12 +108,12 @@ final class Game
     }
 
     /**
-     * Whether the game is backed by the shared item catalog and Blizzard's price feed (retail
-     * only): the others get no market stats and never name items in the catalog.
+     * Where the game's market data comes from: Blizzard's feed and the shared catalog (Retail), or
+     * the user's own addon scans and names (the others).
      */
-    public static function hasMarket(string $game): bool
+    public static function market(string $game): MarketSource
     {
-        return $game === self::RETAIL;
+        return $game === self::RETAIL ? new BlizzardMarket : new ScanMarket($game);
     }
 
     /**

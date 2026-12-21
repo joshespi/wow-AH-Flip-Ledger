@@ -23,6 +23,12 @@ final class Stats
      */
     public static function mean(array $values): int
     {
-        return intdiv(array_sum($values) + intdiv(count($values), 2), count($values));
+        return self::meanOf(array_sum($values), count($values));
+    }
+
+    /** mean() from a sum and a count already taken (in SQL), rounded half up. */
+    public static function meanOf(int $sum, int $count): int
+    {
+        return intdiv($sum + intdiv($count, 2), $count);
     }
 }

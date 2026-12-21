@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Services\ItemDetailService;
 use App\Services\PositionsService;
 use App\Services\TradesService;
+use App\Support\Game;
 use App\Support\Utc;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -25,7 +26,7 @@ class ItemDetailTest extends TestCase
     {
         $this->seedItem(100, 'Practically Pork');
 
-        return User::factory()->create(['timezone' => 'UTC']);
+        return $this->utcUser();
     }
 
     private function sale(User $user, int $at, int $qty, int $unit, int $item = 100): void
@@ -45,15 +46,15 @@ class ItemDetailTest extends TestCase
     {
         $user = $this->user();
         $trades = app(TradesService::class);
-        $trades->add($user, 100, 100, 100_000, self::T, null);          // 1000/unit
-        $trades->add($user, 100, 100, 200_000, self::T + 100, null);    // 2000/unit -> avg 1500
+        $trades->add($user, 100, 100, 100_000, self::T, null, game: Game::RETAIL);          // 1000/unit
+        $trades->add($user, 100, 100, 200_000, self::T + 100, null, game: Game::RETAIL);    // 2000/unit -> avg 1500
         $this->sale($user, self::T - 50, 10, 999);                      // before first buy: untracked
         $this->sale($user, self::T + 200, 50, 2000);                    // sells 50 @ avg 1500
         $this->sale($user, self::T + 300, 400, 2000);                   // only 150 held: 250 own stock
         $this->listing('tsm_expired', $user, self::T + 250, 5);
         $this->listing('tsm_cancelled', $user, self::T + 260, 7);
 
-        $d = app(ItemDetailService::class)->forUser($user, 100);
+        $d = app(ItemDetailService::class)->forUser($user, 100, game: Game::RETAIL);
 
         // Newest first.
         $this->assertSame(['sale', 'cancelled', 'expired', 'sale', 'buy', 'buy', 'sale'], array_column($d['timeline'], 'kind'));
@@ -65,14 +66,14 @@ class ItemDetailTest extends TestCase
     {
         $user = $this->user();
         $trades = app(TradesService::class);
-        $trades->add($user, 100, 100, 100_000, self::T, null);
-        $trades->add($user, 100, 100, 200_000, self::T + 100, null);
+        $trades->add($user, 100, 100, 100_000, self::T, null, game: Game::RETAIL);
+        $trades->add($user, 100, 100, 200_000, self::T + 100, null, game: Game::RETAIL);
         $this->sale($user, self::T - 50, 10, 999);
         $this->sale($user, self::T + 200, 50, 2000);
         $this->sale($user, self::T + 300, 400, 2000);
 
-        $d = app(ItemDetailService::class)->forUser($user, 100);
-        $row = collect(app(PositionsService::class)->forUser($user)->positions)->firstWhere('itemId', 100);
+        $d = app(ItemDetailService::class)->forUser($user, 100, game: Game::RETAIL);
+        $row = collect(app(PositionsService::class)->forUser($user, game: Game::RETAIL)->positions)->firstWhere('itemId', 100);
 
         $this->assertSame($row->held, $d['position']['held']);
         $this->assertSame($row->realized, $d['position']['realized']);
@@ -84,16 +85,33 @@ class ItemDetailTest extends TestCase
         $this->assertSame([false, true, true, true, true], array_column(array_reverse($d['timeline']), 'tracked'));
     }
 
+    public function test_same_second_sales_replay_in_the_ledgers_order(): void
+    {
+        $user = $this->user();
+        app(TradesService::class)->add($user, 100, 10, 10_000, self::T, null, game: Game::RETAIL);
+        // Together they exceed what is held; inserted larger first, the ledger takes the smaller first.
+        $this->sale($user, self::T + 100, 8, 2000);
+        $this->sale($user, self::T + 100, 4, 1000);
+
+        $d = app(ItemDetailService::class)->forUser($user, 100, game: Game::RETAIL);
+        $row = collect(app(PositionsService::class)->forUser($user, game: Game::RETAIL)->positions)->firstWhere('itemId', 100);
+
+        $this->assertSame(0, $row->held);
+        $this->assertSame($row->held, $d['position']['held']);
+        $this->assertSame($row->realized, $d['position']['realized']);
+        $this->assertSame(2, $d['position']['own_qty']);
+    }
+
     public function test_adjustments_agree_with_the_ledger_service(): void
     {
         $user = $this->user();
         $trades = app(TradesService::class);
-        $trades->add($user, 100, 100, 100_000, self::T, null);
+        $trades->add($user, 100, 100, 100_000, self::T, null, game: Game::RETAIL);
         $this->sale($user, self::T + 200, 40, 2000);
-        $trades->adjust($user, 100, 30, self::T + 300);
+        $trades->adjust($user, 100, 30, self::T + 300, null, game: Game::RETAIL);
 
-        $d = app(ItemDetailService::class)->forUser($user, 100);
-        $row = collect(app(PositionsService::class)->forUser($user)->positions)->firstWhere('itemId', 100);
+        $d = app(ItemDetailService::class)->forUser($user, 100, game: Game::RETAIL);
+        $row = collect(app(PositionsService::class)->forUser($user, game: Game::RETAIL)->positions)->firstWhere('itemId', 100);
 
         $this->assertSame(30, $row->held);
         $this->assertSame($row->held, $d['position']['held']);
@@ -106,12 +124,12 @@ class ItemDetailTest extends TestCase
     {
         $user = $this->user();
         $trades = app(TradesService::class);
-        $trades->add($user, 100, 100, 100_000, self::T, null);
+        $trades->add($user, 100, 100, 100_000, self::T, null, game: Game::RETAIL);
         $this->sale($user, self::T + 200, 40, 2000);
-        $trades->correctHeld($user, 100, 30, 'writeoff');
+        $trades->correctHeld($user, 100, 30, 'writeoff', null, game: Game::RETAIL);
 
-        $d = app(ItemDetailService::class)->forUser($user, 100);
-        $row = collect(app(PositionsService::class)->forUser($user)->positions)->firstWhere('itemId', 100);
+        $d = app(ItemDetailService::class)->forUser($user, 100, game: Game::RETAIL);
+        $row = collect(app(PositionsService::class)->forUser($user, game: Game::RETAIL)->positions)->firstWhere('itemId', 100);
 
         $this->assertSame(30, $row->held);
         $this->assertSame(40_000 - 30_000, $row->realized);
@@ -125,11 +143,11 @@ class ItemDetailTest extends TestCase
     {
         $user = $this->user();
         $trades = app(TradesService::class);
-        $trades->add($user, 100, 100, 100_000, self::T, null);
-        $trades->add($user, 100, 100, 200_000, self::T + 100, null);
+        $trades->add($user, 100, 100, 100_000, self::T, null, game: Game::RETAIL);
+        $trades->add($user, 100, 100, 200_000, self::T + 100, null, game: Game::RETAIL);
         $this->sale($user, self::T + 200, 50, 2000);
 
-        $d = app(ItemDetailService::class)->forUser($user, 100);
+        $d = app(ItemDetailService::class)->forUser($user, 100, game: Game::RETAIL);
 
         $this->assertSame([100, 200, 150], array_column($d['steps'], 'held'));
         $this->assertEqualsWithDelta(1500.0, $d['steps'][1]['avg'], 0.001);
@@ -147,7 +165,7 @@ class ItemDetailTest extends TestCase
             $this->seedDaily(100, $day, $median, $min, samples: 24);
         }
 
-        $d = app(ItemDetailService::class)->forUser($user, 100);
+        $d = app(ItemDetailService::class)->forUser($user, 100, game: Game::RETAIL);
 
         $this->assertSame(700, $d['market']['floor']);
         $this->assertFalse($d['market']['ready']);
@@ -169,7 +187,7 @@ class ItemDetailTest extends TestCase
     {
         $user = $this->user();
         $other = User::factory()->create();
-        app(TradesService::class)->add($user, 100, 5, 5000, self::T, null);
+        app(TradesService::class)->add($user, 100, 5, 5000, self::T, null, game: Game::RETAIL);
         $this->sale($other, self::T + 10, 7, 4321);
         $this->listing('tsm_expired', $other, self::T + 20, 3);
 
@@ -179,7 +197,7 @@ class ItemDetailTest extends TestCase
     public function test_page_renders_with_a_full_history_and_prices(): void
     {
         $user = $this->user();
-        app(TradesService::class)->add($user, 100, 100, 100_000, self::T, null);
+        app(TradesService::class)->add($user, 100, 100, 100_000, self::T, null, game: Game::RETAIL);
         $this->sale($user, self::T + 200, 50, 2000);
         $this->listing('tsm_cancelled', $user, self::T + 260, 7);
         $this->seedStats([100 => ['floor' => 700, 'recent' => 800, 'typical' => 1000, 'hist60' => 900, 'sold' => 40, 'days' => 20]]);
@@ -190,7 +208,7 @@ class ItemDetailTest extends TestCase
     public function test_other_screens_link_to_the_item(): void
     {
         $user = $this->user();
-        app(TradesService::class)->add($user, 100, 5, 5000, self::T, null);
+        app(TradesService::class)->add($user, 100, 5, 5000, self::T, null, game: Game::RETAIL);
 
         $this->actingAs($user)->get('/trades')->assertSee(route('items.show', 100), false);
         $this->get('/positions')->assertSee(route('items.show', 100), false);
@@ -199,15 +217,15 @@ class ItemDetailTest extends TestCase
     public function test_a_lost_deposit_is_a_loss_row_and_agrees_with_the_ledger(): void
     {
         $user = $this->user();
-        app(TradesService::class)->add($user, 100, 100, 100_000, self::T, null);
+        app(TradesService::class)->add($user, 100, 100, 100_000, self::T, null, game: Game::RETAIL);
         $this->sale($user, self::T + 200, 50, 2000);
         DB::table('ah_deposits')->insert([
             ['user_id' => $user->id, 'realm' => 'R', 'item_id' => 100, 'qty' => 10, 'lost_copper' => 1500, 'at' => Utc::sql(self::T + 300), 'dedupe_key' => sha1('a')],
             ['user_id' => $user->id, 'realm' => 'R', 'item_id' => 100, 'qty' => 10, 'lost_copper' => 999, 'at' => Utc::sql(self::T - 10), 'dedupe_key' => sha1('b')],
         ]);
 
-        $d = app(ItemDetailService::class)->forUser($user, 100);
-        $row = collect(app(PositionsService::class)->forUser($user)->positions)->firstWhere('itemId', 100);
+        $d = app(ItemDetailService::class)->forUser($user, 100, game: Game::RETAIL);
+        $row = collect(app(PositionsService::class)->forUser($user, game: Game::RETAIL)->positions)->firstWhere('itemId', 100);
 
         $this->assertSame(['deposit', 'sale', 'buy', 'deposit'], array_column($d['timeline'], 'kind'));
         $this->assertSame([-1500, 50_000, null, null], array_column($d['timeline'], 'pnl'));
@@ -227,7 +245,7 @@ class ItemDetailTest extends TestCase
         $units = (int) $rows->sum('qty');
         $net = (int) $rows->sum(fn ($r) => $r->qty * $r->unit_price_copper); // stored after the cut
 
-        $r = app(ItemDetailService::class)->forUser($user, 100)['sale_range'];
+        $r = app(ItemDetailService::class)->forUser($user, 100, game: Game::RETAIL)['sale_range'];
 
         $this->assertSame((int) $rows->max('unit_price_copper'), $r['high']);
         $this->assertSame((int) $rows->min('unit_price_copper'), $r['low']);
@@ -241,9 +259,9 @@ class ItemDetailTest extends TestCase
     public function test_no_sales_means_no_range(): void
     {
         $user = $this->user();
-        app(TradesService::class)->add($user, 100, 10, 10_000, self::T, null);
+        app(TradesService::class)->add($user, 100, 10, 10_000, self::T, null, game: Game::RETAIL);
 
-        $this->assertNull(app(ItemDetailService::class)->forUser($user, 100)['sale_range']);
+        $this->assertNull(app(ItemDetailService::class)->forUser($user, 100, game: Game::RETAIL)['sale_range']);
         $this->actingAs($user)->get('/items/100')->assertOk()->assertDontSee('Highest sale');
     }
 
@@ -256,7 +274,7 @@ class ItemDetailTest extends TestCase
         $this->listing('tsm_expired', $user, self::T + 100, 900);
         $this->listing('tsm_expired', $user, self::T + 200, 1);
 
-        $d = app(ItemDetailService::class)->forUser($user, 100);
+        $d = app(ItemDetailService::class)->forUser($user, 100, game: Game::RETAIL);
 
         $this->assertSame(['count' => 2, 'sold' => true], $d['expired_after_sale']);
         $this->actingAs($user)->get('/items/100')->assertOk()->assertSee('Expired since last sale');
@@ -268,12 +286,12 @@ class ItemDetailTest extends TestCase
         $this->listing('tsm_expired', $user, self::T, 20);
         $this->listing('tsm_expired', $user, self::T + 10, 20);
 
-        $this->assertSame(['count' => 2, 'sold' => false], app(ItemDetailService::class)->forUser($user, 100)['expired_after_sale']);
+        $this->assertSame(['count' => 2, 'sold' => false], app(ItemDetailService::class)->forUser($user, 100, game: Game::RETAIL)['expired_after_sale']);
         $this->actingAs($user)->get('/items/100')->assertOk()->assertSee('Expired, never sold');
 
         $this->sale($user, self::T + 500, 1, 100);
 
-        $this->assertSame(0, app(ItemDetailService::class)->forUser($user, 100)['expired_after_sale']['count']);
+        $this->assertSame(0, app(ItemDetailService::class)->forUser($user, 100, game: Game::RETAIL)['expired_after_sale']['count']);
         $this->get('/items/100')->assertOk()->assertDontSee('Expired since last sale')->assertDontSee('never sold');
     }
 
@@ -282,7 +300,7 @@ class ItemDetailTest extends TestCase
         $user = $this->user();
         $this->sale($user, self::T, 1, 1000);
 
-        $this->assertSame(['count' => 0, 'sold' => true], app(ItemDetailService::class)->forUser($user, 100)['expired_after_sale']);
+        $this->assertSame(['count' => 0, 'sold' => true], app(ItemDetailService::class)->forUser($user, 100, game: Game::RETAIL)['expired_after_sale']);
     }
 
     public function test_expired_count_uses_history_beyond_the_timeline_cap(): void
@@ -298,10 +316,39 @@ class ItemDetailTest extends TestCase
         $this->seedExpired($user, 100, self::T + 2);
         $this->seedExpired($user, 100, self::T + 3);
 
-        $d = app(ItemDetailService::class)->forUser($user, 100);
+        $d = app(ItemDetailService::class)->forUser($user, 100, game: Game::RETAIL);
 
         $this->assertSame(['count' => 1, 'sold' => true], $d['expired_after_sale']);
-        $this->assertSame(10_000, $d['timeline_total']);
+        // Every row is replayed; only the rows shown are capped.
+        $this->assertSame(10_003, $d['timeline_total']);
         $this->assertCount(ItemDetailService::TIMELINE_ROWS, $d['timeline']);
+    }
+
+    public function test_a_busy_item_replays_every_row_and_shows_the_newest(): void
+    {
+        $user = $this->user();
+        $trades = app(TradesService::class);
+        $trades->add($user, 100, 1000, 1_000_000, self::T, null, game: Game::RETAIL);
+        $n = ItemDetailService::TIMELINE_ROWS * 3;
+
+        for ($i = 1; $i <= $n; $i++) {
+            $this->sale($user, self::T + $i, 2, 1000 + $i);
+        }
+
+        $trades->add($user, 100, 10, 30_000, self::T + $n + 1, null, game: Game::RETAIL);
+        $this->sale($user, self::T + $n + 2, 5, 9000);
+
+        $d = app(ItemDetailService::class)->forUser($user, 100, game: Game::RETAIL);
+        $row = collect(app(PositionsService::class)->forUser($user, game: Game::RETAIL)->positions)->firstWhere('itemId', 100);
+
+        $this->assertSame($n + 3, $d['timeline_total']);
+        $this->assertCount(ItemDetailService::TIMELINE_ROWS, $d['timeline']);
+        $this->assertSame(['sale', 'buy', 'sale'], array_column(array_slice($d['timeline'], 0, 3), 'kind'), 'newest first');
+        $this->assertSame(self::T + $n + 2, $d['timeline'][0]['ts']);
+        $this->assertSame([$row->held, $row->realized], [$d['position']['held'], $d['position']['realized']]);
+        $this->assertSame(1000 - 2 * $n + 10 - 5, $d['position']['held']);
+        $this->assertCount($n + 1, $d['sales']);
+        $this->assertCount($n + 3, $d['steps']);
+        $this->assertSame(9000, $d['sale_range']['high']);
     }
 }

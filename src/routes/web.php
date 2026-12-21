@@ -53,7 +53,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::get('/uploads', [UploadController::class, 'index'])->name('uploads.index');
     Route::post('/uploads', [UploadController::class, 'store'])->middleware('throttle:manual-upload')->name('uploads.store');
-    Route::delete('/uploads/{upload}', [UploadController::class, 'destroy'])->name('uploads.destroy');
+    Route::delete('/uploads/{upload}', [UploadController::class, 'destroy'])->whereNumber('upload')->name('uploads.destroy');
 
     Route::patch('/profile/scoreboard', [ProfileController::class, 'updateScoreboard'])->middleware('throttle:10,60')->name('profile.scoreboard');
 

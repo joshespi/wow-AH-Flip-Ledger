@@ -7,6 +7,7 @@ use App\Services\PositionRow;
 use App\Services\PositionsService;
 use App\Services\TradesImportService;
 use App\Services\TradesService;
+use App\Support\Game;
 use App\Support\Money;
 use App\Support\Utc;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -28,7 +29,7 @@ class PositionsServiceTest extends TestCase
     {
         $rows = [];
 
-        foreach (app(PositionsService::class)->forUser($user)->positions as $p) {
+        foreach (app(PositionsService::class)->forUser($user, game: Game::RETAIL)->positions as $p) {
             $rows[$p->itemId] = $p;
         }
 
@@ -37,7 +38,7 @@ class PositionsServiceTest extends TestCase
 
     public function test_a_user_with_no_trades_gets_an_empty_portfolio(): void
     {
-        $p = app(PositionsService::class)->forUser(User::factory()->create());
+        $p = app(PositionsService::class)->forUser(User::factory()->create(), game: Game::RETAIL);
 
         $this->assertTrue($p->isEmpty());
         $this->assertSame([], $p->recent);
@@ -49,7 +50,7 @@ class PositionsServiceTest extends TestCase
     {
         $user = $this->fixtureUser();
 
-        $s = app(PositionsService::class)->forUser($user)->summary;
+        $s = app(PositionsService::class)->forUser($user, game: Game::RETAIL)->summary;
 
         $this->assertSame('6,496g 53s 80c', Money::fmt($s['realized']));
         $this->assertSame('46,521g 26s 64c', Money::fmt($s['stock_cost']));
@@ -120,7 +121,7 @@ class PositionsServiceTest extends TestCase
     {
         $user = $this->fixtureUser();
 
-        $order = array_map(fn (PositionRow $p) => $p->itemId, app(PositionsService::class)->forUser($user)->positions);
+        $order = array_map(fn (PositionRow $p) => $p->itemId, app(PositionsService::class)->forUser($user, game: Game::RETAIL)->positions);
 
         $this->assertSame(self::SHIMMERSIREN, $order[0]);
         $this->assertSame(self::PORK, $order[1]);
@@ -207,7 +208,7 @@ class PositionsServiceTest extends TestCase
         $this->assertNull($root->unrealized);
         $this->assertFalse($root->statsReady);
 
-        $s = app(PositionsService::class)->forUser($user)->summary;
+        $s = app(PositionsService::class)->forUser($user, game: Game::RETAIL)->summary;
         $this->assertSame(1, $s['unpriced_items']);
     }
 
@@ -228,7 +229,7 @@ class PositionsServiceTest extends TestCase
     {
         $user = $this->fixtureUser(prices: true);
 
-        $portfolio = app(PositionsService::class)->forUser($user);
+        $portfolio = app(PositionsService::class)->forUser($user, game: Game::RETAIL);
         $rows = $this->rows($user);
 
         // 1000 x 330,000 x 0.95
@@ -273,12 +274,12 @@ class PositionsServiceTest extends TestCase
     {
         $user = $this->fixtureUser();
 
-        $c = app(PositionsService::class)->forUser($user)->concentration;
+        $c = app(PositionsService::class)->forUser($user, game: Game::RETAIL)->concentration;
         $this->assertSame('Shimmersiren', $c['name']);
         $this->assertEqualsWithDelta(64.7, $c['pct'], 0.1);
 
         config(['ledger.positions.concentration_pct' => 70]);
-        $this->assertNull(app(PositionsService::class)->forUser($user)->concentration);
+        $this->assertNull(app(PositionsService::class)->forUser($user, game: Game::RETAIL)->concentration);
     }
 
     public function test_items_sharing_a_name_are_told_apart_by_id(): void
@@ -315,12 +316,30 @@ class PositionsServiceTest extends TestCase
         $this->seedSale($user, 5, 3, 100, '2026-10-21 09:00:00');
         $this->seedSale($user, 5, 9, 100, '2026-10-22 09:00:00', source: 'Vendor');
 
-        $recent = app(PositionsService::class)->forUser($user)->recent;
+        $recent = app(PositionsService::class)->forUser($user, game: Game::RETAIL)->recent;
 
         $this->assertSame(['sale', 'sale', 'buy'], array_column($recent, 'type'));
         $this->assertSame([3, 2, 100], array_column($recent, 'qty'));
         // sales: qty x unit (after the cut); the buy: the lot total
         $this->assertSame([300, 200, 10_000], array_column($recent, 'total'));
+    }
+
+    public function test_only_auction_sales_move_held_stock_and_realized_pnl(): void
+    {
+        $user = User::factory()->create();
+        $this->seedItem(5, 'Thing');
+        $this->importTrades($user, [[5, 100]], '2026-10-20T12:00:00Z');
+        $this->seedSale($user, 5, 10, 300, '2026-10-21 09:00:00');
+        $this->seedSale($user, 5, 9, 900, '2026-10-21 10:00:00', source: 'Vendor');
+        $this->seedSale($user, 5, 7, 900, '2026-10-21 11:00:00', source: 'Mail');
+
+        $portfolio = app(PositionsService::class)->forUser($user, game: Game::RETAIL);
+        $p = $this->rows($user)[5];
+
+        $this->assertSame(90, $p->held);
+        // 10 sold at 300 against a 100 average.
+        $this->assertSame(2_000, $p->realized);
+        $this->assertSame(2_000, $portfolio->summary['realized']);
     }
 
     public function test_one_users_ledger_never_includes_anothers_trades_or_sales(): void
@@ -329,7 +348,7 @@ class PositionsServiceTest extends TestCase
         $bob = User::factory()->create();
         $this->loadLedgerFixture($alice);
 
-        $this->assertTrue(app(PositionsService::class)->forUser($bob)->isEmpty());
+        $this->assertTrue(app(PositionsService::class)->forUser($bob, game: Game::RETAIL)->isEmpty());
 
         $this->importTrades($bob, [[self::PORK, 1]]);
         $pork = $this->rows($bob)[self::PORK];
@@ -361,23 +380,23 @@ class PositionsServiceTest extends TestCase
             $csv .= "{$at},i:{$id},{$qty},".($qty * 100).'c,'."\n";
         }
 
-        app(TradesImportService::class)->import($user, $csv);
+        app(TradesImportService::class)->import($user, $csv, game: Game::RETAIL);
     }
 
     public function test_lost_deposits_lower_realized_pl_and_are_reported(): void
     {
         $user = User::factory()->create();
         $this->seedItem(100, 'Practically Pork');
-        app(TradesService::class)->add($user, 100, 100, 100_000, 1_791_823_860, null);
+        app(TradesService::class)->add($user, 100, 100, 100_000, 1_791_823_860, null, game: Game::RETAIL);
         DB::table('ah_deposits')->insert([
             'user_id' => $user->id, 'realm' => 'R', 'item_id' => 100, 'qty' => 10, 'lost_copper' => 1500,
             'at' => Utc::sql(1_791_823_900), 'dedupe_key' => sha1('a'),
         ]);
 
-        $p = app(PositionsService::class)->forUser($user);
+        $p = app(PositionsService::class)->forUser($user, game: Game::RETAIL);
 
         $this->assertSame(-1500, $p->summary['realized']);
         $this->assertSame(1500, $p->summary['deposits_lost']);
-        $this->assertSame(-1500, array_sum(array_column(app(PositionsService::class)->realizedEvents($user), 1)));
+        $this->assertSame(-1500, array_sum(array_column(app(PositionsService::class)->realizedEvents($user, game: Game::RETAIL), 1)));
     }
 }

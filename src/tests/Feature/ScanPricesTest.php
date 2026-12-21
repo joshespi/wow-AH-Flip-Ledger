@@ -64,7 +64,7 @@ class ScanPricesTest extends TestCase
 
     private function ingestAs(User $user, array $prices): void
     {
-        app(IngestService::class)->ingest($user, AddonFile::make(prices: $prices, interface: 16001), 'manual', self::T + 10 * self::DAY, game: Game::FOREVER);
+        app(IngestService::class)->ingest($user, AddonFile::make(prices: $prices, interface: 16001), self::T + 10 * self::DAY, game: Game::FOREVER);
     }
 
     public function test_the_parser_reads_price_scans_and_skips_malformed_ones(): void
@@ -114,7 +114,7 @@ class ScanPricesTest extends TestCase
             },
             ["interface"] = 16001,
             }
-            LUA, 'manual', self::T + 10 * self::DAY, game: Game::FOREVER);
+            LUA, self::T + 10 * self::DAY, game: Game::FOREVER);
 
         $this->assertSame(['seen' => 2], $upload->counts['prices']);
         $rows = DB::table('scan_prices')->orderBy('taken_at')->get();
@@ -278,16 +278,16 @@ class ScanPricesTest extends TestCase
         $this->get(route('scan.index', ['mode' => 'volume', 'minSold' => 10]))->assertOk()
             ->assertSee('Item #2770')->assertDontSee('Retail catalog name')->assertDontSee('Fast sellers');
         $scan = app(ScanService::class);
-        $rows = $scan->scan($this->user->fresh());
+        $rows = $scan->scan($this->user->fresh(), Game::FOREVER);
         $this->assertCount(1, $rows);
-        $this->assertCount(1, $scan->scan($this->user->fresh(), minSoldPerDay: 10), 'no sold/day here: the filter is ignored');
+        $this->assertCount(1, $scan->scan($this->user->fresh(), Game::FOREVER, minSoldPerDay: 10), 'no sold/day here: the filter is ignored');
         $this->assertSame(90, $rows[0]['floor']);
         $this->assertSame([150, 90], $rows[0]['spark']);
 
         $this->post(route('game.switch'), ['game' => Game::CLASSIC]);
         $this->get(route('scan.index'))->assertOk()->assertSee('1 of 2 days collected');
         $this->addon([], prices: [$this->scan(24, 350)], game: Game::CLASSIC);
-        $this->assertSame([400, 350], $scan->scan($this->user->fresh())[0]['spark']);
+        $this->assertSame([400, 350], $scan->scan($this->user->fresh(), Game::CLASSIC)[0]['spark']);
     }
 
     public function test_forever_scan_has_no_watchlist_and_ranks_its_own_winners(): void
@@ -304,8 +304,8 @@ class ScanPricesTest extends TestCase
         }
 
         $scan = app(ScanService::class);
-        $this->assertCount(2, $scan->scan($this->user));
-        $this->assertSame([self::ITEM], array_column($scan->scan($this->user, mode: 'winners'), 'item_id'));
+        $this->assertCount(2, $scan->scan($this->user, Game::FOREVER));
+        $this->assertSame([self::ITEM], array_column($scan->scan($this->user, Game::FOREVER, mode: 'winners'), 'item_id'));
 
         Livewire::actingAs($this->user)->test(Scan::class)
             ->assertSee('Item #2770')->assertDontSeeHtml('wire:click="add(')->assertDontSee('Sold / day')->assertDontSee('Min sold / day')
@@ -345,7 +345,8 @@ class ScanPricesTest extends TestCase
         $lines = array_values(array_filter(explode("\n", str_replace("\r", '', $csv))));
         $this->assertSame('time,item,item_name,lowest_unit_price_copper,quantity,listings,region,game,scanned_at', $lines[0]);
         $this->assertCount(2, $lines, 'only this user\'s scan');
-        $this->assertSame(['i:2770', 'Copper Ore', '150', '40', '2', 'us', 'forever'], array_slice(str_getcsv($lines[1]), 1, 7));
+        // A Forever scan never takes the retail catalog name; this user has no Forever name for it.
+        $this->assertSame(['i:2770', '', '150', '40', '2', 'us', 'forever'], array_slice(str_getcsv($lines[1]), 1, 7));
         $this->assertNotSame('', str_getcsv($lines[1])[8], 'the scan time');
 
         $this->user->delete();
@@ -372,7 +373,7 @@ class ScanPricesTest extends TestCase
         $this->assertNotNull($row->valueAtFloor);
         $this->assertNotNull($portfolio->summary['unrealized']);
         $this->assertFalse($row->statsReady, 'one day of data is still collecting');
-        $this->assertTrue(app(PositionsService::class)->forUser($this->user)->isEmpty(), 'Retail is untouched');
+        $this->assertTrue(app(PositionsService::class)->forUser($this->user, game: Game::RETAIL)->isEmpty(), 'Retail is untouched');
     }
 
     public function test_the_item_page_charts_scans(): void
@@ -416,7 +417,7 @@ class ScanPricesTest extends TestCase
         $chart = array_column(array_filter(app(ItemDetailService::class)->forUser($this->user, self::ITEM, Game::FOREVER)['daily'],
             fn (array $p) => ! isset($p['live'])), 'median');
         $this->actingAs($this->user)->post(route('game.switch'), ['game' => Game::FOREVER]);
-        $spark = app(ScanService::class)->scan($this->user->fresh())[0]['spark'];
+        $spark = app(ScanService::class)->scan($this->user->fresh(), Game::FOREVER)[0]['spark'];
         $stat = $this->stat();
 
         $this->assertSame($daily, $chart);
@@ -430,7 +431,7 @@ class ScanPricesTest extends TestCase
         $this->addon([], prices: [$this->scan(5, 150)], game: Game::FOREVER);
 
         $forever = Freshness::for($this->user, Game::FOREVER);
-        $retail = Freshness::for($this->user);
+        $retail = Freshness::for($this->user, Game::RETAIL);
 
         $this->assertSame(intdiv(self::T + 5 * Utc::HOUR + 120, Utc::HOUR) * Utc::HOUR, $forever->pricesAt, 'the scan, cut to its hour');
         $this->assertTrue($forever->scans);

@@ -8,6 +8,7 @@ use App\Services\TsmData;
 use App\Services\TsmParser;
 use App\Support\Bounds;
 use App\Support\ItemName;
+use App\Support\LedgerInput;
 use App\Support\Money;
 use DateTimeZone;
 use PHPUnit\Framework\TestCase;
@@ -146,11 +147,9 @@ class LedgerServiceTest extends TestCase
             ['ts' => 300, 'item' => 1, 'qty' => 30, 'cost' => 45_000, 'correction' => 'vendor'],   // 1,500 each vs 1,000 cost
             ['ts' => 400, 'item' => 1, 'qty' => 140, 'cost' => 210_000, 'correction' => 'vendor'], // 70 held: only their share of the gold counts
         ];
-        $seen = [];
-
-        $out = (new LedgerService)->buildFromSales($trades, [], function (int $ts, int $pnl) use (&$seen): void {
-            $seen[] = [$ts, $pnl];
-        })[1];
+        $result = (new LedgerService)->run(new LedgerInput($trades, pnlEvents: true));
+        $out = $result->items[1];
+        $seen = $result->pnlEvents;
 
         $this->assertSame(0, $out['inv']);
         $this->assertSame(0, $out['cost']);
@@ -231,8 +230,7 @@ class LedgerServiceTest extends TestCase
 
     public function test_a_craft_using_an_ingredient_before_its_first_buy_is_short_of_all_of_it(): void
     {
-        $shortages = null;
-        $out = (new LedgerService)->buildFromSales(
+        $result = (new LedgerService)->run(new LedgerInput(
             [['ts' => 100, 'item' => 1, 'qty' => 10, 'cost' => 1000]],
             [],
             crafts: [
@@ -240,8 +238,9 @@ class LedgerServiceTest extends TestCase
                 ['ts' => 50, 'item' => 3, 'qty' => 2, 'craft' => 7, 'kind' => 'out'],  // never bought
                 ['ts' => 50, 'item' => 2, 'qty' => 1, 'craft' => 7, 'kind' => 'in'],
             ],
-            shortages: $shortages,
-        );
+        ));
+        $out = $result->items;
+        $shortages = $result->shortages;
 
         $this->assertSame([7 => [1 => 4, 3 => 2]], $shortages);
         $this->assertSame([10, 1000], [$out[1]['inv'], $out[1]['cost']], 'the ignored use takes no stock');
@@ -249,19 +248,18 @@ class LedgerServiceTest extends TestCase
 
     public function test_a_lost_deposit_is_a_loss_with_no_stock_change_from_the_first_buy_on(): void
     {
-        $pnl = [];
-        $out = (new LedgerService)->buildFromSales(
+        $result = (new LedgerService)->run(new LedgerInput(
             [['ts' => 100, 'item' => 1, 'qty' => 10, 'cost' => 1000]],
             [['item' => 1, 'ts' => 200, 'qty' => 4, 'unit_price' => 150]],
-            function (int $ts, int $c) use (&$pnl): void {
-                $pnl[] = [$ts, $c];
-            },
-            [
+            pnlEvents: true,
+            deposits: [
                 ['item' => 1, 'ts' => 50, 'lost' => 999],   // before the first buy: not counted
                 ['item' => 1, 'ts' => 300, 'lost' => 40],
                 ['item' => 2, 'ts' => 300, 'lost' => 77],   // never bought
             ],
-        );
+        ));
+        $out = $result->items;
+        $pnl = $result->pnlEvents;
 
         // 4 sold at 150 against an average cost of 100 = +200, then -40.
         $this->assertSame(160, $out[1]['pnl']);
@@ -269,5 +267,32 @@ class LedgerServiceTest extends TestCase
         $this->assertSame(600, $out[1]['cost'], 'stock and cost are untouched');
         $this->assertSame([[200, 200], [300, -40]], $pnl);
         $this->assertArrayNotHasKey(2, $out);
+    }
+
+    public function test_sales_streamed_in_order_replay_like_sorted_ones(): void
+    {
+        $trades = [
+            ['ts' => 100, 'item' => 1, 'qty' => 10, 'cost' => 1000],
+            ['ts' => 200, 'item' => 1, 'qty' => 10, 'cost' => 3000],
+            ['ts' => 200, 'item' => 2, 'qty' => 5, 'cost' => 500],
+            ['ts' => 300, 'item' => 1, 'qty' => 4, 'cost' => 0, 'correction' => 'writeoff'],
+        ];
+        $sales = [
+            ['item' => 1, 'ts' => 50, 'qty' => 3, 'unit_price' => 100],
+            ['item' => 1, 'ts' => 100, 'qty' => 8, 'unit_price' => 200],
+            ['item' => 2, 'ts' => 200, 'qty' => 2, 'unit_price' => 400],
+            ['item' => 1, 'ts' => 200, 'qty' => 4, 'unit_price' => 300],
+            ['item' => 1, 'ts' => 200, 'qty' => 4, 'unit_price' => 250],
+            ['item' => 1, 'ts' => 300, 'qty' => 20, 'unit_price' => 500],
+        ];
+        $ordered = $sales;
+        usort($ordered, fn (array $a, array $b): int => [$a['ts'], $a['qty'], $a['unit_price'], $a['item']] <=> [$b['ts'], $b['qty'], $b['unit_price'], $b['item']]);
+        shuffle($sales);
+
+        $sorted = (new LedgerService)->run(new LedgerInput($trades, $sales, pnlEvents: true));
+        $merged = (new LedgerService)->run(new LedgerInput($trades, $ordered, salesOrdered: true, pnlEvents: true));
+
+        $this->assertEquals($sorted, $merged);
+        $this->assertSame([1, 2], array_keys($merged->items));
     }
 }

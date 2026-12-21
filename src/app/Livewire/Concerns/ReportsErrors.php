@@ -22,15 +22,21 @@ trait ReportsErrors
     {
         $this->message = null;
 
+        $ok = false;
+
         try {
             auth()->user()->assertWritable();
             $action();
+            $ok = true;
         } catch (InvalidArgumentException $e) {
             $this->addError($errorKey, $e->getMessage());
-
-            return false;
+        } finally {
+            $this->afterAttempt($ok);
         }
 
-        return true;
+        return $ok;
     }
+
+    /** Runs after every attempt(), refused or not (also when it throws something else). */
+    protected function afterAttempt(bool $ok): void {}
 }

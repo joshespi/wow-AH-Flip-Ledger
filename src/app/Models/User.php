@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Support\Game;
+use App\Support\LedgerCache;
 use Database\Factories\UserFactory;
 use DateTimeImmutable;
 use DateTimeInterface;
@@ -123,6 +124,9 @@ class User extends Authenticatable implements MustVerifyEmail
      * (ReportsErrors::attempt), because ReadOnlySession lets Livewire's update endpoint through
      * (its POSTs carry reads too). The component shows the message.
      *
+     * Every write service calls it first, so it also marks the user's cached ledger replay stale
+     * (LedgerCache::changed()).
+     *
      * @throws \InvalidArgumentException on a read-only session
      */
     public function assertWritable(): void
@@ -132,6 +136,8 @@ class User extends Authenticatable implements MustVerifyEmail
                 ? 'The demo is read-only. Create an account to try this.'
                 : 'You are viewing this account as an admin, so it is read-only.');
         }
+
+        LedgerCache::changed($this);
     }
 
     /**

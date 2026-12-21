@@ -5,7 +5,10 @@ namespace Tests\Feature;
 use App\Models\Upload;
 use App\Models\User;
 use App\Services\IngestService;
+use App\Services\ReconcileService;
+use App\Services\TradesService;
 use App\Services\UploadService;
+use App\Support\Game;
 use App\Support\TsmSpan;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -118,14 +121,27 @@ class UploadUndoTest extends TestCase
     {
         $user = $this->user;
         $up = $this->upload($user, self::SALE);
-        DB::table('tsm_buy_candidates')->insert([
-            'user_id' => $user->id, 'game' => 'retail', 'tsm_ref' => str_repeat('a', 40), 'realm' => 'R', 'item_id' => 100,
-            'qty' => 1, 'cost_copper' => 10, 'at' => now(), 'status' => 'accepted', 'origin' => 'tsm', 'upload_id' => $up->id,
-        ]);
+        $this->seedCandidate($user, 100, 1, 10, time(), extra: ['status' => 'accepted', 'origin' => 'tsm', 'upload_id' => $up->id]);
 
         $this->actingAs($user)->from('/uploads')->delete("/uploads/{$up->id}")->assertSessionHasErrors('undo');
 
         $this->assertSame(1, $this->sales($user));
+    }
+
+    public function test_deleting_the_accepted_trade_reopens_the_candidate_and_unblocks_undo(): void
+    {
+        $user = $this->user;
+        $up = $this->upload($user, self::SALE);
+        $at = time() - 3600;
+        $id = $this->seedCandidate($user, 100, 1, 10, $at, extra: ['origin' => 'tsm', 'upload_id' => $up->id]);
+        $trade = app(ReconcileService::class)->accept($user, $id);
+
+        app(TradesService::class)->delete($user, $trade->id);
+
+        $this->assertSame([$id], array_column(app(ReconcileService::class)->pending($user, game: Game::RETAIL), 'id'));
+
+        $this->actingAs($user)->delete("/uploads/{$up->id}")->assertSessionHas('status', 'upload-undone');
+        $this->assertSame(0, DB::table('tsm_buy_candidates')->where('user_id', $user->id)->count());
     }
 
     public function test_the_button_shows_only_on_the_undoable_row_and_other_users_get_404(): void
@@ -136,6 +152,7 @@ class UploadUndoTest extends TestCase
 
         $this->actingAs($alice)->get('/uploads')->assertSee('Undo upload');
         $this->actingAs($bob)->delete("/uploads/{$up->id}")->assertNotFound();
+        $this->actingAs($alice)->delete('/uploads/abc')->assertNotFound();
         $this->assertSame(1, $this->sales($alice));
     }
 

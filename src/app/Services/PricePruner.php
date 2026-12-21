@@ -25,7 +25,7 @@ class PricePruner
             ->selectRaw('region, date(taken_at) as day')->distinct()->orderBy('day')->get();
 
         foreach ($pending as $p) {
-            $this->rollup->rollupDay($p->region, (string) $p->day);
+            $this->rollup->rollupDay($p->region, Utc::dayOf((string) $p->day));
         }
 
         return [

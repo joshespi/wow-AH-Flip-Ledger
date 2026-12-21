@@ -8,9 +8,6 @@ use App\Support\Game;
 use App\Support\ItemName;
 use App\Support\MarketStats;
 use App\Support\Money;
-use App\Support\Rows;
-use App\Support\Stats;
-use App\Support\Utc;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -28,20 +25,18 @@ class ScanService
      * @param  ?float  $maxRatio  floor / typical at or under this (0.75 = 25% under)
      * @return list<array<string, mixed>>
      */
-    public function scan(User $user, int $minItemId = 0, int $minSoldPerDay = 0, ?float $maxRatio = null, ?int $top = null, string $mode = 'discount', ?string $game = null): array
+    public function scan(User $user, string $game, int $minItemId = 0, int $minSoldPerDay = 0, ?float $maxRatio = null, ?int $top = null, string $mode = 'discount'): array
     {
         $top = max(1, min($top ?? (int) config('ledger.market.scan_default_top'), (int) config('ledger.market.scan_max_top')));
         $net = Money::NET;
-        $game ??= $user->activeGame();
         $watchable = WatchlistService::supports($game);
 
         $query = MarketStats::query($user, $game)
-            ->leftJoin('items', 'items.id', '=', 's.item_id')
             ->select('s.item_id', 's.floor', 's.recent', 's.typical', 's.sold_per_day_est', 's.days_of_data')
             ->where('s.days_of_data', '>=', MarketStats::minDays())
             ->where('s.typical', '>', 0)->where('s.floor', '>', 0)
             ->where('s.item_id', '>=', max(0, $minItemId))
-            ->when($minSoldPerDay > 0 && Game::hasMarket($game), fn ($q) => $q->where('s.sold_per_day_est', '>=', $minSoldPerDay))
+            ->when($minSoldPerDay > 0 && Game::market($game)->hasVolume(), fn ($q) => $q->where('s.sold_per_day_est', '>=', $minSoldPerDay))
             ->when($maxRatio !== null, fn ($q) => $q->whereRaw('s.floor * 1.0 <= s.typical * ?', [$maxRatio]))
             ->when($watchable, fn ($q) => $q->leftJoin('watchlist_items as w', fn ($j) => $j->on('w.item_id', '=', 's.item_id')->ownedBy($user, 'w.user_id'))
                 ->addSelect('w.id as watched'));
@@ -92,15 +87,15 @@ class ScanService
         return array_filter([
             'discount' => __('Cheapest vs typical'),
             'margin' => __('Best margin'),
-            'volume' => Game::hasMarket($game) ? __('Fast sellers') : null,
+            'volume' => Game::market($game)->hasVolume() ? __('Fast sellers') : null,
             'winners' => __('Your past winners'),
         ]);
     }
 
     /** Most days of price history any item has: how close the scan is to having enough data. */
-    public function daysCollected(User $user, ?string $game = null): int
+    public function daysCollected(User $user, string $game): int
     {
-        return (int) MarketStats::query($user, $game ?? $user->activeGame())->max('s.days_of_data');
+        return (int) MarketStats::query($user, $game)->max('s.days_of_data');
     }
 
     /**
@@ -113,7 +108,7 @@ class ScanService
         $buys = DB::table('trades')->ownedBy($user)->inGame($game)->where('side', Trade::SIDE_BUY)->whereNull('craft_id')->where('qty', '>', 0)
             ->groupBy('item_id')->selectRaw('item_id, sum(cost_copper) * 1.0 / sum(qty) as unit')->pluck('unit', 'item_id');
 
-        $sales = DB::table('tsm_sales')->ownedBy($user)->inGame($game)->where('source', TsmData::SOURCE_AUCTION)->where('qty', '>', 0)
+        $sales = LedgerEvents::auctionSales($user, $game)->where('qty', '>', 0)
             ->groupBy('item_id')->selectRaw('item_id, sum(qty * unit_price_copper) * 1.0 / sum(qty) as unit')->pluck('unit', 'item_id');
 
         $ids = [];
@@ -135,51 +130,6 @@ class ScanService
      */
     private function sparklines(array $ids, User $user, string $game): array
     {
-        if ($ids === []) {
-            return [];
-        }
-
-        return Game::hasMarket($game) ? $this->blizzardSparklines($ids, $user->region) : $this->scanSparklines($ids, $user, $game);
-    }
-
-    /**
-     * @param  list<int>  $ids
-     * @return array<int, list<int>>
-     */
-    private function blizzardSparklines(array $ids, string $region): array
-    {
-        $newest = DB::table('price_daily')->where('region', $region)->max('day');
-
-        if ($newest === null) {
-            return [];
-        }
-
-        $out = [];
-
-        foreach (DB::table('price_daily')->where('region', $region)->whereIn('item_id', $ids)
-            ->where('day', '>=', Utc::day(Utc::daysAgo(self::SPARK_DAYS - 1, Utc::ts($newest))))
-            ->orderBy('item_id')->orderBy('day')->get(['item_id', 'floor_median']) as $d) {
-            $out[(int) $d->item_id][] = (int) $d->floor_median;
-        }
-
-        return $out;
-    }
-
-    /**
-     * Daily median floors from the user's own addon scans (no rollup table, so built from the hourly rows).
-     *
-     * @param  list<int>  $ids
-     * @return array<int, list<int>>
-     */
-    private function scanSparklines(array $ids, User $user, string $game): array
-    {
-        $window = ScanStatsService::window($user, $game, $ids, self::SPARK_DAYS);
-        $out = [];
-
-        foreach (Rows::byItem($window[1] ?? []) as $id => $group) {
-            $out[$id] = array_values(array_map(Stats::median(...), ScanStatsService::byDay($group)));
-        }
-
-        return $out;
+        return $ids === [] ? [] : Game::market($game)->sparklines($user, $ids, self::SPARK_DAYS);
     }
 }

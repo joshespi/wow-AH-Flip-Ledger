@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Console\ResolvesUser;
 use App\Services\PositionsService;
 use App\Services\TradesService;
+use App\Support\Game;
 use Illuminate\Console\Command;
 use InvalidArgumentException;
 
@@ -24,7 +25,7 @@ class StockMatch extends Command
 
         $rows = [];
 
-        foreach ($positions->forUser($user)->positions as $p) {
+        foreach ($positions->forUser($user, Game::RETAIL)->positions as $p) {
             if ($p->unaccounted) {
                 $rows[] = [$p->itemId, $p->name, $p->held, $p->held - $p->unaccounted, $p->unaccounted];
             }
@@ -46,7 +47,7 @@ class StockMatch extends Command
 
         foreach ($rows as [$id, , , , $qty]) {
             try {
-                $trades->adjust($user, $id, $qty, time(), 'Matched to TSM stock');
+                $trades->adjust($user, $id, $qty, time(), 'Matched to TSM stock', game: Game::RETAIL);
             } catch (InvalidArgumentException $e) {
                 $this->error("Item {$id}: {$e->getMessage()}");
 

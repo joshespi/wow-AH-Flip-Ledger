@@ -8,6 +8,7 @@ use App\Models\Trade;
 use App\Models\Upload;
 use App\Models\User;
 use App\Services\TradesService;
+use App\Support\Game;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Session\ArraySessionHandler;
@@ -31,11 +32,6 @@ class AdminTest extends TestCase
         return User::factory()->admin()->create(['email' => 'boss@example.com']);
     }
 
-    private function upload(User $user, string $status, ?string $error = null, ?array $counts = null): Upload
-    {
-        return $this->seedUpload($user, $status, ['source' => Upload::SOURCE_LEGACY_UPLOADER, 'client_version' => '0.1.0', 'bytes' => 2048, 'error' => $error, 'counts' => $counts]);
-    }
-
     public function test_grant_and_revoke_from_the_command_line(): void
     {
         $user = User::factory()->create(['email' => 'a@example.com']);
@@ -54,7 +50,7 @@ class AdminTest extends TestCase
 
     public function test_admin_cannot_be_set_from_the_web(): void
     {
-        $this->post('/register', ['name' => 'Eve', 'email' => 'eve@example.com', 'password' => 'long-enough-pass', 'password_confirmation' => 'long-enough-pass', 'is_admin' => 1]);
+        $this->post('/register', ['name' => 'Eve', 'email' => 'eve@example.com', 'password' => 'Long-enough-pass1', 'password_confirmation' => 'Long-enough-pass1', 'is_admin' => 1]);
 
         $this->assertFalse((bool) User::where('email', 'eve@example.com')->value('is_admin'));
         $this->assertFalse(User::create(['name' => 'x', 'email' => 'x@example.com', 'password' => 'long-enough-pass', 'is_admin' => true])->fresh()->is_admin);
@@ -96,8 +92,8 @@ class AdminTest extends TestCase
         $admin = $this->admin();
         $user = User::factory()->create(['email_verified_at' => null]);
         $this->artisan('demo:seed');
-        $this->upload($user, Upload::STATUS_OK, null, ['sales' => ['seen' => 3, 'new' => 3], 'skipped' => 0]);
-        $this->upload($user, Upload::STATUS_FAILED, 'Not a TSM file');
+        $this->seedUpload($user, Upload::STATUS_OK, ['source' => Upload::SOURCE_LEGACY_UPLOADER, 'client_version' => '0.1.0', 'bytes' => 2048, 'counts' => ['sales' => ['seen' => 3, 'new' => 3], 'skipped' => 0]]);
+        $this->seedUpload($user, Upload::STATUS_FAILED, ['source' => Upload::SOURCE_LEGACY_UPLOADER, 'client_version' => '0.1.0', 'bytes' => 2048, 'error' => 'Not a TSM file']);
         $this->seedFetchRun('ok', time() - 600, time() - 900);
         $this->seedFetchRun('failed', time() - 60);
         FetchRun::where('status', 'failed')->update(['error' => 'Blizzard said no']);
@@ -131,9 +127,9 @@ class AdminTest extends TestCase
         $admin = $this->admin();
         $alice = User::factory()->create(['name' => 'Alice Wong', 'email' => 'alice@example.com']);
         User::factory()->create(['name' => 'Bob', 'email' => 'bob@example.com']);
-        $this->upload($alice, Upload::STATUS_OK);
-        $this->upload($alice, Upload::STATUS_FAILED, 'x');
-        app(TradesService::class)->add($alice, 100, 1, 1, time() - 60, null);
+        $this->seedUpload($alice, Upload::STATUS_OK, ['source' => Upload::SOURCE_LEGACY_UPLOADER, 'client_version' => '0.1.0', 'bytes' => 2048]);
+        $this->seedUpload($alice, Upload::STATUS_FAILED, ['source' => Upload::SOURCE_LEGACY_UPLOADER, 'client_version' => '0.1.0', 'bytes' => 2048, 'error' => 'x']);
+        app(TradesService::class)->add($alice, 100, 1, 1, time() - 60, null, game: Game::RETAIL);
         $this->artisan('demo:seed');
 
         $this->actingAs($admin)->get('/admin/users?q=ALICE')->assertOk()->assertSee('alice@example.com')->assertDontSee('bob@example.com')
@@ -150,8 +146,8 @@ class AdminTest extends TestCase
     {
         $admin = $this->admin();
         $alice = User::factory()->create(['email' => 'alice@example.com']);
-        $this->upload($alice, Upload::STATUS_OK, null, ['sales' => ['seen' => 5, 'new' => 4], 'skipped' => 1]);
-        $this->upload($alice, Upload::STATUS_FAILED, 'Broken file');
+        $this->seedUpload($alice, Upload::STATUS_OK, ['source' => Upload::SOURCE_LEGACY_UPLOADER, 'client_version' => '0.1.0', 'bytes' => 2048, 'counts' => ['sales' => ['seen' => 5, 'new' => 4], 'skipped' => 1]]);
+        $this->seedUpload($alice, Upload::STATUS_FAILED, ['source' => Upload::SOURCE_LEGACY_UPLOADER, 'client_version' => '0.1.0', 'bytes' => 2048, 'error' => 'Broken file']);
 
         $this->actingAs($admin)->get('/admin/uploads')->assertSee('alice@example.com')->assertSee('Broken file')->assertSee('4 sales');
         $this->get('/admin/uploads?failed=1')->assertSee('Broken file')->assertDontSee('4 sales');
@@ -161,7 +157,7 @@ class AdminTest extends TestCase
     {
         $admin = $this->admin();
         $alice = User::factory()->create(['email' => 'alice@example.com', 'timezone' => 'UTC']);
-        app(TradesService::class)->add($alice, 100, 5, 5000, time() - 60, 'ALICE-NOTE');
+        app(TradesService::class)->add($alice, 100, 5, 5000, time() - 60, 'ALICE-NOTE', game: Game::RETAIL);
 
         $this->actingAs($admin)->post(route('admin.impersonate', $alice->id))->assertRedirect('/dashboard');
 

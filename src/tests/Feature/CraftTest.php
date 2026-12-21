@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Livewire\Crafts;
 use App\Livewire\Trades;
 use App\Models\Trade;
 use App\Models\User;
@@ -10,6 +11,8 @@ use App\Services\ItemDetailService;
 use App\Services\LedgerService;
 use App\Services\PositionsService;
 use App\Services\TradesService;
+use App\Support\Game;
+use App\Support\LedgerInput;
 use App\Support\Money;
 use App\Support\Utc;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -48,7 +51,7 @@ class CraftTest extends TestCase
             self::ITEM_URL => fn () => Http::response(['id' => 300, 'name' => 'Vial', 'sell_price' => 5, 'purchase_price' => 100, 'purchase_quantity' => 5]),
         ]);
 
-        Livewire::actingAs($user)->test(Trades::class)
+        Livewire::actingAs($user)->test(Crafts::class)
             ->set('ingredients.0.vendor', true)
             ->call('pickCraftItem', 300, 0)
             ->assertSet('ingredients.0.price', Money::fmt(20))
@@ -63,18 +66,18 @@ class CraftTest extends TestCase
         }
 
         $user = User::factory()->create(['timezone' => 'UTC']);
-        app(TradesService::class)->add($user, 100, 100, 100_000, self::T, null);
+        app(TradesService::class)->add($user, 100, 100, 100_000, self::T, null, game: Game::RETAIL);
         app(TradesService::class)->addCraft($user, 400, 5, [
             ['item' => 100, 'qty' => 20, 'vendor' => null],
             ['item' => 300, 'qty' => 10, 'vendor' => 50],
-        ], self::T + 10);
+        ], self::T + 10, null, game: Game::RETAIL);
 
         return $user;
     }
 
     private function row(User $user, int $id): ?object
     {
-        return collect(app(PositionsService::class)->forUser($user)->positions)->firstWhere('itemId', $id);
+        return collect(app(PositionsService::class)->forUser($user, game: Game::RETAIL)->positions)->firstWhere('itemId', $id);
     }
 
     public function test_a_craft_moves_ingredient_cost_into_the_product_with_no_pnl(): void
@@ -89,7 +92,7 @@ class CraftTest extends TestCase
 
         $potion = $this->row($user, 400);
         $this->assertSame([5, 20_500, 0], [$potion->held, $potion->costBasis, $potion->realized]);
-        $this->assertSame([], app(PositionsService::class)->realizedEvents($user));
+        $this->assertSame([], app(PositionsService::class)->realizedEvents($user, game: Game::RETAIL));
     }
 
     public function test_selling_the_product_books_profit_against_the_crafted_cost(): void
@@ -109,24 +112,23 @@ class CraftTest extends TestCase
         $details = app(ItemDetailService::class);
 
         foreach ([100, 300, 400] as $id) {
-            $d = $details->forUser($user, $id);
+            $d = $details->forUser($user, $id, game: Game::RETAIL);
             $p = $this->row($user, $id);
             $this->assertSame([$p->held, $p->realized], [$d['position']['held'], $d['position']['realized']], "item $id");
         }
 
-        $this->assertSame(['sale', 'craftin'], array_column($details->forUser($user, 400)['timeline'], 'kind'));
-        $this->assertSame(3, app(PositionsService::class)->held($user, 400));
-        $this->assertSame(80, app(PositionsService::class)->held($user, 100));
+        $this->assertSame(['sale', 'craftin'], array_column($details->forUser($user, 400, game: Game::RETAIL)['timeline'], 'kind'));
+        $this->assertSame(3, app(PositionsService::class)->held($user, 400, game: Game::RETAIL));
+        $this->assertSame(80, app(PositionsService::class)->held($user, 100, game: Game::RETAIL));
     }
 
     public function test_ledger_order_at_one_time_is_buy_then_use_then_product_then_sale(): void
     {
-        $out = (new LedgerService)->buildFromSales(
+        $out = (new LedgerService)->run(new LedgerInput(
             [['ts' => 10, 'item' => 1, 'qty' => 10, 'cost' => 1000]],
             [['item' => 2, 'ts' => 10, 'qty' => 2, 'unit_price' => 600]],
-            null, [],
-            [['ts' => 10, 'item' => 1, 'qty' => 10, 'craft' => 7, 'kind' => 'out'], ['ts' => 10, 'item' => 2, 'qty' => 2, 'craft' => 7, 'kind' => 'in']],
-        );
+            crafts: [['ts' => 10, 'item' => 1, 'qty' => 10, 'craft' => 7, 'kind' => 'out'], ['ts' => 10, 'item' => 2, 'qty' => 2, 'craft' => 7, 'kind' => 'in']],
+        ))->items;
 
         $this->assertSame([0, 0], [$out[1]['inv'], $out[1]['cost']]);
         $this->assertSame([2, 1200 - 1000], [$out[2]['sq'], $out[2]['pnl']]);
@@ -137,19 +139,19 @@ class CraftTest extends TestCase
         $user = $this->crafted();
 
         $this->expectException(InvalidArgumentException::class);
-        app(TradesService::class)->addCraft($user, 400, 1, [['item' => 100, 'qty' => 81, 'vendor' => null]], self::T + 30);
+        app(TradesService::class)->addCraft($user, 400, 1, [['item' => 100, 'qty' => 81, 'vendor' => null]], self::T + 30, null, game: Game::RETAIL);
     }
 
     public function test_a_backdated_craft_cannot_use_ingredients_bought_later(): void
     {
         $user = User::factory()->create();
         $trades = app(TradesService::class);
-        $trades->add($user, 100, 5, 500, self::T + 60, null);
+        $trades->add($user, 100, 5, 500, self::T + 60, null, game: Game::RETAIL);
 
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('at the craft time');
 
-        $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 5, 'vendor' => null]], self::T);
+        $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 5, 'vendor' => null]], self::T, null, game: Game::RETAIL);
     }
 
     public function test_a_backdated_craft_cannot_take_stock_a_later_craft_used(): void
@@ -158,12 +160,12 @@ class CraftTest extends TestCase
         $this->seedItem(400, 'Potion');
         $user = User::factory()->create(['timezone' => 'UTC']);
         $trades = app(TradesService::class);
-        $trades->add($user, 100, 10, 1_000, self::T, null);
-        $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 10, 'vendor' => null]], self::T + 100);
+        $trades->add($user, 100, 10, 1_000, self::T, null, game: Game::RETAIL);
+        $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 10, 'vendor' => null]], self::T + 100, null, game: Game::RETAIL);
         $before = Trade::count();
 
         try {
-            $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 5, 'vendor' => null]], self::T + 50);
+            $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 5, 'vendor' => null]], self::T + 50, null, game: Game::RETAIL);
             $this->fail('expected a refusal');
         } catch (InvalidArgumentException $e) {
             $this->assertStringContainsString('craft of Potion', $e->getMessage());
@@ -177,12 +179,12 @@ class CraftTest extends TestCase
     {
         $user = User::factory()->create();
         $trades = app(TradesService::class);
-        $trades->add($user, 100, 10, 1_000, self::T, null);
-        $craft = $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 10, 'vendor' => null]], self::T + 100);
+        $trades->add($user, 100, 10, 1_000, self::T, null, game: Game::RETAIL);
+        $craft = $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 10, 'vendor' => null]], self::T + 100, null, game: Game::RETAIL);
         Trade::where('craft_id', $craft->id)->where('side', Trade::SIDE_CRAFTOUT)->update(['qty' => 15]);
-        $trades->add($user, 100, 5, 500, self::T + 200, null);
+        $trades->add($user, 100, 5, 500, self::T + 200, null, game: Game::RETAIL);
 
-        $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 5, 'vendor' => null]], self::T + 300);
+        $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 5, 'vendor' => null]], self::T + 300, null, game: Game::RETAIL);
 
         $this->assertSame([$craft->id => [100 => 5]], app(PositionsService::class)->craftShortages($user, 'retail', [100]));
     }
@@ -191,10 +193,10 @@ class CraftTest extends TestCase
     {
         $user = User::factory()->create();
         $trades = app(TradesService::class);
-        $trades->add($user, 100, 10, 1_000, self::T, null);
+        $trades->add($user, 100, 10, 1_000, self::T, null, game: Game::RETAIL);
         $this->seedSale($user, 100, 10, 200, self::T + 100);
 
-        $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 10, 'vendor' => null]], self::T + 50);
+        $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 10, 'vendor' => null]], self::T + 50, null, game: Game::RETAIL);
 
         $this->assertSame(1, Trade::where('side', Trade::SIDE_CRAFTIN)->count());
     }
@@ -203,10 +205,10 @@ class CraftTest extends TestCase
     {
         $user = User::factory()->create();
         $trades = app(TradesService::class);
-        $trades->add($user, 100, 10, 1_000, self::T, null);
-        $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 10, 'vendor' => null]], self::T + 100);
-        $trades->add($user, 100, 5, 500, self::T + 150, null);
-        $moved = $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 5, 'vendor' => null]], self::T + 200);
+        $trades->add($user, 100, 10, 1_000, self::T, null, game: Game::RETAIL);
+        $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 10, 'vendor' => null]], self::T + 100, null, game: Game::RETAIL);
+        $trades->add($user, 100, 5, 500, self::T + 150, null, game: Game::RETAIL);
+        $moved = $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 5, 'vendor' => null]], self::T + 200, null, game: Game::RETAIL);
 
         try {
             $trades->updateCraftTime($user, $moved->id, self::T + 50);
@@ -222,9 +224,9 @@ class CraftTest extends TestCase
     {
         $user = User::factory()->create();
         $trades = app(TradesService::class);
-        $trades->add($user, 100, 10, 1_000, self::T, null);
-        $potion = $trades->addCraft($user, 400, 5, [['item' => 100, 'qty' => 10, 'vendor' => null]], self::T + 100);
-        $trades->addCraft($user, 500, 1, [['item' => 400, 'qty' => 5, 'vendor' => null]], self::T + 200);
+        $trades->add($user, 100, 10, 1_000, self::T, null, game: Game::RETAIL);
+        $potion = $trades->addCraft($user, 400, 5, [['item' => 100, 'qty' => 10, 'vendor' => null]], self::T + 100, null, game: Game::RETAIL);
+        $trades->addCraft($user, 500, 1, [['item' => 400, 'qty' => 5, 'vendor' => null]], self::T + 200, null, game: Game::RETAIL);
 
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('short of Item #400');
@@ -238,7 +240,7 @@ class CraftTest extends TestCase
         $before = Trade::count();
 
         try {
-            app(TradesService::class)->addCraft($user, 400, 1, [['item' => 300, 'qty' => 1, 'vendor' => 5], ['item' => 100, 'qty' => 999, 'vendor' => null]], self::T + 30);
+            app(TradesService::class)->addCraft($user, 400, 1, [['item' => 300, 'qty' => 1, 'vendor' => 5], ['item' => 100, 'qty' => 999, 'vendor' => null]], self::T + 30, null, game: Game::RETAIL);
             $this->fail('expected a refusal');
         } catch (InvalidArgumentException) {
         }
@@ -292,24 +294,123 @@ class CraftTest extends TestCase
         $this->assertSame(array_fill_keys(array_keys($before), self::T + 10), $times());
     }
 
-    public function test_a_buy_a_craft_used_can_still_be_moved_after_it_or_deleted_leaving_the_craft_short(): void
+    /** 10 Ore bought at T, all used by a Potion craft at T+100. */
+    private function craftUsedTheBuy(): array
     {
-        $user = User::factory()->create();
+        $this->seedItem(100, 'Ore');
+        $this->seedItem(400, 'Potion');
+        $user = User::factory()->create(['timezone' => 'UTC']);
         $trades = app(TradesService::class);
-        $buy = $trades->add($user, 100, 10, 1_000, self::T, null);
-        $craft = $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 10, 'vendor' => null]], self::T + 100);
-        $shortages = fn () => app(PositionsService::class)->craftShortages($user, 'retail', [100]);
-        $this->assertSame([], $shortages());
+        $buy = $trades->add($user, 100, 10, 1_000, self::T, null, game: Game::RETAIL);
+        $craft = $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 10, 'vendor' => null]], self::T + 100, null, game: Game::RETAIL);
 
-        $trades->update($user, $buy->id, 100, 10, 1_000, self::T + 200, null);
-        $this->assertSame([$craft->id => [100 => 10]], $shortages());
+        return [$user, $buy, $craft];
+    }
 
-        $trades->update($user, $buy->id, 100, 10, 1_000, self::T, null);
-        $this->assertSame([], $shortages());
+    private function assertRefusedNamingTheCraft(User $user, callable $write): void
+    {
+        $rows = Trade::orderBy('id')->get()->toArray();
 
-        $trades->delete($user, $buy->id);
-        $this->assertNull(Trade::find($buy->id));
-        $this->assertSame([$craft->id => [100 => 10]], $shortages());
+        try {
+            $write();
+            $this->fail('expected a refusal');
+        } catch (InvalidArgumentException $e) {
+            $this->assertStringContainsString('craft of Potion on '.$user->local(self::T + 100)->format('M j, Y H:i').' short of Ore', $e->getMessage());
+        }
+
+        $this->assertSame($rows, Trade::orderBy('id')->get()->toArray());
+    }
+
+    public function test_shrinking_a_buy_a_later_craft_used_is_refused(): void
+    {
+        [$user, $buy] = $this->craftUsedTheBuy();
+
+        $this->assertRefusedNamingTheCraft($user, fn () => app(TradesService::class)->update($user, $buy->id, 100, 9, 900, self::T, null));
+    }
+
+    public function test_moving_a_buy_after_the_craft_that_used_it_is_refused(): void
+    {
+        [$user, $buy] = $this->craftUsedTheBuy();
+
+        $this->assertRefusedNamingTheCraft($user, fn () => app(TradesService::class)->update($user, $buy->id, 100, 10, 1_000, self::T + 200, null));
+    }
+
+    public function test_deleting_a_buy_a_later_craft_used_is_refused(): void
+    {
+        [$user, $buy] = $this->craftUsedTheBuy();
+
+        $this->assertRefusedNamingTheCraft($user, fn () => app(TradesService::class)->delete($user, $buy->id));
+    }
+
+    public function test_deleting_a_craft_whose_product_a_later_craft_used_is_refused(): void
+    {
+        $this->seedItem(100, 'Ore');
+        $this->seedItem(400, 'Potion');
+        $user = User::factory()->create(['timezone' => 'UTC']);
+        $trades = app(TradesService::class);
+        $trades->add($user, 100, 10, 1_000, self::T - 100, null, game: Game::RETAIL);
+        $ore = $trades->addCraft($user, 100, 10, [['item' => 300, 'qty' => 1, 'vendor' => 5]], self::T, null, game: Game::RETAIL);
+        $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 20, 'vendor' => null]], self::T + 100, null, game: Game::RETAIL);
+
+        $this->assertRefusedNamingTheCraft($user, fn () => $trades->deleteCraft($user, $ore->id));
+    }
+
+    public function test_raising_a_correction_before_a_craft_that_used_the_stock_is_refused(): void
+    {
+        [$user, $buy] = $this->craftUsedTheBuy();
+        $trades = app(TradesService::class);
+        $trades->update($user, $buy->id, 100, 20, 2_000, self::T, null);
+        // 5 removed after the craft, then moved before it: 15 left, the craft used 10.
+        $c = $trades->correctHeld($user, 100, 5, Trade::SIDE_ADJUST, null, Game::RETAIL);
+        $c->update(['traded_at' => Utc::sql(self::T + 50)]);
+        // Stock bought after the craft, so the holding now is no limit.
+        $trades->add($user, 100, 20, 2_000, self::T + 200, null, Game::RETAIL);
+
+        $this->assertRefusedNamingTheCraft($user, fn () => $trades->updateCorrection($user, $c->id, 15, Trade::SIDE_ADJUST, null));
+
+        // Exactly enough left still works.
+        $trades->updateCorrection($user, $c->id, 10, Trade::SIDE_ADJUST, null);
+        $this->assertSame(10, (int) $c->fresh()->qty);
+        $this->assertSame([], app(PositionsService::class)->craftShortages($user, Game::RETAIL, [100]));
+    }
+
+    public function test_a_buy_edit_that_leaves_enough_stock_still_works(): void
+    {
+        [$user, $buy] = $this->craftUsedTheBuy();
+        $trades = app(TradesService::class);
+        $trades->add($user, 100, 5, 500, self::T + 50, null, game: Game::RETAIL);
+
+        $trades->update($user, $buy->id, 100, 5, 500, self::T, null);
+
+        $this->assertSame(5, Trade::find($buy->id)->qty);
+        $this->assertSame([], app(PositionsService::class)->craftShortages($user, 'retail', [100]));
+    }
+
+    public function test_a_shortage_already_there_does_not_block_a_buy_edit_or_delete(): void
+    {
+        [$user, $buy, $craft] = $this->craftUsedTheBuy();
+        Trade::where('craft_id', $craft->id)->where('side', Trade::SIDE_CRAFTOUT)->update(['qty' => 15]);
+        $trades = app(TradesService::class);
+        $extra = $trades->add($user, 100, 5, 500, self::T + 200, null, game: Game::RETAIL);
+
+        // After the craft: its shortage of 5 stays the same.
+        $trades->update($user, $extra->id, 100, 3, 300, self::T + 300, null);
+        $trades->delete($user, $extra->id);
+
+        $this->assertNull(Trade::find($extra->id));
+        $this->assertSame([$craft->id => [100 => 5]], app(PositionsService::class)->craftShortages($user, 'retail', [100]));
+    }
+
+    public function test_a_buy_of_an_item_no_craft_uses_skips_the_replay(): void
+    {
+        [$user] = $this->craftUsedTheBuy();
+        $trades = app(TradesService::class);
+        $other = $trades->add($user, 200, 5, 500, self::T, null, game: Game::RETAIL);
+
+        $this->mock(PositionsService::class)->shouldNotReceive('craftShortages');
+
+        app(TradesService::class)->delete($user, $other->id);
+        $this->assertNull(Trade::find($other->id));
     }
 
     public function test_a_backdated_craft_that_strands_two_later_crafts_names_the_earliest(): void
@@ -320,15 +421,15 @@ class CraftTest extends TestCase
 
         $user = User::factory()->create(['timezone' => 'UTC']);
         $trades = app(TradesService::class);
-        $trades->add($user, 100, 10, 1_000, self::T, null);
-        $trades->add($user, 300, 10, 1_000, self::T, null);
+        $trades->add($user, 100, 10, 1_000, self::T, null, game: Game::RETAIL);
+        $trades->add($user, 300, 10, 1_000, self::T, null, game: Game::RETAIL);
         // The later one first, so the earliest craft has the higher id.
-        $trades->addCraft($user, 500, 1, [['item' => 300, 'qty' => 10, 'vendor' => null]], self::T + 200);
-        $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 10, 'vendor' => null]], self::T + 100);
+        $trades->addCraft($user, 500, 1, [['item' => 300, 'qty' => 10, 'vendor' => null]], self::T + 200, null, game: Game::RETAIL);
+        $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 10, 'vendor' => null]], self::T + 100, null, game: Game::RETAIL);
         $before = Trade::count();
 
         try {
-            $trades->addCraft($user, 600, 1, [['item' => 100, 'qty' => 5, 'vendor' => null], ['item' => 300, 'qty' => 5, 'vendor' => null]], self::T + 50);
+            $trades->addCraft($user, 600, 1, [['item' => 100, 'qty' => 5, 'vendor' => null], ['item' => 300, 'qty' => 5, 'vendor' => null]], self::T + 50, null, game: Game::RETAIL);
             $this->fail('expected a refusal');
         } catch (InvalidArgumentException $e) {
             $this->assertStringContainsString('craft of Potion on '.$user->local(self::T + 100)->format('M j, Y H:i').' short of Ore', $e->getMessage());
@@ -364,7 +465,7 @@ class CraftTest extends TestCase
         $user = $this->crafted();
         $rows = array_fill(0, 25, ['item' => '', 'qty' => '1']);
 
-        $page = Livewire::actingAs($user)->test(Trades::class)
+        $page = Livewire::actingAs($user)->test(Crafts::class)
             ->set('ingredients.0', 'not a row')
             ->assertOk();
         $this->assertSame([['item' => '', 'qty' => '', 'vendor' => false, 'price' => '']], $page->get('ingredients'));
@@ -372,6 +473,18 @@ class CraftTest extends TestCase
         $page->set('ingredients', $rows)->assertOk();
         $this->assertCount(20, $page->get('ingredients'));
         $this->assertSame(['item' => '', 'qty' => '1', 'vendor' => false, 'price' => ''], $page->get('ingredients')[19]);
+    }
+
+    public function test_tampered_ingredient_fields_are_cast_to_their_types(): void
+    {
+        $user = $this->crafted();
+
+        $page = Livewire::actingAs($user)->test(Crafts::class)
+            ->set('ingredients', [['item' => ['i:100'], 'qty' => 4, 'vendor' => 'yes', 'price' => null, 'extra' => 'x']])
+            ->assertOk();
+        $this->assertSame([['item' => '', 'qty' => '4', 'vendor' => true, 'price' => '']], $page->get('ingredients'));
+
+        $page->set('ingredients.0.qty', ['2'])->assertOk()->assertSet('ingredients.0.qty', '');
     }
 
     public function test_repeating_a_batch_scales_stock_and_vendor_buys_and_checks_the_remaining_stock(): void
@@ -402,11 +515,11 @@ class CraftTest extends TestCase
     {
         $user = User::factory()->create();
         $trades = app(TradesService::class);
-        $source = $trades->addCraft($user, 400, 2, [['item' => 300, 'qty' => 3, 'vendor' => 50]], self::T);
+        $source = $trades->addCraft($user, 400, 2, [['item' => 300, 'qty' => 3, 'vendor' => 50]], self::T, null, game: Game::RETAIL);
 
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('whole units');
-        $trades->repeatCraft($user, $source->id, 1, self::T + 10);
+        $trades->repeatCraft($user, $source->id, 1, self::T + 10, Game::RETAIL);
     }
 
     public function test_repeat_refuses_a_deleted_or_foreign_craft_and_writes_nothing(): void
@@ -418,7 +531,7 @@ class CraftTest extends TestCase
 
         foreach ([[User::factory()->create(), $id], [$user, $id + 1000]] as [$who, $craft]) {
             try {
-                $trades->repeatCraft($who, $craft, 5, self::T + 20);
+                $trades->repeatCraft($who, $craft, 5, self::T + 20, Game::RETAIL);
                 $this->fail('expected a refusal');
             } catch (InvalidArgumentException $e) {
                 $this->assertStringContainsString('no longer exists', $e->getMessage());
@@ -428,16 +541,15 @@ class CraftTest extends TestCase
         $this->assertSame($before, Trade::count());
     }
 
-    public function test_repeat_refuses_a_craft_of_another_game_than_the_active_one(): void
+    public function test_repeat_refuses_a_craft_of_another_game_than_the_given_one(): void
     {
         $user = User::factory()->create();
         $trades = app(TradesService::class);
         $source = $trades->addCraft($user, 400, 1, [['item' => 300, 'qty' => 1, 'vendor' => 50]], self::T, null, 'forever');
-        $this->assertSame('retail', $user->activeGame());
         $before = Trade::count();
 
         try {
-            $trades->repeatCraft($user, $source->id, 1, self::T + 10);
+            $trades->repeatCraft($user, $source->id, 1, self::T + 10, Game::RETAIL);
             $this->fail('expected a refusal');
         } catch (InvalidArgumentException $e) {
             $this->assertStringContainsString('no longer exists', $e->getMessage());
@@ -445,9 +557,8 @@ class CraftTest extends TestCase
 
         $this->assertSame($before, Trade::count());
 
-        // The same craft repeats once Forever is the active game.
-        $user->setEnabledGames(['forever']);
-        $trades->repeatCraft($user, $source->id, 1, self::T + 10);
+        // The same craft repeats in Forever.
+        $trades->repeatCraft($user, $source->id, 1, self::T + 10, 'forever');
         $this->assertSame(2, Trade::where('side', Trade::SIDE_CRAFTIN)->where('game', 'forever')->count());
     }
 
@@ -455,12 +566,12 @@ class CraftTest extends TestCase
     {
         $user = User::factory()->create();
         $trades = app(TradesService::class);
-        $trades->add($user, 100, 10, 1_000, self::T, null);
-        $trades->add($user, 300, 2, 200, self::T, null);
+        $trades->add($user, 100, 10, 1_000, self::T, null, game: Game::RETAIL);
+        $trades->add($user, 300, 2, 200, self::T, null, game: Game::RETAIL);
 
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('fewer than 3 of item 300');
-        $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 10, 'vendor' => null], ['item' => 300, 'qty' => 3, 'vendor' => null]], self::T + 10);
+        $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 10, 'vendor' => null], ['item' => 300, 'qty' => 3, 'vendor' => null]], self::T + 10, null, game: Game::RETAIL);
     }
 
     public function test_a_craft_buy_cannot_be_deleted_alone(): void
@@ -488,9 +599,9 @@ class CraftTest extends TestCase
         }
 
         $user = User::factory()->create(['timezone' => 'UTC']);
-        app(TradesService::class)->add($user, 100, 10, 10_000, time() - 60, null);
+        app(TradesService::class)->add($user, 100, 10, 10_000, time() - 60, null, game: Game::RETAIL);
 
-        Livewire::actingAs($user)->test(Trades::class)
+        Livewire::actingAs($user)->test(Crafts::class)
             ->set('product', 'i:400')->set('made', '2')
             ->set('ingredients.0.item', 'i:100')->set('ingredients.0.qty', '4')
             ->call('addCraftRow')
@@ -505,11 +616,11 @@ class CraftTest extends TestCase
     {
         $user = $this->crafted();
         $trades = app(TradesService::class);
-        $trades->addCraft($user, 400, 1, [['item' => 300, 'qty' => 2, 'vendor' => 125]], self::T + 60);
-        $trades->addCraft(User::factory()->create(), 400, 1, [['item' => 300, 'qty' => 1, 'vendor' => 250]], self::T + 120);
-        $trades->add($user, 100, 10, 10_000, self::T + 120, null);
+        $trades->addCraft($user, 400, 1, [['item' => 300, 'qty' => 2, 'vendor' => 125]], self::T + 60, null, game: Game::RETAIL);
+        $trades->addCraft(User::factory()->create(), 400, 1, [['item' => 300, 'qty' => 1, 'vendor' => 250]], self::T + 120, null, game: Game::RETAIL);
+        $trades->add($user, 100, 10, 10_000, self::T + 120, null, game: Game::RETAIL);
 
-        Livewire::actingAs($user)->test(Trades::class)
+        Livewire::actingAs($user)->test(Crafts::class)
             ->set('craftTime', $user->inputTime(self::T + 60))
             ->set('product', 'Pot')
             ->assertSee('Potion')
@@ -548,10 +659,11 @@ class CraftTest extends TestCase
     {
         $user = $this->crafted();
 
-        $page = Livewire::actingAs($user)->test(Trades::class)
+        $page = Livewire::actingAs($user)->test(Crafts::class)
             ->set('product', 'Pot')
             ->set('ingredients.0.item', 'Vi')
-            ->set('item', 'Or');
+            ->call('addCraftRow')
+            ->set('ingredients.1.item', 'Or');
 
         $this->assertSame(['Pot', 'Vi', 'Or'], array_keys($page->get('pickerSearches')));
         $this->assertSame([400 => 'Potion'], $page->get('pickerSearches')['Pot'], 'typing elsewhere kept it');
@@ -559,11 +671,15 @@ class CraftTest extends TestCase
         $page->set('product', 'i:400');
         $this->assertArrayNotHasKey('Pot', $page->get('pickerSearches'), 'an id needs no search');
 
-        $page->call('addCraftRow')->set('ingredients.1.item', 'Or')->call('removeCraftRow', 0);
+        $page->call('removeCraftRow', 0);
         $this->assertSame(['Or'], array_keys($page->get('pickerSearches')), 'a removed row drops its search');
 
-        $page->call('pickCraftItem', 400, 0)->call('pick', 400);
+        $page->call('pickCraftItem', 400, 0);
         $this->assertSame([], $page->get('pickerSearches'), 'a pick set server-side drops it too');
+
+        $buy = Livewire::actingAs($user)->test(Trades::class)->set('item', 'Or');
+        $this->assertSame(['Or'], array_keys($buy->get('pickerSearches')));
+        $this->assertSame([], $buy->call('pick', 400)->get('pickerSearches'), 'a pick in the buy box drops it too');
     }
 
     public function test_the_stock_replay_is_kept_until_the_craft_time_changes_or_the_page_writes(): void
@@ -582,9 +698,11 @@ class CraftTest extends TestCase
         };
         $this->instance(PositionsService::class, $positions);
 
-        $page = Livewire::actingAs($user)->test(Trades::class)
-            ->set('note', 'a')
-            ->set('ingredients.0.qty', '2');
+        $page = Livewire::actingAs($user)->test(Crafts::class)
+            ->set('craftNote', 'a');
+        $this->assertSame(0, $positions->replays, 'an untouched form replays nothing');
+
+        $page->set('ingredients.0.qty', '2')->set('craftNote', 'b');
         $this->assertSame(1, $positions->replays, 'other boxes reuse it');
 
         $page->set('craftTime', $user->inputTime(self::T + 3 * Utc::HOUR, seconds: true))->set('made', '1');
@@ -615,7 +733,7 @@ class CraftTest extends TestCase
     public function test_the_form_estimates_the_batch_cost(): void
     {
         $user = $this->crafted(); // 80 Ore held at 10s each
-        $page = Livewire::actingAs($user)->test(Trades::class)
+        $page = Livewire::actingAs($user)->test(Crafts::class)
             ->set('craftTime', $user->inputTime(self::T + Utc::HOUR, seconds: true))
             ->set('made', '5')
             ->call('pickCraftItem', 100, 0)
@@ -643,7 +761,7 @@ class CraftTest extends TestCase
     public function test_the_form_estimates_an_item_on_several_rows_in_turn(): void
     {
         $user = $this->crafted(); // 80 Ore held at 10s each
-        $page = Livewire::actingAs($user)->test(Trades::class)
+        $page = Livewire::actingAs($user)->test(Crafts::class)
             ->set('craftTime', $user->inputTime(self::T + Utc::HOUR, seconds: true))
             ->set('made', '5')
             ->set('ingredients.0.item', 'i:100')
@@ -683,11 +801,11 @@ class CraftTest extends TestCase
         $user = User::factory()->create(['timezone' => 'UTC']);
         $trades = app(TradesService::class);
         $ts = self::T + 10;
-        $trades->add($user, 100, 5, 8, self::T, null);
-        $trades->add($user, 300, 10, 1_000, self::T, null);
-        $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 3, 'vendor' => null]], $ts);
+        $trades->add($user, 100, 5, 8, self::T, null, game: Game::RETAIL);
+        $trades->add($user, 300, 10, 1_000, self::T, null, game: Game::RETAIL);
+        $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 3, 'vendor' => null]], $ts, null, game: Game::RETAIL);
 
-        $page = Livewire::actingAs($user)->test(Trades::class)
+        $page = Livewire::actingAs($user)->test(Crafts::class)
             ->set('craftTime', $user->inputTime($ts, seconds: true))
             ->set('made', '1')
             ->set('ingredients.0.item', 'i:100')
@@ -704,11 +822,11 @@ class CraftTest extends TestCase
         $craft = $trades->addCraft($user, 401, 1, [
             ['item' => 100, 'qty' => 1, 'vendor' => null],
             ['item' => 300, 'qty' => 10, 'vendor' => 50],
-        ], $ts);
+        ], $ts, null, game: Game::RETAIL);
 
         $this->assertSame([1, 750], array_column($estimate['rows'], 'total'));
         $this->assertSame(751, $estimate['total']);
-        $this->assertSame(app(PositionsService::class)->craftCosts($user)[$craft->id], $estimate['total']);
+        $this->assertSame(app(PositionsService::class)->craftCosts($user, game: Game::RETAIL)[$craft->id], $estimate['total']);
     }
 
     public function test_the_form_estimate_counts_sales_before_the_craft_for_a_vendor_row(): void
@@ -716,10 +834,10 @@ class CraftTest extends TestCase
         $user = User::factory()->create(['timezone' => 'UTC']);
         $trades = app(TradesService::class);
         $ts = self::T + 10;
-        $trades->add($user, 100, 10, 1_000, self::T, null);
+        $trades->add($user, 100, 10, 1_000, self::T, null, game: Game::RETAIL);
         $this->seedSale($user, 100, 5, 300, self::T + 5);
 
-        $estimate = Livewire::actingAs($user)->test(Trades::class)
+        $estimate = Livewire::actingAs($user)->test(Crafts::class)
             ->set('craftTime', $user->inputTime($ts, seconds: true))
             ->set('made', '1')
             ->set('ingredients.0.vendor', true)
@@ -728,20 +846,20 @@ class CraftTest extends TestCase
             ->set('ingredients.0.qty', '5')
             ->instance()->craftEstimate;
 
-        $craft = $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 5, 'vendor' => 200]], $ts);
+        $craft = $trades->addCraft($user, 400, 1, [['item' => 100, 'qty' => 5, 'vendor' => 200]], $ts, null, game: Game::RETAIL);
 
         // 5 left at 100 each plus 5 bought at 200: half of 1,500. Without the sale it would be 666.
         $this->assertSame(750, $estimate['total']);
-        $this->assertSame(app(PositionsService::class)->craftCosts($user)[$craft->id], $estimate['total']);
+        $this->assertSame(app(PositionsService::class)->craftCosts($user, game: Game::RETAIL)[$craft->id], $estimate['total']);
     }
 
     public function test_the_form_can_use_stock_bought_earlier_in_the_same_minute(): void
     {
         $user = User::factory()->create();
         $craftedAt = self::T + 30;
-        app(TradesService::class)->add($user, 100, 1, 500, self::T + 15, null);
+        app(TradesService::class)->add($user, 100, 1, 500, self::T + 15, null, game: Game::RETAIL);
 
-        Livewire::actingAs($user)->test(Trades::class)
+        Livewire::actingAs($user)->test(Crafts::class)
             ->set('craftTime', $user->inputTime($craftedAt, seconds: true))
             ->set('product', 'i:400')
             ->set('made', '1')

@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Livewire\Concerns\LocksGame;
 use App\Livewire\Concerns\ReportsErrors;
 use App\Models\Trade;
 use App\Services\PositionsService;
@@ -19,6 +20,7 @@ use Livewire\Component;
  */
 class CorrectHoldings extends Component
 {
+    use LocksGame;
     use ReportsErrors;
 
     #[Locked]
@@ -40,6 +42,7 @@ class CorrectHoldings extends Component
 
     public function mount(int $itemId, int $ledgerHeld, PositionsService $positions): void
     {
+        $this->lockGame();
         $this->itemId = $itemId;
         $this->ledgerHeld = $ledgerHeld;
         $this->message = session('holdings');
@@ -47,7 +50,7 @@ class CorrectHoldings extends Component
         // The form only shows while something is held. TSM stock is a hint, not the default: the gap
         // is usually sales still in the mail, which would count as own-stock sales once collected.
         if ($ledgerHeld > 0) {
-            $this->tsmStock = $positions->tsmStock(auth()->user(), $itemId, auth()->user()->activeGame());
+            $this->tsmStock = $positions->tsmStock(auth()->user(), $itemId, $this->game);
         }
     }
 
@@ -55,7 +58,7 @@ class CorrectHoldings extends Component
     {
         $saved = $this->attempt('correct', function () use ($trades) {
             $held = Bounds::wholeNumber($this->held) ?? throw new InvalidArgumentException('Held must be a whole number.');
-            $trades->correctHeld(auth()->user(), $this->itemId, $held, $this->reason, $this->note, auth()->user()->activeGame());
+            $trades->correctHeld(auth()->user(), $this->itemId, $held, $this->reason, $this->note, $this->writeGame());
         });
 
         if ($saved) {
@@ -110,7 +113,7 @@ class CorrectHoldings extends Component
 
     public function render(): View
     {
-        $corrections = Trade::ownedBy(auth()->user())->inGame(auth()->user()->activeGame())->where('item_id', $this->itemId)->whereIn('side', Trade::CORRECTIONS)
+        $corrections = Trade::ownedBy(auth()->user())->inGame($this->game)->where('item_id', $this->itemId)->whereIn('side', Trade::CORRECTIONS)
             ->orderByDesc('traded_at')->orderByDesc('id')->limit(20)->get(['id', 'side', 'traded_at', 'qty', 'cost_copper', 'note']);
 
         return view('livewire.correct-holdings', ['corrections' => $corrections]);

@@ -78,6 +78,12 @@ final class Money
         return $sign.implode(' ', array_map(fn (array $u) => $u[1].$u[0], $units));
     }
 
+    /** fmt() for a form box: empty for null. */
+    public static function fmtOrEmpty(float|int|null $copper): string
+    {
+        return $copper === null ? '' : self::fmt($copper);
+    }
+
     /** parseGold, or null when the text doesn't parse (empty and whitespace-only included). */
     public static function tryParseGold(string $text): ?int
     {

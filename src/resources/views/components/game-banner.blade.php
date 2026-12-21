@@ -11,7 +11,7 @@
     $active = $user->activeGame();
     $note = match (true) {
         $view === Game::ALL && $games !== AppLayout::GAMES_ANY => __('This page works on one game at a time and is showing :game. Pick a game to work in another ledger.', ['game' => Game::label($active)]),
-        $games === AppLayout::GAMES_MARKET && ! Game::hasMarket($active) => __(':game has no price feed yet, so market numbers here are Retail only.', ['game' => Game::label($active)]),
+        $games === AppLayout::GAMES_MARKET && Game::market($active)->ownScans() => __(':game has no price feed yet, so market numbers here are Retail only.', ['game' => Game::label($active)]),
         default => null,
     };
 @endphp

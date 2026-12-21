@@ -6,6 +6,7 @@ use App\Models\Upload;
 use App\Models\User;
 use App\Services\PositionsService;
 use App\Services\TradesImportService;
+use App\Support\Game;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Blade;
@@ -71,7 +72,7 @@ class LedgerPagesTest extends TestCase
         $user = $this->fixtureUser(prices: true);
         $user->update(['timezone' => 'Pacific/Auckland']);
 
-        $newest = app(PositionsService::class)->forUser($user)->recent[0]['ts'];
+        $newest = app(PositionsService::class)->forUser($user, game: Game::RETAIL)->recent[0]['ts'];
         $auckland = Carbon::createFromTimestamp($newest, 'Pacific/Auckland')->format('M j H:i');
         $utc = Carbon::createFromTimestamp($newest, 'UTC')->format('M j H:i');
 
@@ -142,7 +143,7 @@ class LedgerPagesTest extends TestCase
         $alice = $this->fixtureUser(prices: true);
         $bob = User::factory()->create();
         $this->seedItem(5, 'Bobs Special Herb');
-        app(TradesImportService::class)->import($bob, "time,item,qty,cost,note\n2026-10-12T10:51Z,i:5,10,10g,\n");
+        app(TradesImportService::class)->import($bob, "time,item,qty,cost,note\n2026-10-12T10:51Z,i:5,10,10g,\n", game: Game::RETAIL);
 
         $page = $this->actingAs($bob)->get('/positions')->assertOk()->assertSee('Bobs Special Herb');
         $page->assertDontSee('Shimmersiren')->assertDontSee('Practically Pork');
@@ -162,18 +163,18 @@ class LedgerPagesTest extends TestCase
             ->assertSee('Upload your data')
             ->assertDontSee('Stale: /reload');
 
-        $this->upload($user, time() - 10 * 60);
+        $this->seedUpload($user, extra: ['file_mtime' => time() - 10 * 60, 'counts' => []]);
         $this->actingAs($user)->get('/dashboard')->assertSee('10 min ago')->assertDontSee('Stale: /reload');
 
         Upload::where('user_id', $user->id)->delete();
-        $this->upload($user, time() - 3 * 3600);
+        $this->seedUpload($user, extra: ['file_mtime' => time() - 3 * 3600, 'counts' => []]);
         $this->actingAs($user)->get('/dashboard')->assertSee('3 h ago')->assertSee('Stale: /reload in game, then upload');
     }
 
     public function test_the_stale_threshold_is_per_user(): void
     {
         $user = User::factory()->create(['stale_minutes' => 240]);
-        $this->upload($user, time() - 3 * 3600);
+        $this->seedUpload($user, extra: ['file_mtime' => time() - 3 * 3600, 'counts' => []]);
 
         $this->actingAs($user)->get('/dashboard')->assertDontSee('Stale: /reload');
 
@@ -218,11 +219,6 @@ class LedgerPagesTest extends TestCase
         $this->actingAs($user)->get('/dashboard')->assertSee('Price fetch failing')->assertSee('15 min ago');
     }
 
-    private function upload(User $user, int $mtime): void
-    {
-        $this->seedUpload($user, extra: ['file_mtime' => $mtime, 'counts' => []]);
-    }
-
     public function test_the_freshness_bar_renders_nothing_for_a_guest(): void
     {
         $this->assertSame('', trim(Blade::render('<x-freshness-bar />')));
@@ -232,7 +228,7 @@ class LedgerPagesTest extends TestCase
     {
         $user = User::factory()->create();
         // Arrived just now, but TSM wrote the file two hours ago.
-        $this->upload($user, time() - 7200);
+        $this->seedUpload($user, extra: ['file_mtime' => time() - 7200, 'counts' => []]);
 
         $this->actingAs($user)->get('/dashboard')->assertSee('2 h ago');
     }

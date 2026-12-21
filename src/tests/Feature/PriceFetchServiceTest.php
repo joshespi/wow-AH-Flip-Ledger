@@ -56,7 +56,7 @@ class PriceFetchServiceTest extends TestCase
     public function test_unseen_items_are_added_to_the_catalog_as_unnamed_commodities(): void
     {
         $this->fakeBlizzard();
-        $this->seedItem(242639, 'Practically Pork', commodity: false);
+        $this->seedItem(242639, 'Practically Pork', 'tsm', commodity: false);
 
         $this->fetch();
 

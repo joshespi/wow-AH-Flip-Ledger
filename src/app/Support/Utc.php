@@ -38,4 +38,10 @@ final class Utc
     {
         return (int) strtotime($utc.' UTC');
     }
+
+    /** Noon UTC of a `Y-m-d` day, as epoch seconds (where daily chart points sit). */
+    public static function midday(string $day): int
+    {
+        return self::ts($day.' 12:00:00');
+    }
 }

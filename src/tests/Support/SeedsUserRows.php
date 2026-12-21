@@ -11,6 +11,11 @@ use Illuminate\Support\Facades\DB;
 /** Rows a user owns, for tests that need them without running an ingest. */
 trait SeedsUserRows
 {
+    protected function utcUser(): User
+    {
+        return User::factory()->create(['timezone' => 'UTC']);
+    }
+
     /** A sale as TSM logs it; `$unit` is per unit after the AH cut, `$at` epoch seconds or a UTC string. */
     protected function seedSale(User $user, int $item, int $qty, int $unit, int|string $at, string $game = Game::RETAIL, string $source = 'Auction'): void
     {

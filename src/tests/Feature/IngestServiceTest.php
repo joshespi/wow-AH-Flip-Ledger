@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Upload;
 use App\Models\User;
 use App\Services\IngestService;
+use App\Support\Game;
 use App\Support\Utc;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -33,7 +34,7 @@ class IngestServiceTest extends TestCase
 
     private function ingest(string $body, ?User $user = null, ?int $mtime = null): Upload
     {
-        return app(IngestService::class)->ingest($user ?? $this->user, $body, Upload::SOURCE_MANUAL, $mtime);
+        return app(IngestService::class)->ingest($user ?? $this->user, $body, $mtime, game: Game::RETAIL);
     }
 
     private function ok(string $body, ?User $user = null, ?int $mtime = null): Upload
@@ -54,18 +55,15 @@ class IngestServiceTest extends TestCase
         return $this->fixture('tsm/TradeSkillMaster.lua');
     }
 
-    public function test_uploads_name_only_unnamed_commodities_the_price_fetch_created(): void
+    public function test_uploads_never_name_the_shared_catalog(): void
     {
         $this->ok($this->fixtureFile());
         $this->assertSame(0, DB::table('items')->count(), 'an upload never adds catalog rows for ids it only mentions');
 
-        $this->seedItem(238371, commodity: false);
+        $this->seedItem(238371);
         $this->ok($this->fixtureFile());
-        $this->assertDatabaseHas('items', ['id' => 238371, 'name' => null]);
-
-        DB::table('items')->where('id', 238371)->update(['is_commodity' => true]);
-        $this->ok($this->fixtureFile());
-        $this->assertDatabaseHas('items', ['id' => 238371, 'name' => 'Arcane Wyrmfish', 'name_source' => 'tsm']);
+        $this->assertDatabaseHas('items', ['id' => 238371, 'name' => null, 'name_source' => 'none']);
+        $this->assertDatabaseHas('user_item_names', ['user_id' => $this->user->id, 'game' => 'retail', 'item_id' => 238371, 'name' => 'Arcane Wyrmfish']);
 
         DB::table('items')->where('id', 238371)->update(['name' => 'Blizzard Name', 'name_source' => 'blizzard']);
         $this->ok($this->fixtureFile());
@@ -86,7 +84,8 @@ class IngestServiceTest extends TestCase
         $this->assertGreaterThan(0, $this->rows('tsm_buy_candidates'));
         $this->assertGreaterThan(0, $this->rows('inventory'));
 
-        $this->assertDatabaseHas('items', ['id' => 238371, 'name' => 'Arcane Wyrmfish', 'name_source' => 'tsm']);
+        $this->assertDatabaseHas('items', ['id' => 238371, 'name' => null]);
+        $this->assertDatabaseHas('user_item_names', ['user_id' => $this->user->id, 'game' => 'retail', 'item_id' => 238371, 'name' => 'Arcane Wyrmfish']);
         $this->assertDatabaseHas('uploads', [
             'user_id' => $this->user->id, 'source' => 'manual', 'status' => 'ok', 'file_mtime' => Utc::sql(TsmFile::T0),
         ]);
@@ -212,7 +211,7 @@ class IngestServiceTest extends TestCase
         $this->assertSame(2, DB::table('uploads')->where('user_id', $this->user->id)->whereNull('file_mtime')->count());
     }
 
-    public function test_item_names_only_fill_gaps_for_items_the_upload_references(): void
+    public function test_item_names_are_the_users_own_for_items_the_upload_references(): void
     {
         $this->seedItem(100, 'Blizzard Name', 'blizzard');
         $this->seedItem(101);
@@ -222,11 +221,13 @@ class IngestServiceTest extends TestCase
             names: ['i:100' => 'Spoofed Name', 'i:101' => "  Good\x01 Name\n", 'i:555' => 'Unreferenced'],
         );
 
-        $this->assertSame(1, $this->ok($file)->counts['names_added']);
+        $this->assertSame(2, $this->ok($file)->counts['names_added']);
 
         $this->assertSame('Blizzard Name', DB::table('items')->where('id', 100)->value('name'));
-        $this->assertSame('Good Name', DB::table('items')->where('id', 101)->value('name'));
+        $this->assertNull(DB::table('items')->where('id', 101)->value('name'));
         $this->assertDatabaseMissing('items', ['id' => 555]);
+        $this->assertSame([100 => 'Spoofed Name', 101 => 'Good Name'], DB::table('user_item_names')->where('user_id', $this->user->id)
+            ->orderBy('item_id')->pluck('name', 'item_id')->all(), 'sanitized, only referenced items, private to the uploader');
     }
 
     public function test_only_auction_buys_become_candidates_and_pets_and_junk_rows_are_skipped(): void

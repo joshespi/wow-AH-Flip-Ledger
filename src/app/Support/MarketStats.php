@@ -38,9 +38,7 @@ final class MarketStats
     /** Stats rows aliased `s` in the user's region: Blizzard's item_stats for Retail, the user's own scan_stats otherwise. */
     public static function query(User $user, string $game): Builder
     {
-        $query = Game::hasMarket($game) ? DB::table('item_stats as s') : DB::table('scan_stats as s')->ownedBy($user, 's.user_id')->inGame($game, 's.game');
-
-        return $query->where('s.region', $user->region);
+        return Game::market($game)->statsQuery($user);
     }
 
     /** The user's own hourly addon scans (scan_prices) for a game in their region. The only scope for that table. */

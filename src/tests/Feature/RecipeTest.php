@@ -2,8 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Livewire\Crafts;
 use App\Livewire\Recipes;
-use App\Livewire\Trades;
 use App\Models\Recipe;
 use App\Models\Trade;
 use App\Models\User;
@@ -44,11 +44,11 @@ class RecipeTest extends TestCase
 
         $user = User::factory()->create(['timezone' => 'UTC']);
         $trades = app(TradesService::class);
-        $recipe = app(RecipesService::class)->add($user, 'Recipe: Potion', 400, 7_500, self::T);
+        $recipe = app(RecipesService::class)->add($user, 'Recipe: Potion', 400, 7_500, self::T, null, game: Game::RETAIL);
 
-        $trades->add($user, 100, 100, 100_000, self::T + 1, null);
-        $trades->add($user, 400, 5, 2_500, self::T + 5, null);
-        $trades->addCraft($user, 400, 5, [['item' => 100, 'qty' => 5, 'vendor' => null]], self::T + 10, null, recipeId: $recipe->id);
+        $trades->add($user, 100, 100, 100_000, self::T + 1, null, game: Game::RETAIL);
+        $trades->add($user, 400, 5, 2_500, self::T + 5, null, game: Game::RETAIL);
+        $trades->addCraft($user, 400, 5, [['item' => 100, 'qty' => 5, 'vendor' => null]], self::T + 10, null, recipeId: $recipe->id, game: Game::RETAIL);
         $this->seedSale($user, 400, 7, 2_000, self::T + 20);
 
         return [$user, $recipe];
@@ -60,7 +60,7 @@ class RecipeTest extends TestCase
         $source = Trade::where('side', Trade::SIDE_CRAFTIN)->sole();
         $source->update(['note' => 'batch A']);
 
-        $made = app(TradesService::class)->repeatCraft($user, $source->id, 5, self::T + 30);
+        $made = app(TradesService::class)->repeatCraft($user, $source->id, 5, self::T + 30, Game::RETAIL);
 
         $this->assertSame([$recipe->id, 'batch A'], [(int) $made->fresh()->recipe_id, $made->note]);
     }
@@ -69,17 +69,17 @@ class RecipeTest extends TestCase
     {
         [$user] = $this->setUpRecipe();
 
-        $potion = collect(app(PositionsService::class)->forUser($user)->positions)->firstWhere('itemId', 400);
+        $potion = collect(app(PositionsService::class)->forUser($user, game: Game::RETAIL)->positions)->firstWhere('itemId', 400);
         $this->assertSame(8_750 - 7_500, $potion->realized);
         $this->assertSame(3, $potion->held);
-        $this->assertContains(-7_500, array_column(app(PositionsService::class)->realizedEvents($user), 1));
+        $this->assertContains(-7_500, array_column(app(PositionsService::class)->realizedEvents($user, game: Game::RETAIL), 1));
     }
 
     public function test_roi_credits_only_units_crafted_with_the_recipe_oldest_stock_first(): void
     {
         [$user, $recipe] = $this->setUpRecipe();
 
-        $row = app(RecipesService::class)->forUser($user)[0];
+        $row = app(RecipesService::class)->forUser($user, game: Game::RETAIL)[0];
 
         $this->assertSame($recipe->id, $row['id']);
         $this->assertSame([1, 5, 2], [$row['crafts'], $row['made'], $row['sold']]);
@@ -92,7 +92,7 @@ class RecipeTest extends TestCase
         [$user] = $this->setUpRecipe();
         \DB::table('tsm_sales')->delete();
 
-        $row = app(RecipesService::class)->forUser($user)[0];
+        $row = app(RecipesService::class)->forUser($user, game: Game::RETAIL)[0];
         $this->assertSame([0, 0, null], [$row['sold'], $row['profit'], $row['roi']]);
     }
 
@@ -100,7 +100,7 @@ class RecipeTest extends TestCase
     {
         [$user] = $this->setUpRecipe();
 
-        $d = app(ItemDetailService::class)->forUser($user, 400);
+        $d = app(ItemDetailService::class)->forUser($user, 400, game: Game::RETAIL);
         $this->assertSame(1_250, $d['position']['realized']);
         $this->assertContains('recipe', array_column($d['timeline'], 'kind'));
     }
@@ -114,7 +114,7 @@ class RecipeTest extends TestCase
 
         foreach ([[$other, 400, $recipe->id], [$user, 500, $recipe->id]] as [$who, $product, $id]) {
             try {
-                $trades->addCraft($who, $product, 1, [['item' => 100, 'qty' => 1, 'vendor' => 5]], self::T + 30, null, recipeId: $id);
+                $trades->addCraft($who, $product, 1, [['item' => 100, 'qty' => 1, 'vendor' => 5]], self::T + 30, null, recipeId: $id, game: Game::RETAIL);
                 $this->fail('linked');
             } catch (InvalidArgumentException) {
                 $this->assertSame(1, Trade::where('side', Trade::SIDE_CRAFTIN)->count());
@@ -129,7 +129,7 @@ class RecipeTest extends TestCase
         app(RecipesService::class)->delete($user, $recipe->id);
 
         $this->assertSame(1, Trade::where('side', Trade::SIDE_CRAFTIN)->whereNull('recipe_id')->count());
-        $potion = collect(app(PositionsService::class)->forUser($user)->positions)->firstWhere('itemId', 400);
+        $potion = collect(app(PositionsService::class)->forUser($user, game: Game::RETAIL)->positions)->firstWhere('itemId', 400);
         $this->assertSame(8_750, $potion->realized);
     }
 
@@ -148,7 +148,7 @@ class RecipeTest extends TestCase
 
         foreach ([['', 400, 100], ['Name', 400, 0], ['Name', 0, 100]] as [$name, $item, $cost]) {
             try {
-                app(RecipesService::class)->add($user, $name, $item, $cost, self::T);
+                app(RecipesService::class)->add($user, $name, $item, $cost, self::T, null, game: Game::RETAIL);
                 $this->fail('accepted');
             } catch (InvalidArgumentException) {
                 $this->assertSame(0, Recipe::count());
@@ -161,7 +161,7 @@ class RecipeTest extends TestCase
         $this->seedItem(100, 'Ore');
         $this->seedItem(400, 'Potion');
         $user = User::factory()->create(['timezone' => 'UTC']);
-        app(TradesService::class)->add($user, 100, 10, 10_000, time() - 120, null);
+        app(TradesService::class)->add($user, 100, 10, 10_000, time() - 120, null, game: Game::RETAIL);
 
         Livewire::actingAs($user)->test(Recipes::class)
             ->set('name', 'Recipe: Potion')->set('item', 'Potion')->set('cost', '75s')
@@ -169,7 +169,7 @@ class RecipeTest extends TestCase
 
         $this->assertSame(7_500, (int) Recipe::sole()->cost_copper);
 
-        Livewire::actingAs($user)->test(Trades::class)
+        Livewire::actingAs($user)->test(Crafts::class)
             ->set('product', 'Potion')->set('made', '2')
             ->set('ingredients', [['item' => 'Ore', 'qty' => '2', 'vendor' => false, 'price' => '']])
             ->call('saveCraft')->assertHasNoErrors();
@@ -182,7 +182,7 @@ class RecipeTest extends TestCase
         $game = Game::FOREVER;
         $user = User::factory()->create(['timezone' => 'UTC', 'enabled_games' => $game, 'game_view' => $game]);
         $recipes = app(RecipesService::class);
-        $recipe = $recipes->add($user, 'Recipe: Savory Deviate Delight', 6657, 500, self::T, game: $game);
+        $recipe = $recipes->add($user, 'Recipe: Savory Deviate Delight', 6657, 500, self::T, null, game: $game);
         DB::table('user_item_names')->insert(['user_id' => $user->id, 'game' => $game, 'item_id' => 6522, 'name' => 'Deviate Fish']);
         $trades = app(TradesService::class);
         $trades->add($user, 6522, 5, 350, self::T, null, game: $game);
@@ -192,7 +192,7 @@ class RecipeTest extends TestCase
         $this->actingAs($user)->get(route('recipes.index'))->assertOk()
             ->assertSee('No crafts recorded')->assertSee(route('trades.index', ['recipe' => $recipe->id]).'#record-craft');
 
-        Livewire::actingAs($user)->withQueryParams(['recipe' => (string) $recipe->id])->test(Trades::class)
+        Livewire::actingAs($user)->withQueryParams(['recipe' => (string) $recipe->id])->test(Crafts::class)
             ->assertSet('product', 'i:6657')->assertSet('craftRecipe', (string) $recipe->id)
             ->set('craftTime', $user->inputTime(self::T + 60))->set('made', '5')
             ->set('ingredients', [['item' => 'Deviate Fish', 'qty' => '5', 'vendor' => false, 'price' => '']])
@@ -205,15 +205,15 @@ class RecipeTest extends TestCase
     public function test_changing_the_prefilled_craft_product_clears_the_recipe(): void
     {
         $user = User::factory()->create();
-        $recipe = app(RecipesService::class)->add($user, 'Potion Recipe', 400, 500, self::T);
+        $recipe = app(RecipesService::class)->add($user, 'Potion Recipe', 400, 500, self::T, null, game: Game::RETAIL);
 
-        Livewire::actingAs($user)->withQueryParams(['recipe' => (string) $recipe->id])->test(Trades::class)
+        Livewire::actingAs($user)->withQueryParams(['recipe' => (string) $recipe->id])->test(Crafts::class)
             ->set('product', '400')
             ->assertSet('craftRecipe', (string) $recipe->id)
             ->set('product', 'i:401')
             ->assertSet('craftRecipe', '');
 
-        Livewire::actingAs($user)->withQueryParams(['recipe' => (string) $recipe->id])->test(Trades::class)
+        Livewire::actingAs($user)->withQueryParams(['recipe' => (string) $recipe->id])->test(Crafts::class)
             ->call('pickCraftItem', 401)
             ->assertSet('product', 'i:401')
             ->assertSet('craftRecipe', '');

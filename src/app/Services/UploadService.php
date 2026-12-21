@@ -46,6 +46,8 @@ class UploadService
             throw new InvalidArgumentException(__('An upload for your account is still being processed. Try again in a minute.'));
         }
 
+        ScoreboardService::markStale($user);
+
         return $result;
     }
 

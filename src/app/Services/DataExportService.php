@@ -5,6 +5,8 @@ namespace App\Services;
 use App\Models\Trade;
 use App\Models\User;
 use App\Support\Csv;
+use App\Support\Game;
+use App\Support\ItemName;
 use App\Support\Money;
 use App\Support\Utc;
 use Illuminate\Database\Query\Builder;
@@ -96,10 +98,9 @@ class DataExportService
                 ],
                 'price_scans.csv' => [
                     ['time', 'item', 'item_name', 'lowest_unit_price_copper', 'quantity', 'listings', 'region', 'game', 'scanned_at'],
-                    DB::table('scan_prices')->leftJoin('items', 'items.id', '=', 'scan_prices.item_id')
-                        ->ownedBy($user, 'scan_prices.user_id')->orderBy('scan_prices.taken_at')->orderBy('scan_prices.item_id')
-                        ->select('scan_prices.taken_at', 'scan_prices.item_id', 'items.name as item_name', 'scan_prices.floor',
-                            'scan_prices.quantity', 'scan_prices.num_auctions', 'scan_prices.region', 'scan_prices.game', 'scan_prices.scanned_at')->cursor(),
+                    $this->withNames(DB::table('scan_prices')->select('scan_prices.taken_at', 'scan_prices.item_id', 'scan_prices.floor',
+                        'scan_prices.quantity', 'scan_prices.num_auctions', 'scan_prices.region', 'scan_prices.game', 'scan_prices.scanned_at'), $user, 'scan_prices')
+                        ->ownedBy($user, 'scan_prices.user_id')->orderBy('scan_prices.taken_at')->orderBy('scan_prices.item_id')->cursor(),
                     fn ($r) => [$iso($r->taken_at), 'i:'.$r->item_id, $r->item_name, $r->floor, $r->quantity, $r->num_auctions, $r->region, $r->game, $iso($r->scanned_at)],
                 ],
                 'gold.csv' => [
@@ -119,7 +120,7 @@ class DataExportService
                 ],
                 'watchlist.csv' => [
                     ['item', 'item_name', 'group', 'target_buy_copper', 'target_sell_copper', 'notes'],
-                    $this->named($user, 'watchlist_items', 'sort', ['item_id', 'group_name', 'target_buy_copper', 'target_sell_copper', 'notes'])->cursor(),
+                    $this->named($user, 'watchlist_items', 'sort', ['item_id', 'group_name', 'target_buy_copper', 'target_sell_copper', 'notes'], false)->cursor(),
                     fn ($r) => ['i:'.$r->item_id, $r->item_name, $r->group_name, $r->target_buy_copper, $r->target_sell_copper, $r->notes],
                 ],
                 'uploads.csv' => [
@@ -170,15 +171,24 @@ class DataExportService
     }
 
     /**
-     * $table's rows for $user with the catalog name as `item_name`, ordered by $order then id.
+     * $table's rows for $user with the name as `item_name`, ordered by $order then id. Names
+     * follow the row's game (ItemName::joinUser's rule): the user's own for that game, then the
+     * retail catalog for retail rows only. $perGame false: the table has no game column (retail).
      *
      * @param  list<string>  $columns  of $table
      */
-    private function named(User $user, string $table, string $order, array $columns): Builder
+    private function named(User $user, string $table, string $order, array $columns, bool $perGame = true): Builder
     {
-        return DB::table($table)->leftJoin('items', 'items.id', '=', "{$table}.item_id")
-            ->ownedBy($user, "{$table}.user_id")->orderBy("{$table}.{$order}")->orderBy("{$table}.id")
-            ->select([...array_map(fn (string $c) => "{$table}.{$c}", $columns), 'items.name as item_name']);
+        return $this->withNames(DB::table($table)->select(array_map(fn (string $c) => "{$table}.{$c}", $columns)), $user, $table, $perGame)
+            ->ownedBy($user, "{$table}.user_id")->orderBy("{$table}.{$order}")->orderBy("{$table}.id");
+    }
+
+    /** Adds the item name as `item_name` (ItemName::joinUserByColumn() on the row's game; retail without a game column). */
+    private function withNames(Builder $query, User $user, string $table, bool $perGame = true): Builder
+    {
+        return $perGame
+            ? ItemName::joinUserByColumn($query, $user, "{$table}.game", "{$table}.item_id", 'item_name')
+            : ItemName::joinUser($query, $user, Game::RETAIL, "{$table}.item_id", 'item_name');
     }
 
     /** @return array{0: list<string>, 1: iterable<object>, 2: callable} */
@@ -228,6 +238,8 @@ class DataExportService
                                  scoreboard and your nickname. Passwords are never exported.
             activity_days.csv    The days (UTC) you used the site or uploaded data, kept {$activityDays} days.
 
+            item_name is the name your account shows for that item in that row's game: your own
+            learned name for Forever and Classic (blank when none), the shared catalog for Retail.
             Every file but watchlist.csv, account.csv and activity_days.csv has a game column (retail, forever
             or classic): each game is a separate ledger.
             Times are ISO 8601 in your account timezone. 1 gold = 10,000 copper.

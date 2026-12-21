@@ -8,8 +8,8 @@ use App\Support\Bounds;
 use App\Support\Bulk;
 use App\Support\Game;
 use App\Support\ItemName;
+use App\Support\LedgerCache;
 use App\Support\PayloadDecoder;
-use App\Support\Sql;
 use App\Support\TsmSpan;
 use App\Support\Utc;
 use Illuminate\Contracts\Cache\Lock;
@@ -58,9 +58,8 @@ class IngestService
     public function ingest(
         User $user,
         string $payload,
-        string $source,
-        ?int $fileMtime = null,
-        string $game = Game::RETAIL,
+        ?int $fileMtime,
+        string $game,
         bool $checkRealms = false,
     ): Upload {
         $received = time();
@@ -69,7 +68,7 @@ class IngestService
         $base = [
             'user_id' => $user->id,
             'game' => $game,
-            'source' => $source,
+            'source' => Upload::SOURCE_MANUAL,
             'file_mtime' => $mtime === null ? null : Utc::sql($mtime),
             'received_at' => Utc::sql($received),
             'bytes' => strlen($payload),
@@ -110,6 +109,9 @@ class IngestService
                 return $upload;
             });
 
+            // Ingest does not go through assertWritable().
+            LedgerCache::changed($user);
+
             // After the commit: the upload stands even if the stats cannot be computed.
             if (($upload->counts['prices']['seen'] ?? 0) > 0) {
                 try {
@@ -135,12 +137,12 @@ class IngestService
      */
     private function store(User $user, string $game, TsmData $data, int $takenAt, bool $trustedTime, int $uploadId): array
     {
-        // New uploads carry no WoW account (only the removed uploader sent one): unknown, which matches every account.
+        // New uploads carry no WoW account (only the removed uploader sent one); spans ignore the account anyway.
         $account = TsmSpan::UNKNOWN;
         $skipped = $covered = 0;
         $counts = [];
         $addon = $data->origin === TsmData::ORIGIN_ADDON;
-        $spans = $addon ? TsmSpan::covering($user, $game, $account) : [];
+        $spans = $addon ? TsmSpan::covering($user, $game) : [];
         // [earliest, latest] time of this TSM file's rows.
         $seen = null;
         $base = ['user_id' => $user->id, 'game' => $game, 'origin' => $data->origin, 'upload_id' => $uploadId, 'account' => $account];
@@ -172,7 +174,7 @@ class IngestService
 
         // Normalized and inserted one table at a time, so peak memory is the largest table, not all four.
         $sets = [
-            'sales' => ['tsm_sales', 'sale', 'dedupe_key', $this->resolveSaleNames($data->rows('csvSales'), $game), $sale],
+            'sales' => ['tsm_sales', 'sale', 'dedupe_key', $this->resolveSaleNames($user, $data->rows('csvSales'), $game), $sale],
             'expired' => ['tsm_expired', 'expired', 'dedupe_key', $data->rows('csvExpired'), $timed],
             'cancelled' => ['tsm_cancelled', 'cancelled', 'dedupe_key', $data->rows('csvCancelled'), $timed],
             'buy_candidates' => ['tsm_buy_candidates', 'buy', 'tsm_ref', $auctionBuys, $buy],
@@ -213,7 +215,7 @@ class IngestService
 
         // Price scans for games with no Blizzard feed: the user's own observations of the market,
         // not ledger rows, so no span filter and no upload_id (undo leaves them).
-        if ($addon && ! Game::hasMarket($game)) {
+        if ($addon && Game::market($game)->ownScans()) {
             $prices = $data->priceRecords();
             if ($prices->valid()) {
                 $counts['prices'] = $this->scans->store($user, $game, $prices);
@@ -231,7 +233,7 @@ class IngestService
             // The span ends at the file's mtime only when we have one; "received now" would claim
             // time an old file never covered and delete the addon's rows there.
             $to = $trustedTime ? Utc::sql($takenAt) : $seen[1] ?? null;
-            $counts['addon_replaced'] = $to === null ? 0 : TsmSpan::widen($user, $game, $account, min($seen[0] ?? $to, $to), $to);
+            $counts['addon_replaced'] = $to === null ? 0 : TsmSpan::widen($user, $game, min($seen[0] ?? $to, $to), $to);
         }
 
         // The addon's snapshot is as of its last save, which is the time that matters here.
@@ -241,12 +243,12 @@ class IngestService
         }
 
         $counts['inventory'] = $this->replaceInventory($user, $game, $data->inventory, $takenAt, $trustedTime, $touched, $addon);
-        $counts['names_added'] = Game::hasMarket($game)
-            ? $this->fillNames($data->names, array_keys($touched))
-            : $this->storeUserNames($user, $game, $this->userNames($data->names, $addon ? null : $touched));
+        // Names stay the uploader's own in every game: the shared catalog is Blizzard's alone.
+        $counts['names_added'] = $this->storeUserNames($user, $game, $this->userNames($data->names, $addon ? null : $touched));
         $counts['skipped'] = $skipped;
         // Dropped by the parser: the addon could not read the realm when it wrote the record.
         $counts['no_realm'] = $data->noRealm;
+        $counts['bad_realm'] = $data->badRealm;
 
         $user->enableGame($game);
 
@@ -340,14 +342,14 @@ class IngestService
     }
 
     /**
-     * Addon sales that only know the item's name get its id when exactly one commodity in the
-     * catalog has that name. The rest stay without an id and are skipped (a name shared by quality
-     * tiers is never guessed).
+     * Retail addon sales that only know the item's name get its id when exactly one item has that
+     * name among the user's own names and Blizzard's commodity names (ItemName::saleIds()). The rest
+     * stay without an id and are skipped (a name shared by quality tiers is never guessed).
      *
      * @param  list<array<string, string>>  $rows
      * @return list<array<string, string>>
      */
-    private function resolveSaleNames(array $rows, string $game): array
+    private function resolveSaleNames(User $user, array $rows, string $game): array
     {
         $names = [];
 
@@ -362,7 +364,7 @@ class IngestService
         }
 
         // The catalog is retail's: a Forever name is never matched against it (stays unresolved).
-        $ids = Game::hasMarket($game) ? ItemName::idsByName(array_keys($names), commoditiesOnly: true) : [];
+        $ids = Game::market($game)->sharedCatalog() ? ItemName::saleIds($user, $game, array_keys($names)) : [];
 
         foreach ($rows as &$r) {
             if (isset($r['itemName'])) {
@@ -418,50 +420,6 @@ class IngestService
         }
 
         return ['items' => count($rows), 'applied' => true];
-    }
-
-    /**
-     * Fill names only for items this user's data mentions, never override an existing name
-     * (Blizzard's wins later), and sanitize because uploads are untrusted. The catalog is shared
-     * and trade entry resolves items by name, so an upload can only name commodities the price
-     * fetch already created (never add rows for arbitrary ids), and only while unnamed.
-     *
-     * @param  array<string, string>  $names
-     * @param  list<int>  $ids
-     */
-    private function fillNames(array $names, array $ids): int
-    {
-        $now = Utc::sql();
-        $clean = [];
-
-        foreach ($ids as $id) {
-            $name = isset($names['i:'.$id]) ? ItemName::sanitize($names['i:'.$id]) : null;
-
-            if ($name !== null) {
-                $clean[$id] = $name;
-            }
-        }
-
-        $added = 0;
-
-        foreach (array_chunk($clean, Bulk::CHUNK, preserve_keys: true) as $chunk) {
-            // Items the price fetch created have a row but no name yet: fill those in too, in one
-            // statement per chunk.
-            $cases = $bindings = [];
-
-            foreach ($chunk as $id => $name) {
-                $cases[] = 'when ? then ?';
-                array_push($bindings, $id, $name);
-            }
-
-            $in = Sql::placeholders(count($chunk));
-            $added += DB::update(
-                'update items set name = case id '.implode(' ', $cases)." end, name_source = ?, updated_at = ? where id in ({$in}) and name is null and is_commodity = 1",
-                [...$bindings, ItemName::SOURCE_TSM, $now, ...array_keys($chunk)],
-            );
-        }
-
-        return $added;
     }
 
     /**

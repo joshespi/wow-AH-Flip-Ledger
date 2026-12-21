@@ -23,6 +23,8 @@
 
         <form method="post" action="{{ route('trades.import.store') }}" enctype="multipart/form-data" class="mt-6 space-y-4">
             @csrf
+            <input type="hidden" name="game" value="{{ $game }}">
+            <x-input-error :messages="$errors->get('game')" />
 
             <div>
                 <x-input-label for="csv" :value="__('CSV file')" />

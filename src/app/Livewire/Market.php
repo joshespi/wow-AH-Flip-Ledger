@@ -6,6 +6,7 @@ use App\Livewire\Concerns\ReportsErrors;
 use App\Models\WatchlistItem;
 use App\Services\TradesService;
 use App\Services\WatchlistService;
+use App\Support\Game;
 use App\Support\Money;
 use Illuminate\View\View;
 use Livewire\Component;
@@ -31,7 +32,7 @@ class Market extends Component
 
     public function add(TradesService $items, WatchlistService $watchlist): void
     {
-        if ($this->attempt('add', fn () => $watchlist->add(auth()->user(), $items->resolveItem($this->item), $this->group))) {
+        if ($this->attempt('add', fn () => $watchlist->add(auth()->user(), $items->resolveItem($this->item, null, Game::RETAIL), $this->group, Game::RETAIL))) {
             $this->reset('item');
             $this->message = __('Added to your watchlist.');
         }
@@ -47,8 +48,8 @@ class Market extends Component
 
         $this->resetErrorBag();
         $this->editing = $id;
-        $this->buy = $row->target_buy_copper === null ? '' : Money::fmt($row->target_buy_copper);
-        $this->sell = $row->target_sell_copper === null ? '' : Money::fmt($row->target_sell_copper);
+        $this->buy = Money::fmtOrEmpty($row->target_buy_copper);
+        $this->sell = Money::fmtOrEmpty($row->target_sell_copper);
         $this->editGroup = (string) $row->group_name;
         $this->notes = (string) $row->notes;
     }

@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Services\IngestService;
 use App\Services\TradesImportService;
 use App\Services\TsmParser;
+use App\Support\Game;
 use App\Support\ItemName;
 use Illuminate\Support\Facades\DB;
 
@@ -38,7 +39,7 @@ trait LoadsLedgerFixture
     {
         $lua = $this->fixture('tsm/TradeSkillMaster.lua');
 
-        // The catalog is the price fetch's; uploads only name rows that exist.
+        // The catalog is the price fetch's (Blizzard names); uploads never name it.
         foreach (app(TsmParser::class)->parse($lua)->names as $base => $name) {
             $id = (int) ItemName::numericId($base);
 
@@ -47,8 +48,8 @@ trait LoadsLedgerFixture
             }
         }
 
-        app(IngestService::class)->ingest($user, $lua, 'manual');
-        app(TradesImportService::class)->import($user, $this->fixture('tsm/trades.csv'));
+        app(IngestService::class)->ingest($user, $lua, null, game: Game::RETAIL);
+        app(TradesImportService::class)->import($user, $this->fixture('tsm/trades.csv'), game: Game::RETAIL);
     }
 
     /**

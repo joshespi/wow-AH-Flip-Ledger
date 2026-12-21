@@ -15,17 +15,37 @@ use Illuminate\Support\Facades\DB;
 class PriceRollup
 {
     /**
-     * Roll up today and the previous days-1 days.
+     * Roll up today and the previous days-1 days, skipping a day whose rows already cover all of
+     * its snapshots (see rolledUp()).
+     *
+     * @return int item-days rolled up (a skipped day counts its rows, as rolling it again would)
      */
     public function rollupRecent(string $region, int $days = 2): int
     {
         $rows = 0;
 
         for ($i = 0; $i < $days; $i++) {
-            $rows += $this->rollupDay($region, Utc::day(Utc::daysAgo($i)));
+            $day = Utc::day(Utc::daysAgo($i));
+            $rows += $this->rolledUp($region, $day) ?? $this->rollupDay($region, $day);
         }
 
         return $rows;
+    }
+
+    /**
+     * The day's row count when rolling it up again would write the same rows, else null. Snapshots
+     * are only ever added (insertOrIgnore) or pruned, so when the rows' samples add up to the day's
+     * snapshot count they were built from exactly these snapshots.
+     */
+    private function rolledUp(string $region, string $day): ?int
+    {
+        $daily = DB::table('price_daily')->where('region', $region)->where('day', $day)
+            ->selectRaw('count(*) as n, sum(samples) as samples')->first();
+
+        $snapshots = DB::table('price_snapshots')->where('region', $region)
+            ->whereBetween('taken_at', [$day.' 00:00:00', $day.' 23:59:59'])->count();
+
+        return (int) $daily->n > 0 && (int) $daily->samples === $snapshots ? (int) $daily->n : null;
     }
 
     /**

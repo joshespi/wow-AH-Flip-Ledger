@@ -25,6 +25,7 @@ const saleGreen = chartColor('--success');
 const buyBlue = chartColor('--chart-buy');
 const GOLD = chartColor('--chart-accent');
 const REF_DIM = chartColor('--text-muted');
+const DAY_MS = 864e5;
 const gold = (copper) => copper / 10000;
 const goldLabel = (v) => v.toLocaleString(undefined, { maximumFractionDigits: Math.abs(v) < 10 ? 2 : 0 }) + 'g';
 const chartLegend = { position: 'bottom', labels: { color: chartText, usePointStyle: true, boxWidth: 8 } };
@@ -280,8 +281,20 @@ document.addEventListener('alpine:init', () => {
         range: 30,
         ranges: [7, 30, 90],
 
+        endLabel: '',
+        anchor: 0,
+
         async init() {
-            const now = Date.now();
+            // Anchor at the newest price day held (as the server does), not the clock: old scan
+            // data or a fetch outage would otherwise leave the short ranges empty.
+            const times = (rows) => rows.map((r) => r.ts * 1000);
+            const priced = times(d.daily);
+            const all = priced.length ? priced : [...times(d.buys), ...times(d.sales)];
+            const newest = all.length ? Math.max(...all) : null;
+            const clock = Date.now();
+            const now = newest !== null && clock - newest > DAY_MS ? newest : clock;
+            if (now !== clock) this.endLabel = new Date(now).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+            this.anchor = now;
             const initialRange = this.range;
             const pts = (rows, y) => rows.map((r) => ({ x: r.ts * 1000, y: gold(y(r)), q: r.qty }));
             const series = (label, data, color, extra = {}) => line(label, color, { data, hitRadius: 8, ...extra });
@@ -289,7 +302,7 @@ document.addEventListener('alpine:init', () => {
             const radius = (c) => 3 + Math.min(7, Math.sqrt(c.raw?.q ?? 1) / 2.5);
             // Reference lines are not hover targets.
             const ref = { hitRadius: 0, pointHoverRadius: 0 };
-            const flat = (v) => [{ x: now - Math.max(...this.ranges) * 864e5, y: gold(v) }, { x: now, y: gold(v) }];
+            const flat = (v) => [{ x: now - Math.max(...this.ranges) * DAY_MS, y: gold(v) }, { x: now, y: gold(v) }];
 
             const avg = d.steps.filter((s) => s.avg !== null).map((s) => ({ x: s.ts * 1000, y: gold(s.avg) }));
             // Runs to now while stock is held; ends at the last sale once the position is closed.
@@ -326,7 +339,7 @@ document.addEventListener('alpine:init', () => {
                     scales: {
                         x: {
                             type: 'linear',
-                            min: now - initialRange * 864e5,
+                            min: now - initialRange * DAY_MS,
                             max: now,
                             grid: { color: chartGrid },
                             ticks: { color: chartText, maxTicksLimit: 8, callback: (v) => new Date(v).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) },
@@ -351,8 +364,8 @@ document.addEventListener('alpine:init', () => {
             this.range = days;
             if (!chart) return;
             const x = chart.options.scales.x;
-            x.min = Date.now() - days * 864e5;
-            x.max = Date.now();
+            x.min = this.anchor - days * DAY_MS;
+            x.max = this.anchor;
             chart.update();
         },
 

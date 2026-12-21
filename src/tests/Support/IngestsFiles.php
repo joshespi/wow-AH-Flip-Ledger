@@ -29,7 +29,6 @@ trait IngestsFiles
         return app(IngestService::class)->ingest(
             $this->user,
             AddonFile::make($events, $inv, last: $last ?? self::T + 10 * self::DAY, prices: $prices, gold: $gold),
-            Upload::SOURCE_MANUAL,
             self::T + 10 * self::DAY,
             game: $game,
         );
@@ -41,7 +40,7 @@ trait IngestsFiles
      */
     protected function tsm(array $sales, ?int $mtime = self::T + 20 * self::DAY, array $inventory = [], string $game = Game::RETAIL): Upload
     {
-        return app(IngestService::class)->ingest($this->user, TsmFile::make(sales: $sales, inventory: $inventory), Upload::SOURCE_MANUAL, $mtime, game: $game);
+        return app(IngestService::class)->ingest($this->user, TsmFile::make(sales: $sales, inventory: $inventory), $mtime, game: $game);
     }
 
     protected function rowsOf(string $table, ?string $origin = null, ?string $game = null, ?User $user = null): int
@@ -53,8 +52,8 @@ trait IngestsFiles
     }
 
     /** @return array{0: string, 1: string}|null */
-    protected function span(string $game = Game::RETAIL, string $account = ''): ?array
+    protected function span(string $game = Game::RETAIL): ?array
     {
-        return TsmSpan::get($this->user, $game, $account);
+        return TsmSpan::get($this->user, $game);
     }
 }

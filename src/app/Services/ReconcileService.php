@@ -46,7 +46,7 @@ class ReconcileService
      *
      * @return list<array{id: int, item_id: int, name: ?string, qty: int, cost: int, unit: ?int, at: int, double: bool}>
      */
-    public function pending(User $user, string $game = Game::RETAIL): array
+    public function pending(User $user, string $game): array
     {
         $out = [];
         // The user's trades of each item seen so far, as [time, qty, unit price, source].
@@ -56,7 +56,6 @@ class ReconcileService
         // a page at a time until LIMIT are shown, with trades loaded only for the items on each page.
         ItemName::joinUser(
             DB::table('tsm_buy_candidates')
-                ->leftJoin('items', 'items.id', '=', 'tsm_buy_candidates.item_id')
                 ->ownedBy($user, 'tsm_buy_candidates.user_id')->inGame($game, 'tsm_buy_candidates.game')->where('status', self::PENDING)
                 ->orderByDesc('at')->orderByDesc('tsm_buy_candidates.id')
                 ->select('tsm_buy_candidates.id', 'tsm_buy_candidates.item_id', 'qty', 'cost_copper', 'at'),
@@ -140,15 +139,36 @@ class ReconcileService
         return true;
     }
 
-    /** One pending candidate of this user's, or null (already handled, or not theirs). */
-    public function findPending(User $user, int $id): ?object
+    /** One pending candidate of this user's (in $game when given), or null (already handled, not theirs, or another game's). */
+    public function findPending(User $user, int $id, ?string $game = null): ?object
     {
-        return $this->pendingRows($user)->where('id', $id)->first();
+        return $this->pendingRows($user, $game)->where('id', $id)->first();
     }
 
-    private function pendingRows(User $user): Builder
+    /**
+     * The ids among $ids that are pending candidates of this user's in $game.
+     *
+     * @param  list<int>  $ids
+     * @return list<int>
+     */
+    public function pendingIds(User $user, string $game, array $ids): array
     {
-        return DB::table('tsm_buy_candidates')->ownedBy($user)->where('status', self::PENDING);
+        $out = [];
+
+        foreach (array_chunk(array_values(array_unique($ids)), Bulk::CHUNK) as $chunk) {
+            foreach ($this->pendingRows($user, $game)->whereIn('id', $chunk)->pluck('id') as $id) {
+                $out[] = (int) $id;
+            }
+        }
+
+        return $out;
+    }
+
+    private function pendingRows(User $user, ?string $game = null): Builder
+    {
+        $q = DB::table('tsm_buy_candidates')->ownedBy($user)->where('status', self::PENDING);
+
+        return $game === null ? $q : $q->inGame($game);
     }
 
     /**
@@ -158,6 +178,8 @@ class ReconcileService
      */
     public function accept(User $user, int $id, ?int $qty = null, ?int $cost = null, ?int $ts = null): Trade
     {
+        $user->assertWritable();
+
         return DB::transaction(function () use ($user, $id, $qty, $cost, $ts) {
             $c = $this->pendingRows($user)->where('id', $id)->lockForUpdate()->first();
 
@@ -167,7 +189,7 @@ class ReconcileService
 
             $trade = app(TradesService::class)->add(
                 $user, (int) $c->item_id, $qty ?? (int) $c->qty, $cost ?? (int) $c->cost_copper,
-                $ts ?? Utc::ts($c->at), null, Trade::SOURCE_TSM, $c->tsm_ref, $c->game,
+                $ts ?? Utc::ts($c->at), null, $c->game, Trade::SOURCE_TSM, $c->tsm_ref,
             );
 
             DB::table('tsm_buy_candidates')->where('id', $c->id)->update(['status' => self::ACCEPTED]);
@@ -184,6 +206,8 @@ class ReconcileService
      */
     public function acceptVendored(User $user, int $id, int $unitProceeds, ?int $qty = null, ?int $cost = null, ?int $ts = null): Trade
     {
+        $user->assertWritable();
+
         return DB::transaction(fn () => app(TradesService::class)->vendor($user, $this->accept($user, $id, $qty, $cost, $ts), $unitProceeds));
     }
 
@@ -196,6 +220,8 @@ class ReconcileService
      */
     public function acceptVendoredMany(User $user, array $ids): int
     {
+        $user->assertWritable();
+
         return $this->eachSkipping(array_unique($ids), function (int $id) use ($user): bool {
             $c = $this->findPending($user, $id);
             $unit = $c === null ? null : $this->vendorUnit($user, (int) $c->item_id, $c->game);
@@ -205,13 +231,13 @@ class ReconcileService
     }
 
     /** The user's last vendor price for the item, else Blizzard's sell price (cached), or null. */
-    public function vendorUnit(User $user, int $itemId, string $game = Game::RETAIL): ?int
+    public function vendorUnit(User $user, int $itemId, string $game): ?int
     {
         return $this->lastVendorUnit($user, $itemId, $game) ?? app(VendorPrices::class)->sell($itemId, (string) $user->region);
     }
 
     /** What the vendor paid per unit the last time the user vendored this item, or null. */
-    public function lastVendorUnit(User $user, int $itemId, string $game = Game::RETAIL): ?int
+    public function lastVendorUnit(User $user, int $itemId, string $game): ?int
     {
         $t = Trade::ownedBy($user)->inGame($game)->where('item_id', $itemId)->where('side', Trade::SIDE_VENDOR)
             ->orderByDesc('traded_at')->orderByDesc('id')->first(['qty', 'cost_copper']);
@@ -224,7 +250,7 @@ class ReconcileService
      *
      * @return array{units: int, proceeds: int}
      */
-    public function vendoredTotals(User $user, string $game = Game::RETAIL): array
+    public function vendoredTotals(User $user, string $game): array
     {
         $r = DB::table('trades')->ownedBy($user)->inGame($game)->where('side', Trade::SIDE_VENDOR)
             ->selectRaw('coalesce(sum(qty), 0) as units, coalesce(sum(cost_copper), 0) as proceeds')->first();
@@ -241,6 +267,8 @@ class ReconcileService
      */
     public function acceptMany(User $user, array $ids): int
     {
+        $user->assertWritable();
+
         return $this->eachSkipping(array_unique($ids), fn (int $id): bool => (bool) $this->accept($user, $id));
     }
 
@@ -275,6 +303,8 @@ class ReconcileService
      */
     public function ignoreMany(User $user, array $ids): int
     {
+        $user->assertWritable();
+
         $n = 0;
 
         foreach (array_chunk(array_unique($ids), Bulk::CHUNK) as $chunk) {
@@ -284,8 +314,20 @@ class ReconcileService
         return $n;
     }
 
+    /** Puts an accepted candidate back in the pending list (TradesService::delete() of its buy). */
+    public function reopen(User $user, string $game, string $tsmRef): void
+    {
+        $user->assertWritable();
+
+        DB::table('tsm_buy_candidates')->ownedBy($user)->inGame($game)
+            ->where('tsm_ref', $tsmRef)->where('status', self::ACCEPTED)
+            ->update(['status' => self::PENDING]);
+    }
+
     public function ignore(User $user, int $id): void
     {
+        $user->assertWritable();
+
         $this->ignoreMany($user, [$id]);
     }
 }

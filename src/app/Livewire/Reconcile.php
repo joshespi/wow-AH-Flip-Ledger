@@ -2,15 +2,18 @@
 
 namespace App\Livewire;
 
+use App\Livewire\Concerns\LocksGame;
 use App\Livewire\Concerns\ReportsErrors;
 use App\Services\ReconcileService;
 use App\Support\Bounds;
 use App\Support\Money;
 use Illuminate\View\View;
+use InvalidArgumentException;
 use Livewire\Component;
 
 class Reconcile extends Component
 {
+    use LocksGame;
     use ReportsErrors;
 
     /** Candidate being corrected before it is accepted. */
@@ -30,9 +33,20 @@ class Reconcile extends Component
     /** @var list<int|string> Candidate ids ticked for a bulk action. */
     public array $selected = [];
 
+    /** pending() once per request: selectAll() and render() share it; afterAttempt() drops it after a write. */
+    private ?array $pendingRows = null;
+
+    public function mount(): void
+    {
+        $this->lockGame();
+    }
+
     public function accept(int $id, ReconcileService $reconcile): void
     {
-        if ($this->attempt('row'.$id, fn () => $reconcile->accept(auth()->user(), $id))) {
+        if ($this->attempt('row'.$id, function () use ($reconcile, $id) {
+            $this->writeGame();
+            $reconcile->accept(auth()->user(), $this->pendingHere($reconcile, $id));
+        })) {
             $this->message = __('Buy added.');
         }
     }
@@ -40,7 +54,7 @@ class Reconcile extends Component
     public function edit(int $id, ReconcileService $reconcile, bool $vendor = false): void
     {
         $user = auth()->user();
-        $c = $reconcile->findPending($user, $id);
+        $c = $reconcile->findPending($user, $id, $this->game);
 
         if ($c === null) {
             return;
@@ -73,6 +87,8 @@ class Reconcile extends Component
         $vendoring = $this->vendoring;
 
         $saved = $this->attempt('row'.$id, function () use ($reconcile, $user, $id, $vendoring) {
+            $this->writeGame();
+            $this->pendingHere($reconcile, $id);
             $qty = Bounds::quantityInput($this->qty);
             $cost = Money::parseGold($this->cost);
             $ts = $user->parseInputTime($this->time);
@@ -90,7 +106,10 @@ class Reconcile extends Component
 
     public function ignore(int $id, ReconcileService $reconcile): void
     {
-        if (! $this->attempt('row'.$id, fn () => $reconcile->ignore(auth()->user(), $id))) {
+        if (! $this->attempt('row'.$id, function () use ($reconcile, $id) {
+            $this->writeGame();
+            $reconcile->ignore(auth()->user(), $this->pendingHere($reconcile, $id));
+        })) {
             return;
         }
 
@@ -103,36 +122,36 @@ class Reconcile extends Component
 
     public function acceptSelected(ReconcileService $reconcile): void
     {
-        $this->bulk(fn (array $ids) => $reconcile->acceptMany(auth()->user(), $ids),
+        $this->bulk($reconcile, fn (array $ids) => $reconcile->acceptMany(auth()->user(), $ids),
             ':n buy added.|:n buys added.', ':n skipped (implausible values or already handled).');
     }
 
     public function vendorSelected(ReconcileService $reconcile): void
     {
-        $this->bulk(fn (array $ids) => $reconcile->acceptVendoredMany(auth()->user(), $ids),
+        $this->bulk($reconcile, fn (array $ids) => $reconcile->acceptVendoredMany(auth()->user(), $ids),
             ':n buy added and vendored.|:n buys added and vendored.',
             ':n skipped (no vendor price known for the item, or already handled). Use Vendored on a row to set one.');
     }
 
     public function ignoreSelected(ReconcileService $reconcile): void
     {
-        $this->bulk(fn (array $ids) => $reconcile->ignoreMany(auth()->user(), $ids), ':n suggestion ignored.|:n suggestions ignored.');
+        $this->bulk($reconcile, fn (array $ids) => $reconcile->ignoreMany(auth()->user(), $ids), ':n suggestion ignored.|:n suggestions ignored.');
     }
 
     /**
-     * A bulk action on the ticked ids, through attempt(): $many does it and returns how many it
-     * handled. Then the selection is cleared and the message says what was done and, given
+     * A bulk action on the ticked ids, through attempt(): $many does it, on those still pending in
+     * this page's game, and returns how many it handled. Then the selection is cleared and the message says what was done and, given
      * $skippedText, what was skipped.
      *
      * @param  callable(list<int>): int  $many
      */
-    private function bulk(callable $many, string $doneText, ?string $skippedText = null): void
+    private function bulk(ReconcileService $reconcile, callable $many, string $doneText, ?string $skippedText = null): void
     {
         $ids = $this->selectedIds();
         $done = 0;
 
-        if ($ids === [] || ! $this->attempt('bulk', function () use ($many, $ids, &$done) {
-            $done = $many($ids);
+        if ($ids === [] || ! $this->attempt('bulk', function () use ($reconcile, $many, $ids, &$done) {
+            $done = $many($reconcile->pendingIds(auth()->user(), $this->writeGame(), $ids));
         })) {
             return;
         }
@@ -142,9 +161,30 @@ class Reconcile extends Component
             .($skippedText !== null && count($ids) > $done ? ' '.__($skippedText, ['n' => count($ids) - $done]) : '');
     }
 
+    /** $id when it is a pending candidate of this page's game; a candidate of another game reads as handled. */
+    private function pendingHere(ReconcileService $reconcile, int $id): int
+    {
+        if ($reconcile->findPending(auth()->user(), $id, $this->game) === null) {
+            throw new InvalidArgumentException(__('That suggestion was already handled.'));
+        }
+
+        return $id;
+    }
+
+    protected function afterAttempt(bool $ok): void
+    {
+        $this->pendingRows = null;
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function pendingRows(ReconcileService $reconcile): array
+    {
+        return $this->pendingRows ??= $reconcile->pending(auth()->user(), $this->game);
+    }
+
     public function selectAll(ReconcileService $reconcile, bool $skipDoubles = false): void
     {
-        $rows = $reconcile->pending(auth()->user(), auth()->user()->activeGame());
+        $rows = $this->pendingRows($reconcile);
         $this->selected = array_column($skipDoubles ? array_filter($rows, fn (array $r): bool => ! $r['double']) : $rows, 'id');
     }
 
@@ -168,12 +208,12 @@ class Reconcile extends Component
     public function render(ReconcileService $reconcile): View
     {
         $user = auth()->user();
-        $rows = $reconcile->pending($user, $user->activeGame());
+        $rows = $this->pendingRows($reconcile);
         $shown = array_column($rows, 'id');
 
         // Rows that were handled elsewhere drop out of the selection.
         $this->selected = array_values(array_intersect(array_map('intval', $this->selected), $shown));
 
-        return view('livewire.reconcile', ['rows' => $rows, 'vendored' => $reconcile->vendoredTotals($user, $user->activeGame())]);
+        return view('livewire.reconcile', ['rows' => $rows, 'vendored' => $reconcile->vendoredTotals($user, $this->game)]);
     }
 }

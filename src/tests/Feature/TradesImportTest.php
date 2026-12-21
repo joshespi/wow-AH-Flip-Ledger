@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\User;
 use App\Services\TradesImportService;
 use App\Support\Game;
+use App\Support\ItemName;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -23,7 +24,7 @@ class TradesImportTest extends TestCase
 
     private function import(User $user, string $body): array
     {
-        return app(TradesImportService::class)->import($user, self::HEAD.$body);
+        return app(TradesImportService::class)->import($user, self::HEAD.$body, game: Game::RETAIL);
     }
 
     private function names(): void
@@ -39,8 +40,8 @@ class TradesImportTest extends TestCase
         $user = User::factory()->create();
         $csv = $this->fixture('tsm/trades.csv');
 
-        $first = app(TradesImportService::class)->import($user, $csv);
-        $second = app(TradesImportService::class)->import($user, $csv);
+        $first = app(TradesImportService::class)->import($user, $csv, game: Game::RETAIL);
+        $second = app(TradesImportService::class)->import($user, $csv, game: Game::RETAIL);
 
         $this->assertSame(['new' => 38, 'duplicates' => 0], $first);
         $this->assertSame(['new' => 0, 'duplicates' => 38], $second);
@@ -96,7 +97,7 @@ class TradesImportTest extends TestCase
         DB::disableQueryLog();
 
         $this->assertCount(1, $catalog, 'one lookup, never the whole catalog');
-        $this->assertSame(['practically pork'], $catalog[0]['bindings']);
+        $this->assertSame([ItemName::SOURCE_BLIZZARD, 'practically pork'], $catalog[0]['bindings']);
     }
 
     public function test_names_resolve_by_the_games_shown_names_like_an_item_box(): void
@@ -167,7 +168,7 @@ class TradesImportTest extends TestCase
         $user = User::factory()->create();
 
         try {
-            app(TradesImportService::class)->import($user, str_repeat('x', TradesImportService::MAX_BYTES + 1));
+            app(TradesImportService::class)->import($user, str_repeat('x', TradesImportService::MAX_BYTES + 1), game: Game::RETAIL);
             $this->fail('accepted an oversized file');
         } catch (InvalidArgumentException $e) {
             $this->assertStringContainsString('too large', $e->getMessage());
@@ -186,7 +187,7 @@ class TradesImportTest extends TestCase
     {
         $user = User::factory()->create();
 
-        $result = app(TradesImportService::class)->import($user, "\xEF\xBB\xBF".self::HEAD."2026-10-12T10:51Z,i:238371,1,1,\n");
+        $result = app(TradesImportService::class)->import($user, "\xEF\xBB\xBF".self::HEAD."2026-10-12T10:51Z,i:238371,1,1,\n", game: Game::RETAIL);
 
         $this->assertSame(1, $result['new']);
     }
@@ -197,9 +198,9 @@ class TradesImportTest extends TestCase
         $bob = User::factory()->create();
         $csv = $this->fixture('tsm/trades.csv');
 
-        app(TradesImportService::class)->import($alice, $csv);
+        app(TradesImportService::class)->import($alice, $csv, game: Game::RETAIL);
 
-        $this->assertSame(['new' => 38, 'duplicates' => 0], app(TradesImportService::class)->import($bob, $csv));
+        $this->assertSame(['new' => 38, 'duplicates' => 0], app(TradesImportService::class)->import($bob, $csv, game: Game::RETAIL));
         $this->assertSame(38, $alice->trades()->count());
         $this->assertSame(38, $bob->trades()->count());
     }
@@ -228,7 +229,7 @@ class TradesImportTest extends TestCase
     {
         config(['ledger.ingest.trades_import_per_user_per_hour' => 1]);
         $user = User::factory()->create();
-        $post = fn () => $this->actingAs($user)->post('/trades/import', ['csv_text' => self::HEAD."2026-10-12T10:51Z,i:238371,1,1,\n"]);
+        $post = fn () => $this->actingAs($user)->post('/trades/import', ['game' => Game::RETAIL, 'csv_text' => self::HEAD."2026-10-12T10:51Z,i:238371,1,1,\n"]);
 
         $post()->assertRedirect('/trades/import');
         $post()->assertStatus(429);
@@ -245,7 +246,7 @@ class TradesImportTest extends TestCase
         $res->assertHeader('Content-Type', 'text/csv; charset=UTF-8');
         $this->assertStringContainsString('trades-template.csv', $res->headers->get('Content-Disposition'));
 
-        $this->assertSame(['new' => 2, 'duplicates' => 0], app(TradesImportService::class)->import($user, $res->streamedContent()));
+        $this->assertSame(['new' => 2, 'duplicates' => 0], app(TradesImportService::class)->import($user, $res->streamedContent(), game: Game::RETAIL));
         $this->actingAs($user)->get('/trades/import')->assertSee(route('trades.import.template'), false);
     }
 
@@ -270,7 +271,7 @@ class TradesImportTest extends TestCase
         $user = User::factory()->create();
         $file = UploadedFile::fake()->createWithContent('trades.csv', $this->fixture('tsm/trades.csv'));
 
-        $this->actingAs($user)->post('/trades/import', ['csv' => $file])
+        $this->actingAs($user)->post('/trades/import', ['game' => Game::RETAIL, 'csv' => $file])
             ->assertRedirect('/trades/import')
             ->assertSessionHas('imported', ['new' => 38, 'duplicates' => 0]);
 
@@ -282,18 +283,44 @@ class TradesImportTest extends TestCase
     {
         $user = User::factory()->create();
 
-        $this->actingAs($user)->post('/trades/import', ['csv_text' => self::HEAD."2026-10-12T10:51Z,i:238371,1,1,\n"])
+        $this->actingAs($user)->post('/trades/import', ['game' => Game::RETAIL, 'csv_text' => self::HEAD."2026-10-12T10:51Z,i:238371,1,1,\n"])
             ->assertSessionHas('imported', ['new' => 1, 'duplicates' => 0]);
+    }
+
+    public function test_the_form_carries_its_game_and_is_refused_after_a_switch_in_another_tab(): void
+    {
+        $user = User::factory()->create(['enabled_games' => 'retail,forever']);
+        $text = self::HEAD."2026-10-12T10:51Z,i:238371,1,1,\n";
+
+        $this->actingAs($user)->withSession(['game_view' => Game::FOREVER])->get('/trades/import')
+            ->assertSee('<input type="hidden" name="game" value="forever">', false);
+
+        // Drawn for forever, but the session switched to retail since.
+        $this->actingAs($user)->withSession(['game_view' => Game::RETAIL])->from('/trades/import')
+            ->post('/trades/import', ['game' => Game::FOREVER, 'csv_text' => $text])
+            ->assertRedirect('/trades/import')
+            ->assertSessionHasErrors(['game' => 'The game changed in another tab. Reload this page.'])
+            ->assertSessionHasInput('csv_text', trim($text));
+        $this->assertSame(0, $user->trades()->count());
+
+        $this->actingAs($user)->post('/trades/import', ['game' => Game::CLASSIC, 'csv_text' => $text])->assertSessionHasErrors('game');
+        $this->actingAs($user)->post('/trades/import', ['csv_text' => $text])->assertSessionHasErrors('game');
+        $this->assertSame(0, $user->trades()->count());
+
+        $this->actingAs($user)->withSession(['game_view' => Game::FOREVER])
+            ->post('/trades/import', ['game' => Game::FOREVER, 'csv_text' => $text])
+            ->assertSessionHas('imported', ['new' => 1, 'duplicates' => 0]);
+        $this->assertSame([Game::FOREVER], $user->trades()->pluck('game')->all());
     }
 
     public function test_nothing_submitted_and_bad_files_show_an_error_and_keep_the_pasted_text(): void
     {
         $user = User::factory()->create();
 
-        $this->actingAs($user)->post('/trades/import', [])->assertSessionHasErrors('csv');
+        $this->actingAs($user)->post('/trades/import', ['game' => Game::RETAIL])->assertSessionHasErrors('csv');
 
         $bad = self::HEAD."2026-10-12T10:51Z,i:1,0,1,\n";
-        $this->actingAs($user)->from('/trades/import')->post('/trades/import', ['csv_text' => $bad])
+        $this->actingAs($user)->from('/trades/import')->post('/trades/import', ['game' => Game::RETAIL, 'csv_text' => $bad])
             ->assertRedirect('/trades/import')
             ->assertSessionHasErrors('csv')
             ->assertSessionHasInput('csv_text', trim($bad)); // TrimStrings middleware

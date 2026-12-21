@@ -28,6 +28,23 @@ class RecordActivityTest extends TestCase
         $this->assertSame([Utc::day()], $this->days($user));
     }
 
+    public function test_a_session_writes_once_per_user_and_day(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->get('/dashboard');
+        DB::table('user_activity_days')->delete();
+
+        // Same session, same day: the session flag skips the write.
+        $this->actingAs($user)->get('/settings');
+        $this->assertSame([], $this->days($user));
+
+        // Another user in the same session is noted.
+        $other = User::factory()->create();
+        $this->actingAs($other)->get('/dashboard');
+        $this->assertSame([Utc::day()], $this->days($other));
+    }
+
     public function test_guests_the_demo_and_impersonation_are_not_recorded(): void
     {
         $this->get('/about')->assertOk();

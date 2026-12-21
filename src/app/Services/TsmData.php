@@ -29,6 +29,7 @@ final readonly class TsmData
      * @param  int|null  $takenAt  when the inventory snapshot was taken (epoch), when the file says
      * @param  string|null  $game  the game whose client wrote the file, when it says (the addon's `interface`; TSM files never do)
      * @param  int  $noRealm  addon log records dropped for having no realm
+     * @param  int  $badRealm  addon log records dropped for a realm that is not a realm name
      * @param  list<string>  $priceRecords  pipe-delimited addon price records
      */
     public function __construct(
@@ -39,6 +40,7 @@ final readonly class TsmData
         public ?int $takenAt = null,
         public ?string $game = null,
         public int $noRealm = 0,
+        public int $badRealm = 0,
         private array $priceRecords = [],
     ) {}
 

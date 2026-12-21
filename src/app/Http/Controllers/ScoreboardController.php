@@ -21,7 +21,7 @@ class ScoreboardController extends Controller
 
         $rows = $scoreboard->board($game, $period, $metric);
         $user = $request->user();
-        $updated = $rows === [] ? null : max(array_column($rows, 'computed_at'));
+        $updated = ScoreboardService::updatedAt($rows);
 
         return view('pages.scoreboard', [
             'rows' => $rows,

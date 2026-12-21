@@ -2,14 +2,15 @@
 
 namespace App\Services;
 
-use App\Models\Trade;
 use App\Models\User;
 use App\Support\Game;
 use App\Support\ItemName;
+use App\Support\LedgerCache;
+use App\Support\LedgerInput;
+use App\Support\LedgerResult;
 use App\Support\MarketStats;
 use App\Support\Money;
 use App\Support\Num;
-use App\Support\Utc;
 use Illuminate\Support\Facades\DB;
 use SplMinHeap;
 
@@ -27,20 +28,16 @@ class PositionsService
 {
     public function __construct(private LedgerService $ledger) {}
 
-    public function forUser(User $user, string $game = Game::RETAIL): Portfolio
+    public function forUser(User $user, string $game): Portfolio
     {
-        [$trades, $adjustments, $crafts] = $this->trades($user, $game);
+        $replay = $this->replay($user, $game);
 
-        if ($trades === []) {
+        if ($replay === null) {
             return new Portfolio([], $this->summary([], $game), null, []);
         }
 
-        $firstBuy = $this->firstBuys($trades, $crafts);
-        $ids = array_keys($firstBuy);
-        $newest = new SplMinHeap;
-        $events = [];
-        $lost = 0;
-        $ledger = $this->replay($user, $game, $trades, $adjustments, $crafts, $firstBuy, $newest, $events, $lost);
+        $result = new LedgerResult(...$replay['result']);
+        $ids = array_keys($result->items);
 
         $names = $this->names($user, $game, $ids);
         $inventory = DB::table('inventory')->ownedBy($user)->inGame($game)->pluck('qty', 'item_id')->all();
@@ -49,7 +46,7 @@ class PositionsService
 
         $rows = [];
 
-        foreach ($ledger as $id => $a) {
+        foreach ($result->items as $id => $a) {
             $rows[] = $this->row($id, $a, $names[$id], $stats[$id] ?? null, $user, $hasSnapshot ? (int) ($inventory[$id] ?? 0) : null);
         }
 
@@ -57,9 +54,9 @@ class PositionsService
             <=> [$b->closed(), $a->costBasis, $a->realized, $b->name]);
 
         $summary = $this->summary($rows, $game);
-        $summary['deposits_lost'] = $lost;
+        $summary['deposits_lost'] = $result->depositsLost;
 
-        return new Portfolio($rows, $summary, $this->concentration($rows, $summary['stock_cost']), $this->recent($trades, $newest, $names), $events);
+        return new Portfolio($rows, $summary, $this->concentration($rows, $summary['stock_cost']), $this->recent($replay['buys'], $replay['sales'], $names), $result->pnlEvents);
     }
 
     /**
@@ -68,41 +65,49 @@ class PositionsService
      *
      * @return list<array{0: int, 1: int}>
      */
-    public function realizedEvents(User $user, string $game = Game::RETAIL): array
+    public function realizedEvents(User $user, string $game): array
     {
-        [$trades, $adjustments, $crafts] = $this->trades($user, $game);
-        $events = [];
-
-        if ($trades !== []) {
-            $this->replay($user, $game, $trades, $adjustments, $crafts, $this->firstBuys($trades, $crafts), new SplMinHeap, $events);
-        }
-
-        return $events;
+        return $this->replay($user, $game)['result']['pnlEvents'] ?? [];
     }
 
     /**
-     * The ledger over the user's trades and sales, collecting realized events into $events.
+     * The whole ledger's replay (P/L events on), with the newest buys and ledger-counted sales for
+     * recent activity; null without a buy. Cached until the user's next write (LedgerCache), as
+     * arrays only so the cache never unserializes an object.
      *
-     * @param  array<int, int>  $firstBuy
-     * @param  list<array{0: int, 1: int}>  $events
+     * @return ?array{result: array<string, mixed>, buys: list<array{ts: int, item: int, qty: int, cost: int}>, sales: list<array{0: int, 1: int, 2: int, 3: int}>}
      */
-    private function replay(User $user, string $game, array $trades, array $adjustments, array $crafts, array $firstBuy, SplMinHeap $newest, array &$events, int &$lost = 0, ?array &$craftCosts = null, ?array &$recipeStats = null): array
+    private function replay(User $user, string $game): ?array
     {
-        return $this->ledger->buildFromSales([...$trades, ...$adjustments], $this->sales($user, $game, $firstBuy, $newest),
-            function (int $ts, int $pnl) use (&$events): void {
-                $events[] = [$ts, $pnl];
-            }, $this->deposits($user, $game, $firstBuy, $lost), $crafts, $craftCosts, $this->recipes($user, $game), $recipeStats);
+        $replay = LedgerCache::remember($user, $game, function () use ($user, $game): array {
+            $newest = new SplMinHeap;
+            $input = LedgerEvents::forUser($user, $game, pnlEvents: true, newest: $newest);
+            $buys = self::buys($input);
+
+            if ($buys === []) {
+                return [];
+            }
+
+            // Fills $newest while the sales stream through.
+            $result = get_object_vars($this->ledger->run($input));
+
+            // recent() keeps the newest N events, so the newest N buys are enough (the sort is stable, ties keep their order).
+            usort($buys, fn (array $a, array $b) => $b['ts'] <=> $a['ts']);
+
+            return [
+                'result' => $result,
+                'buys' => array_slice($buys, 0, (int) config('ledger.positions.recent_activity')),
+                'sales' => iterator_to_array($newest, false),
+            ];
+        });
+
+        return $replay === [] ? null : $replay;
     }
 
-    /**
-     * Recipe purchases (a loss on the item each makes, see LedgerService).
-     *
-     * @return list<array{item: int, ts: int, cost: int}>
-     */
-    private function recipes(User $user, string $game): array
+    /** @return list<array{ts: int, item: int, qty: int, cost: int}> the input's buys, corrections left out */
+    private static function buys(LedgerInput $input): array
     {
-        return DB::table('recipes')->ownedBy($user)->inGame($game)->get(['item_id', 'bought_at', 'cost_copper'])
-            ->map(fn ($r): array => ['item' => (int) $r->item_id, 'ts' => Utc::ts($r->bought_at), 'cost' => (int) $r->cost_copper])->all();
+        return array_values(array_filter($input->trades, fn (array $t): bool => ! isset($t['correction'])));
     }
 
     /**
@@ -110,34 +115,18 @@ class PositionsService
      *
      * @return array<int, array{sold: int, profit: int}>
      */
-    public function recipeStats(User $user, string $game = Game::RETAIL): array
+    public function recipeStats(User $user, string $game): array
     {
-        [$trades, $adjustments, $crafts] = $this->trades($user, $game);
+        $replay = $this->replay($user, $game);
 
-        if (! array_filter($crafts, fn (array $c): bool => ! empty($c['recipe']))) {
-            return [];
+        if ($replay !== null) {
+            return $replay['result']['recipeStats'];
         }
 
-        $events = [];
-        $lost = 0;
-        $costs = [];
-        $stats = [];
+        // No buy: the cache holds no replay, so run it here (crafts without a buy are rare).
+        $input = LedgerEvents::forUser($user, $game);
 
-        $this->replay($user, $game, $trades, $adjustments, $crafts, $this->firstBuys($trades, $crafts), new SplMinHeap, $events, $lost, $costs, $stats);
-
-        return $stats;
-    }
-
-    /** @return array<int, int> item id => first buy time */
-    private function firstBuys(array $trades, array $crafts = []): array
-    {
-        $first = [];
-
-        foreach ([...$trades, ...array_filter($crafts, fn (array $c): bool => $c['kind'] === 'in')] as $t) {
-            $first[$t['item']] = min($first[$t['item']] ?? PHP_INT_MAX, $t['ts']);
-        }
-
-        return $first;
+        return array_filter($input->crafts, fn (array $c): bool => ! empty($c['recipe'])) ? $this->ledger->run($input)->recipeStats : [];
     }
 
     /**
@@ -145,42 +134,23 @@ class PositionsService
      *
      * @return array<int, int>
      */
-    public function craftCosts(User $user, string $game = Game::RETAIL): array
+    public function craftCosts(User $user, string $game): array
     {
-        [$trades, $adjustments, $crafts] = $this->trades($user, $game);
-        $events = [];
-        $lost = 0;
-        $costs = [];
+        $replay = $this->replay($user, $game);
 
-        if ($crafts !== []) {
-            $this->replay($user, $game, $trades, $adjustments, $crafts, $this->firstBuys($trades, $crafts), new SplMinHeap, $events, $lost, $costs);
+        if ($replay !== null) {
+            return $replay['result']['craftCosts'];
         }
 
-        return $costs;
+        $input = LedgerEvents::forUser($user, $game);
+
+        return $input->crafts === [] ? [] : $this->ledger->run($input)->craftCosts;
     }
 
     /** Units of one item the ledger says the user holds, by the same rule as forUser(). */
-    public function held(User $user, int $itemId, string $game = Game::RETAIL): int
+    public function held(User $user, int $itemId, string $game): int
     {
-        $events = [];
-
-        // A craft ties items together, so an item in one is held by the whole ledger's replay.
-        if (DB::table('trades')->ownedBy($user)->inGame($game)->where('item_id', $itemId)->whereIn('side', Trade::CRAFT_SIDES)->exists()) {
-            [$trades, $adjustments, $crafts] = $this->trades($user, $game);
-
-            return $this->replay($user, $game, $trades, $adjustments, $crafts, $this->firstBuys($trades, $crafts), new SplMinHeap, $events)[$itemId]['inv'] ?? 0;
-        }
-
-        [$trades, $adjustments] = $this->trades($user, $game, $itemId);
-
-        if ($trades === []) {
-            return 0;
-        }
-
-        $first = min(array_column($trades, 'ts'));
-        $ledger = $this->ledger->buildFromSales([...$trades, ...$adjustments], $this->sales($user, $game, [$itemId => $first], new SplMinHeap));
-
-        return $ledger[$itemId]['inv'];
+        return $this->ledger->run(LedgerEvents::forUser($user, $game, $itemId))->items[$itemId]['inv'] ?? 0;
     }
 
     /** Stock available for ingredient use, after buys and existing ingredient uses at that second. */
@@ -273,11 +243,10 @@ class PositionsService
             return $booked;
         }
 
-        $costs = [];
-        $shortages = [];
         // A projected vendor buy first opens stock at $ts, after the recorded first buys' sale window.
-        $sales = $snapshot->firstBuys === [] ? [] : $this->sales($user, $snapshot->game, $snapshot->firstBuys, before: $ts);
-        $this->ledger->buildFromSales([...$buys, ...$snapshot->adjustments], $sales, crafts: $crafts, craftCosts: $costs, shortages: $shortages);
+        $result = $this->ledger->run(LedgerEvents::input($user, $snapshot->game, $buys, $snapshot->adjustments, $crafts, $ts, $snapshot->firstBuys));
+        $costs = $result->craftCosts;
+        $shortages = $result->shortages;
 
         foreach ($projected as $n) {
             if (! isset($shortages[PHP_INT_MAX - $n])) {
@@ -331,16 +300,15 @@ class PositionsService
     private function replayAt(User $user, int $ts, string $game, ?array $items): array
     {
         [$buys, $adjustments, $crafts] = $this->craftInputs($user, $ts, $game, $items);
-        $first = $this->firstBuys($buys, $crafts);
-        $sales = $first === [] ? [] : $this->sales($user, $game, $first, before: $ts);
-        $ledger = $this->ledger->buildFromSales([...$buys, ...$adjustments], $sales, crafts: $crafts);
+        $first = LedgerEvents::firstBuys($buys, $crafts);
+        $ledger = $this->ledger->run(LedgerEvents::input($user, $game, $buys, $adjustments, $crafts, $ts, $first))->items;
 
         return [$buys, $adjustments, $crafts, $first, array_filter($ledger, fn (array $row): bool => $row['inv'] > 0)];
     }
 
     private function craftInputs(User $user, int $ts, string $game, int|array|null $items = null): array
     {
-        [$buys, $adjustments, $crafts] = $this->trades($user, $game, $items, through: $ts);
+        [$buys, $adjustments, $crafts] = LedgerEvents::trades($user, $game, $items, through: $ts);
 
         return [
             $buys,
@@ -359,22 +327,20 @@ class PositionsService
      */
     public function craftShortages(User $user, string $game, array $items): array
     {
-        [$buys, $adjustments, $crafts] = $this->trades($user, $game, $items);
-        $shortages = [];
+        [$buys, $adjustments, $crafts] = LedgerEvents::trades($user, $game, $items);
 
-        if ($crafts !== []) {
-            $this->ledger->buildFromSales([...$buys, ...$adjustments], $this->sales($user, $game, $this->firstBuys($buys, $crafts)),
-                crafts: $crafts, shortages: $shortages);
+        if ($crafts === []) {
+            return [];
         }
 
-        return $shortages;
+        return $this->ledger->run(LedgerEvents::input($user, $game, $buys, $adjustments, $crafts))->shortages;
     }
 
     /**
      * One item's count in the latest TSM inventory snapshot, by the same rule as forUser(): an
      * item missing from a snapshot that exists is 0; null when no upload carried a snapshot.
      */
-    public function tsmStock(User $user, int $itemId, string $game = Game::RETAIL): ?int
+    public function tsmStock(User $user, int $itemId, string $game): ?int
     {
         $qty = DB::table('inventory')->ownedBy($user)->inGame($game)->where('item_id', $itemId)->value('qty');
 
@@ -463,7 +429,7 @@ class PositionsService
             }
         }
 
-        if (! Game::hasMarket($game) && ! array_filter($rows, fn (PositionRow $r): bool => $r->valueAtFloor !== null)) {
+        if (Game::market($game)->ownScans() && ! array_filter($rows, fn (PositionRow $r): bool => $r->valueAtFloor !== null)) {
             $s['stock_at_floor'] = $s['unrealized'] = null;
         }
 
@@ -490,11 +456,11 @@ class PositionsService
      * Last buys and ledger-counted sales, newest first.
      *
      * @param  list<array{ts: int, item: int, qty: int, cost: int}>  $trades
-     * @param  SplMinHeap<array{int, int, int, int}>  $newestSales  [ts, item, qty, unit], filled by sales()
+     * @param  list<array{int, int, int, int}>  $newestSales  [ts, item, qty, unit], the heap LedgerEvents::forUser(... newest:) filled (replay()'s `sales`)
      * @param  array<int, string>  $names
      * @return list<array{type: string, ts: int, item_id: int, name: string, qty: int, unit: int, total: int}>
      */
-    private function recent(array $trades, SplMinHeap $newestSales, array $names): array
+    private function recent(array $trades, array $newestSales, array $names): array
     {
         $events = [];
 
@@ -510,93 +476,6 @@ class PositionsService
         usort($events, fn (array $a, array $b) => $b['ts'] <=> $a['ts']);
 
         return array_slice($events, 0, (int) config('ledger.positions.recent_activity'));
-    }
-
-    /**
-     * The user's buys, and their stock corrections (units removed at average cost, as a loss for
-     * a write-off, see LedgerService), from one query. All items, or just $itemId.
-     *
-     * @return array{0: list<array{ts: int, item: int, qty: int, cost: int}>, 1: list<array{ts: int, item: int, qty: int, cost: int, correction: string}>, 2: list<array{ts: int, item: int, qty: int, craft: int, kind: 'in'|'out', recipe: int}>}
-     */
-    private function trades(User $user, string $game, int|array|null $items = null, ?int $through = null): array
-    {
-        $buys = [];
-        $adjustments = [];
-        $crafts = [];
-
-        foreach (DB::table('trades')->ownedBy($user)->inGame($game)->whereIn('side', [Trade::SIDE_BUY, ...Trade::CORRECTIONS, ...Trade::CRAFT_SIDES])
-            ->when($items !== null, fn ($q) => $q->whereIn('item_id', (array) $items))
-            ->when($through !== null, fn ($q) => $q->where('traded_at', '<=', Utc::sql($through)))
-            ->get(['side', 'item_id', 'traded_at', 'qty', 'cost_copper', 'craft_id', 'recipe_id']) as $r) {
-            // LedgerService reads a correction's cost only as its proceeds.
-            $row = ['ts' => Utc::ts($r->traded_at), 'item' => (int) $r->item_id, 'qty' => (int) $r->qty, 'cost' => (int) $r->cost_copper];
-
-            if (in_array($r->side, Trade::CRAFT_SIDES, true)) {
-                $crafts[] = ['ts' => $row['ts'], 'item' => $row['item'], 'qty' => $row['qty'], 'craft' => (int) $r->craft_id,
-                    'kind' => $r->side === Trade::SIDE_CRAFTIN ? 'in' : 'out', 'recipe' => (int) $r->recipe_id];
-            } elseif ($r->side !== Trade::SIDE_BUY) {
-                $adjustments[] = $row + ['correction' => $r->side];
-            } else {
-                $buys[] = $row;
-            }
-        }
-
-        return [$buys, $adjustments, $crafts];
-    }
-
-    /**
-     * Deposits lost on expired or cancelled auctions of traded items. $lost gets the total of the
-     * ones the ledger counts (on or after the item's first buy).
-     *
-     * @param  array<int, int>  $firstBuy  item id => first buy timestamp
-     * @return \Generator<int, array{item: int, ts: int, lost: int}>
-     */
-    private function deposits(User $user, string $game, array $firstBuy, int &$lost): \Generator
-    {
-        $rows = DB::table('ah_deposits')->ownedBy($user)->inGame($game)->whereIn('item_id', array_keys($firstBuy))
-            ->select('item_id', 'lost_copper', 'at')->cursor();
-
-        foreach ($rows as $r) {
-            $d = ['item' => (int) $r->item_id, 'ts' => Utc::ts($r->at), 'lost' => (int) $r->lost_copper];
-
-            if ($d['ts'] >= $firstBuy[$d['item']]) {
-                $lost += $d['lost'];
-            }
-
-            yield $d;
-        }
-    }
-
-    /**
-     * Streams the user's auction sales of traded items into the ledger. On the way through it
-     * keeps the newest ledger-counted ones (on or after the item's first buy, the ledger's own
-     * rule) in $newest, so recent activity needs no second query.
-     *
-     * @param  array<int, int>  $firstBuy  item id => first buy timestamp
-     * @param  SplMinHeap<array{int, int, int, int}>|null  $newest
-     * @return \Generator<int, array{item: int, ts: int, qty: int, unit_price: int}>
-     */
-    private function sales(User $user, string $game, array $firstBuy, ?SplMinHeap $newest = null, ?int $before = null): \Generator
-    {
-        $keep = $newest === null ? 0 : (int) config('ledger.positions.recent_activity');
-        $rows = DB::table('tsm_sales')->ownedBy($user)->inGame($game)->where('source', TsmData::SOURCE_AUCTION)
-            ->whereIn('item_id', array_keys($firstBuy))
-            ->when($before !== null, fn ($query) => $query->where('sold_at', '<', Utc::sql($before)))
-            ->select('item_id', 'qty', 'unit_price_copper', 'sold_at')->cursor();
-
-        foreach ($rows as $r) {
-            $sale = ['item' => (int) $r->item_id, 'ts' => Utc::ts($r->sold_at), 'qty' => (int) $r->qty, 'unit_price' => (int) $r->unit_price_copper];
-
-            if ($newest !== null && $sale['ts'] >= $firstBuy[$sale['item']]) {
-                $newest->insert([$sale['ts'], $sale['item'], $sale['qty'], $sale['unit_price']]);
-
-                if ($newest->count() > $keep) {
-                    $newest->extract();
-                }
-            }
-
-            yield $sale;
-        }
     }
 
     /**

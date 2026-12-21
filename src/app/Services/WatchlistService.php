@@ -31,13 +31,14 @@ class WatchlistService
      */
     public function rows(User $user): array
     {
-        return DB::table('watchlist_items as w')
-            ->leftJoin('items', 'items.id', '=', 'w.item_id')
+        // Names as the user sees them (their own, else Blizzard's), also in alert emails.
+        return ItemName::joinUser(DB::table('watchlist_items as w'), $user, Game::RETAIL, 'w.item_id')
             ->leftJoin('item_stats as s', fn ($j) => $j->on('s.item_id', '=', 'w.item_id')->where('s.region', $user->region))
             ->ownedBy($user, 'w.user_id')
             ->orderByRaw('w.group_name is null')->orderBy('w.group_name')->orderBy('w.sort')->orderBy('w.id')
-            ->get(['w.id', 'w.item_id', 'w.group_name', 'w.target_buy_copper', 'w.target_sell_copper', 'w.notes',
-                'items.name', 's.floor', 's.recent', 's.typical', 's.sold_per_day_est', 's.days_of_data'])
+            ->addSelect(['w.id', 'w.item_id', 'w.group_name', 'w.target_buy_copper', 'w.target_sell_copper', 'w.notes',
+                's.floor', 's.recent', 's.typical', 's.sold_per_day_est', 's.days_of_data'])
+            ->get()
             ->map(function ($r) {
                 $ready = MarketStats::ready($r);
                 $floor = Num::intOrNull($r->floor);
@@ -69,12 +70,14 @@ class WatchlistService
     /** Only Retail has a watchlist for now (Blizzard prices, alerts, the addon feed). */
     public static function supports(string $game): bool
     {
-        return Game::hasMarket($game);
+        return Game::market($game)->supportsWatchlist();
     }
 
     /** @throws InvalidArgumentException */
-    public function add(User $user, int $itemId, ?string $group = null, string $game = Game::RETAIL): WatchlistItem
+    public function add(User $user, int $itemId, ?string $group, string $game): WatchlistItem
     {
+        $user->assertWritable();
+
         if (! self::supports($game)) {
             throw new InvalidArgumentException('The watchlist is Retail only for now.');
         }
@@ -109,6 +112,8 @@ class WatchlistService
      */
     public function update(User $user, int $id, string $buy, string $sell, ?string $group, ?string $notes): WatchlistItem
     {
+        $user->assertWritable();
+
         $item = WatchlistItem::ownedBy($user)->findOrFail($id);
         $item->update([
             'target_buy_copper' => $this->target($buy),
@@ -122,12 +127,16 @@ class WatchlistService
 
     public function remove(User $user, int $id): void
     {
+        $user->assertWritable();
+
         WatchlistItem::ownedBy($user)->findOrFail($id)->delete();
     }
 
     /** Swaps with the neighbour in the same group; no-op at the edge. */
     public function move(User $user, int $id, int $direction): void
     {
+        $user->assertWritable();
+
         DB::transaction(function () use ($user, $id, $direction) {
             $item = WatchlistItem::ownedBy($user)->lockForUpdate()->findOrFail($id);
 

@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\PositionsService;
 use App\Services\ReconcileService;
 use App\Services\TradesService;
+use App\Support\Game;
 use App\Support\Money;
 use App\Support\Utc;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -33,7 +34,7 @@ class ReconcileTest extends TestCase
     {
         $this->seedItem(100, 'Practically Pork');
 
-        return User::factory()->create(['timezone' => 'UTC']);
+        return $this->utcUser();
     }
 
     private function candidate(User $user, string $ref, int $qty, int $cost = 5000, int $at = self::T, int $item = 100): int
@@ -43,7 +44,7 @@ class ReconcileTest extends TestCase
 
     private function buy(User $user, int $qty, int $at): void
     {
-        app(TradesService::class)->add($user, 100, $qty, 1000, $at, null);
+        app(TradesService::class)->add($user, 100, $qty, 1000, $at, null, game: Game::RETAIL);
     }
 
     public function test_matching_buys_hide_a_candidate_and_doubles_are_flagged(): void
@@ -55,7 +56,7 @@ class ReconcileTest extends TestCase
         $this->candidate($user, 'double', 200);       // twice a nearby trade
         $this->candidate($user, 'other', 7);          // nearby trade, unrelated qty
 
-        $rows = app(ReconcileService::class)->pending($user);
+        $rows = app(ReconcileService::class)->pending($user, game: Game::RETAIL);
 
         // Newest first; ties by id, descending.
         $this->assertSame([100, 7, 200], array_column($rows, 'qty'));
@@ -67,7 +68,7 @@ class ReconcileTest extends TestCase
         $user = $this->user();
         $this->candidate($user, 'uneven', 3, 1000);
 
-        $this->assertSame(333, app(ReconcileService::class)->pending($user)[0]['unit']);
+        $this->assertSame(333, app(ReconcileService::class)->pending($user, game: Game::RETAIL)[0]['unit']);
     }
 
     public function test_pages_past_matched_candidates_and_stops_at_the_limit(): void
@@ -85,7 +86,7 @@ class ReconcileTest extends TestCase
             }
         }
 
-        $rows = app(ReconcileService::class)->pending($user);
+        $rows = app(ReconcileService::class)->pending($user, game: Game::RETAIL);
 
         $this->assertCount(ReconcileService::LIMIT, $rows);
         $this->assertSame(self::T - 550 * 3600, $rows[0]['at']);
@@ -100,7 +101,7 @@ class ReconcileTest extends TestCase
         $this->candidate($user, 'dearer', 906, 906 * 6000);
         $this->candidate($user, 'later', 906, 906 * 4500, self::T + 601);
 
-        $rows = app(ReconcileService::class)->pending($user);
+        $rows = app(ReconcileService::class)->pending($user, game: Game::RETAIL);
 
         $this->assertSame([906, 906], array_column($rows, 'qty'));
         $this->assertSame([self::T + 601, self::T], array_column($rows, 'at'));
@@ -112,11 +113,41 @@ class ReconcileTest extends TestCase
         $this->buy($user, 5, self::T + 601);
         $this->candidate($user, 'a', 5);
 
-        $this->assertCount(1, app(ReconcileService::class)->pending($user));
+        $this->assertCount(1, app(ReconcileService::class)->pending($user, game: Game::RETAIL));
 
         $this->buy($user, 5, self::T - 600);
 
-        $this->assertCount(0, app(ReconcileService::class)->pending($user));
+        $this->assertCount(0, app(ReconcileService::class)->pending($user, game: Game::RETAIL));
+    }
+
+    public function test_select_all_runs_the_pending_query_once_per_request(): void
+    {
+        $user = $this->user();
+        $a = $this->candidate($user, 'a', 50);
+        $b = $this->candidate($user, 'b', 60, 6000, self::T + 3600);
+
+        $count = function (callable $run): int {
+            $n = 0;
+            DB::listen(function ($q) use (&$n) {
+                $n += str_contains($q->sql, 'tsm_buy_candidates') ? 1 : 0;
+            });
+            $run();
+
+            return $n;
+        };
+
+        $once = $count(fn () => app(ReconcileService::class)->pending($user, 'retail'));
+        $this->assertGreaterThan(0, $once);
+
+        $component = Livewire::actingAs($user)->test(Reconcile::class);
+        $n = 0;
+        DB::listen(function ($q) use (&$n) {
+            $n += str_contains($q->sql, 'tsm_buy_candidates') ? 1 : 0;
+        });
+        $component->call('selectAll');
+
+        $this->assertLessThanOrEqual($once, $n);
+        $component->assertSet('selected', [$b, $a]);
     }
 
     public function test_accept_creates_a_tsm_buy_once(): void
@@ -152,11 +183,11 @@ class ReconcileTest extends TestCase
     {
         $user = $this->user();
         $this->buy($user, 10, self::T - 5000);
-        app(TradesService::class)->adjust($user, 100, 50, self::T);   // same qty and time, but not a buy
+        app(TradesService::class)->adjust($user, 100, 50, self::T, null, game: Game::RETAIL);   // same qty and time, but not a buy
         $this->candidate($user, 'same', 50);
         $this->candidate($user, 'twice', 100);
 
-        $rows = app(ReconcileService::class)->pending($user);
+        $rows = app(ReconcileService::class)->pending($user, game: Game::RETAIL);
 
         $this->assertSame([false, false], array_column($rows, 'double'));
         $this->assertCount(2, $rows);
@@ -176,10 +207,10 @@ class ReconcileTest extends TestCase
         $this->assertSame([100, 50, 10_000, '2026-10-12 16:51:00'], [$v->item_id, $v->qty, $v->cost_copper, $v->traded_at->format('Y-m-d H:i:s')]);
         $this->assertSame('accepted', DB::table('tsm_buy_candidates')->value('status'));
 
-        $p = app(PositionsService::class)->forUser($user);
+        $p = app(PositionsService::class)->forUser($user, game: Game::RETAIL);
         $this->assertSame(5000, $p->summary['realized']);
         $this->assertSame(0, $p->positions[0]->held);
-        $this->assertSame(['units' => 50, 'proceeds' => 10_000], app(ReconcileService::class)->vendoredTotals($user));
+        $this->assertSame(['units' => 50, 'proceeds' => 10_000], app(ReconcileService::class)->vendoredTotals($user, game: Game::RETAIL));
 
         // The next vendoring of this item starts from the same price.
         $next = $this->candidate($user, 'b', 10, 900, self::T + 3600);
@@ -258,6 +289,74 @@ class ReconcileTest extends TestCase
 
         $this->assertSame(1, Trade::where('side', 'buy')->count());
         $this->assertSame([sha1('b')], Trade::where('side', 'vendor')->pluck('tsm_ref')->all());
+        // Its suggestion is back in the list; the other stays accepted.
+        $this->assertSame([sha1('a') => 'pending', sha1('b') => 'accepted'], DB::table('tsm_buy_candidates')->orderBy('tsm_ref')->pluck('status', 'tsm_ref')->all());
+    }
+
+    public function test_deleting_an_accepted_buy_reopens_only_its_own_candidate(): void
+    {
+        $user = $this->user();
+        $reconcile = app(ReconcileService::class);
+        $a = $this->candidate($user, 'a', 10);
+        $b = $this->candidate($user, 'b', 10, at: self::T + 3600);
+        $buy = $reconcile->accept($user, $a);
+        $reconcile->accept($user, $b);
+
+        app(TradesService::class)->delete($user, $buy->id);
+
+        $this->assertSame([sha1('a') => 'pending', sha1('b') => 'accepted'], DB::table('tsm_buy_candidates')->orderBy('tsm_ref')->pluck('status', 'tsm_ref')->all());
+        $this->assertSame([$a], array_column($reconcile->pending($user, Game::RETAIL), 'id'));
+
+        // Offered again, it can be accepted again.
+        $again = $reconcile->accept($user, $a);
+        $this->assertSame(sha1('a'), $again->tsm_ref);
+        $this->assertSame(2, Trade::where('side', 'buy')->count());
+    }
+
+    public function test_deleting_a_manual_buy_or_a_vendor_sale_leaves_accepted_candidates_alone(): void
+    {
+        $user = $this->user();
+        app(ReconcileService::class)->acceptVendored($user, $this->candidate($user, 'a', 10), 200);
+        $manual = app(TradesService::class)->add($user, 100, 5, 500, self::T + 60, null, Game::RETAIL);
+        $vendor = Trade::where('side', 'vendor')->sole();
+
+        app(TradesService::class)->delete($user, $manual->id);
+        app(TradesService::class)->delete($user, $vendor->id);
+
+        // Only the vendor row went; its buy and the accepted suggestion stay.
+        $this->assertSame([sha1('a')], Trade::where('side', 'buy')->pluck('tsm_ref')->all());
+        $this->assertSame(0, Trade::where('side', 'vendor')->count());
+        $this->assertSame('accepted', DB::table('tsm_buy_candidates')->value('status'));
+    }
+
+    public function test_a_refused_delete_of_an_accepted_buy_keeps_its_candidate_accepted(): void
+    {
+        $user = $this->user();
+        $this->seedItem(400, 'Potion');
+        $buy = app(ReconcileService::class)->accept($user, $this->candidate($user, 'a', 10));
+        app(TradesService::class)->addCraft($user, 400, 1, [['item' => 100, 'qty' => 10, 'vendor' => null]], self::T + 100, null, Game::RETAIL);
+
+        try {
+            app(TradesService::class)->delete($user, $buy->id);
+            $this->fail('deleted a buy a later craft used');
+        } catch (\InvalidArgumentException) {
+        }
+
+        $this->assertNotNull(Trade::find($buy->id));
+        $this->assertSame('accepted', DB::table('tsm_buy_candidates')->value('status'));
+    }
+
+    public function test_deleting_a_buy_does_not_reopen_another_users_candidate_with_the_same_ref(): void
+    {
+        $user = $this->user();
+        $other = User::factory()->create();
+        $buy = app(ReconcileService::class)->accept($user, $this->candidate($user, 'a', 10));
+        app(ReconcileService::class)->accept($other, $this->candidate($other, 'a', 10));
+
+        app(TradesService::class)->delete($user, $buy->id);
+
+        $this->assertSame('pending', DB::table('tsm_buy_candidates')->where('user_id', $user->id)->value('status'));
+        $this->assertSame('accepted', DB::table('tsm_buy_candidates')->where('user_id', $other->id)->value('status'));
     }
 
     public function test_editing_a_vendored_buy_moves_its_vendor_sale_with_it(): void
@@ -272,8 +371,8 @@ class ReconcileTest extends TestCase
 
         $v = Trade::where('side', 'vendor')->sole();
         $this->assertSame([200, 4, 800, self::T + 60], [$v->item_id, $v->qty, $v->cost_copper, $v->traded_at->getTimestamp()]);
-        $this->assertSame(30, app(PositionsService::class)->held($user, 100));
-        $this->assertSame(0, app(PositionsService::class)->held($user, 200));
+        $this->assertSame(30, app(PositionsService::class)->held($user, 100, game: Game::RETAIL));
+        $this->assertSame(0, app(PositionsService::class)->held($user, 200, game: Game::RETAIL));
     }
 
     public function test_editing_a_vendored_buy_past_the_cost_limit_changes_nothing(): void
@@ -310,7 +409,7 @@ class ReconcileTest extends TestCase
         $this->buy($user, 10, self::T);
 
         $this->expectException(\InvalidArgumentException::class);
-        app(TradesService::class)->correctHeld($user, 100, 0, 'vendor');
+        app(TradesService::class)->correctHeld($user, 100, 0, 'vendor', null, game: Game::RETAIL);
     }
 
     public function test_bad_edit_keeps_the_candidate_pending(): void
@@ -338,7 +437,7 @@ class ReconcileTest extends TestCase
             'qty' => 50, 'cost_copper' => 5000, 'at' => Utc::sql(self::T), 'status' => 'pending',
         ]);
 
-        $this->assertSame([], app(ReconcileService::class)->pending($user));
+        $this->assertSame([], app(ReconcileService::class)->pending($user, game: Game::RETAIL));
     }
 
     public function test_other_users_candidates_are_invisible_and_untouchable(): void

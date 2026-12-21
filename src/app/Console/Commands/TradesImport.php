@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Console\ResolvesUser;
 use App\Services\TradesImportService;
+use App\Support\Game;
 use Illuminate\Console\Command;
 use InvalidArgumentException;
 
@@ -30,7 +31,7 @@ class TradesImport extends Command
         }
 
         try {
-            $result = $import->import($user, file_get_contents($path));
+            $result = $import->import($user, file_get_contents($path), game: Game::RETAIL);
         } catch (InvalidArgumentException $e) {
             $this->error($e->getMessage());
 

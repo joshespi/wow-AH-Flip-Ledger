@@ -6,10 +6,11 @@ use App\Models\Recipe;
 use App\Models\Trade;
 use App\Models\User;
 use App\Support\Bounds;
-use App\Support\Game;
 use App\Support\ItemName;
 use App\Support\Money;
+use App\Support\Sql;
 use App\Support\Utc;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -24,21 +25,47 @@ class TradesService
     public function __construct(private TradesPasteParser $paste, private PositionsService $positions) {}
 
     /**
+     * The trades page list: every trade row of the game, newest first, with the shown item name
+     * (`name`) and `vendored` (a reconciled buy's vendor sales, for the delete warning). $search
+     * matches the name; only a bare id ("242639", "i:242639") also matches by id, so "Tier 3"
+     * doesn't match item 3.
+     */
+    public function list(User $user, string $game, string $search = ''): Builder
+    {
+        $q = trim($search);
+        $id = ItemName::bareId($q);
+
+        return ItemName::joinUser(
+            DB::table('trades')
+                ->ownedBy($user, 'trades.user_id')->inGame($game, 'trades.game')
+                ->select('trades.id', 'trades.item_id', 'trades.traded_at', 'trades.qty', 'trades.cost_copper', 'trades.note', 'trades.source', 'trades.side', 'trades.craft_id'),
+            $user, $game, 'trades.item_id')
+            ->when($q !== '', fn ($query) => $query->where(fn ($w) => $w->whereRaw(Sql::likeSql(ItemName::nameSql($game)), [Sql::like($q)])
+                ->when($id !== null && Bounds::validItemId($id), fn ($w) => $w->orWhere('trades.item_id', $id))))
+            ->orderByDesc('trades.traded_at')->orderByDesc('trades.id')
+            // A reconciled buy with a vendor sale (same tsm_ref), so the delete warning can say so.
+            ->selectSub(DB::table('trades as v')->whereColumn('v.user_id', 'trades.user_id')->whereColumn('v.game', 'trades.game')
+                ->whereColumn('v.tsm_ref', 'trades.tsm_ref')->where('v.side', Trade::SIDE_VENDOR)->selectRaw('count(*)'), 'vendored');
+    }
+
+    /**
      * "i:242639", "242639" or an exact item name that matches exactly one item. With a user, by
-     * the names that user's item boxes show in their active game (ItemName::resolve()); without
-     * one (watchlist, pasted chat lines), by the retail catalog alone.
+     * the names that user's item boxes show in $game (ItemName::resolve()); without one
+     * (watchlist), by $game's catalog alone.
      *
      * @throws InvalidArgumentException
      */
-    public function resolveItem(string $text, ?User $user = null): int
+    public function resolveItem(string $text, ?User $user, string $game): int
     {
         // Range-checked by the write that uses it.
-        return ItemName::resolve($user, $user?->activeGame() ?? Game::RETAIL, $text);
+        return ItemName::resolve($user, $game, $text);
     }
 
     /** @throws InvalidArgumentException */
-    public function add(User $user, int $itemId, int $qty, int $cost, int $ts, ?string $note, string $source = Trade::SOURCE_MANUAL, ?string $tsmRef = null, string $game = Game::RETAIL): Trade
+    public function add(User $user, int $itemId, int $qty, int $cost, int $ts, ?string $note, string $game, string $source = Trade::SOURCE_MANUAL, ?string $tsmRef = null): Trade
     {
+        $user->assertWritable();
+
         return $this->create($user, Trade::SIDE_BUY, $itemId, $qty, $cost, $ts, $note, $source, $tsmRef, $game);
     }
 
@@ -48,8 +75,10 @@ class TradesService
      *
      * @throws InvalidArgumentException
      */
-    public function adjust(User $user, int $itemId, int $qty, int $ts, ?string $note = null, string $game = Game::RETAIL): Trade
+    public function adjust(User $user, int $itemId, int $qty, int $ts, ?string $note, string $game): Trade
     {
+        $user->assertWritable();
+
         return $this->create($user, Trade::SIDE_ADJUST, $itemId, $qty, 0, $ts, $note, Trade::SOURCE_SYSTEM, null, $game);
     }
 
@@ -62,6 +91,8 @@ class TradesService
      */
     public function vendor(User $user, Trade $buy, int $unitProceeds): Trade
     {
+        $user->assertWritable();
+
         // MAX_PRICE x MAX_QTY fits in an int, so the total can't overflow; create() bounds it.
         if (! Bounds::validPrice($unitProceeds)) {
             throw new InvalidArgumentException('Enter what the vendor paid for each, at most '.Bounds::gold(Bounds::MAX_PRICE).' gold.');
@@ -82,8 +113,10 @@ class TradesService
      *
      * @throws InvalidArgumentException
      */
-    public function correctHeld(User $user, int $itemId, int $held, string $side, ?string $note = null, string $game = Game::RETAIL): Trade
+    public function correctHeld(User $user, int $itemId, int $held, string $side, ?string $note, string $game): Trade
     {
+        $user->assertWritable();
+
         $this->holdingSide($side);
 
         return DB::transaction(function () use ($user, $itemId, $held, $side, $note, $game) {
@@ -111,8 +144,10 @@ class TradesService
      *
      * @throws InvalidArgumentException
      */
-    public function addCraft(User $user, int $productId, int $qtyMade, array $ingredients, int $ts, ?string $note = null, string $game = Game::RETAIL, ?int $recipeId = null): Trade
+    public function addCraft(User $user, int $productId, int $qtyMade, array $ingredients, int $ts, ?string $note, string $game, ?int $recipeId = null): Trade
     {
+        $user->assertWritable();
+
         if ($recipeId !== null && ! Recipe::ownedBy($user)->inGame($game)->where('item_id', $productId)->whereKey($recipeId)->exists()) {
             throw new InvalidArgumentException('Pick one of your recipes for this item.');
         }
@@ -196,24 +231,35 @@ class TradesService
 
     /**
      * Runs $write (inside the caller's transaction, after lockStock()) and refuses it when it
-     * leaves another recorded craft shorter of one of $items than before: a backdated craft
-     * would otherwise take units a later craft already used, and that craft's product would be
-     * costed low. Shortages that were already there don't block it. $write returns the craft row.
+     * leaves another recorded craft shorter of one of $items than before: a backdated craft, or
+     * a buy shrunk, moved or deleted, would otherwise take units a later craft already used, and
+     * that craft's product would be costed low. Shortages that were already there don't block
+     * it. When $write returns a craft row, that craft itself is not checked. Items no craft uses
+     * skip both replays.
+     *
+     * @template T
      *
      * @param  list<int>  $items
-     * @param  callable(): Trade  $write
+     * @param  callable(): T  $write
+     * @return T
      *
      * @throws InvalidArgumentException
      */
-    private function keepLaterCrafts(User $user, string $game, array $items, callable $write): Trade
+    private function keepLaterCrafts(User $user, string $game, array $items, callable $write): mixed
     {
-        $before = $items === [] ? [] : $this->positions->craftShortages($user, $game, $items);
-        $craft = $write();
+        // Only another craft's own rows can go short; $write adds none of those.
+        if ($items === [] || ! Trade::ownedBy($user)->inGame($game)->where('side', Trade::SIDE_CRAFTOUT)->whereIn('item_id', $items)->exists()) {
+            return $write();
+        }
+
+        $before = $this->positions->craftShortages($user, $game, $items);
+        $result = $write();
+        $own = $result instanceof Trade ? (int) $result->craft_id : 0;
         $worse = [];
 
-        foreach ($items === [] ? [] : $this->positions->craftShortages($user, $game, $items) as $id => $short) {
+        foreach ($this->positions->craftShortages($user, $game, $items) as $id => $short) {
             foreach ($short as $item => $units) {
-                if ($id !== (int) $craft->craft_id && $units > ($before[$id][$item] ?? 0)) {
+                if ($id !== $own && $units > ($before[$id][$item] ?? 0)) {
                     $worse[$id] ??= $item;
                 }
             }
@@ -230,12 +276,13 @@ class TradesService
                 .'. Check the craft times, or record more of that ingredient first.');
         }
 
-        return $craft;
+        return $result;
     }
 
-    public function repeatCraft(User $user, int $craftId, int $qtyMade, int $ts): Trade
+    public function repeatCraft(User $user, int $craftId, int $qtyMade, int $ts, string $game): Trade
     {
-        $game = $user->activeGame();
+        $user->assertWritable();
+
         $rows = Trade::ownedBy($user)->inGame($game)->where('craft_id', $craftId)->get();
         $product = $rows->firstWhere('side', Trade::SIDE_CRAFTIN);
         if ($product === null) {
@@ -257,17 +304,29 @@ class TradesService
         return $this->addCraft($user, $product->item_id, $qtyMade, $ingredients, $ts, $product->note, $game, $product->recipe_id);
     }
 
-    /** Takes the whole craft: what it made, what it used and the vendor buys it brought in. */
+    /**
+     * Takes the whole craft: what it made, what it used and the vendor buys it brought in. Refused
+     * when another craft used its product and would go short (keepLaterCrafts()).
+     *
+     * @throws InvalidArgumentException
+     */
     public function deleteCraft(User $user, int $craftId): void
     {
+        $user->assertWritable();
+
         DB::transaction(function () use ($user, $craftId) {
             $this->lockStock($user);
-            $rows = Trade::ownedBy($user)->where('craft_id', $craftId);
+            $rows = Trade::ownedBy($user)->where('craft_id', $craftId)->get();
 
-            abort_unless($rows->exists(), 404);
+            abort_if($rows->isEmpty(), 404);
 
-            $rows->delete();
+            // All rows of a craft share its game.
+            $product = $rows->firstWhere('side', Trade::SIDE_CRAFTIN);
+            $this->keepLaterCrafts($user, $rows->first()->game, $product ? [(int) $product->item_id] : [],
+                fn () => Trade::ownedBy($user)->where('craft_id', $craftId)->delete());
         });
+
+        ScoreboardService::markStale($user);
     }
 
     /**
@@ -280,6 +339,8 @@ class TradesService
      */
     public function updateCraftTime(User $user, int $craftId, int $ts): void
     {
+        $user->assertWritable();
+
         if (! Bounds::plausibleTime($ts)) {
             throw new InvalidArgumentException('Time is outside the plausible range.');
         }
@@ -320,7 +381,10 @@ class TradesService
 
     public function deleteCorrection(User $user, int $id): void
     {
+        $user->assertWritable();
+
         Trade::ownedBy($user)->whereIn('side', Trade::CORRECTIONS)->findOrFail($id)->delete();
+        ScoreboardService::markStale($user);
     }
 
     /**
@@ -331,6 +395,8 @@ class TradesService
      */
     public function updateCorrection(User $user, int $id, int $qty, string $side, ?string $note): Trade
     {
+        $user->assertWritable();
+
         $this->holdingSide($side);
 
         return DB::transaction(function () use ($user, $id, $qty, $side, $note) {
@@ -355,9 +421,12 @@ class TradesService
                 }
             }
 
-            $trade->update($this->attributes($item, $qty, 0, $ts, $note) + ['side' => $side]);
+            // Removing more at its time can take units a later craft used.
+            return $this->keepLaterCrafts($user, $trade->game, $qty > (int) $trade->qty ? [$item] : [], function () use ($trade, $item, $qty, $ts, $note, $side): Trade {
+                $trade->update($this->attributes($item, $qty, 0, $ts, $note) + ['side' => $side]);
 
-            return $trade;
+                return $trade;
+            });
         });
     }
 
@@ -390,6 +459,8 @@ class TradesService
      */
     public function update(User $user, int $id, int $itemId, int $qty, int $cost, int $ts, ?string $note): Trade
     {
+        $user->assertWritable();
+
         $attributes = $this->attributes($itemId, $qty, $cost, $ts, $note);
 
         return DB::transaction(function () use ($user, $id, $attributes, $itemId, $qty, $ts) {
@@ -404,21 +475,30 @@ class TradesService
                 throw new InvalidArgumentException('This belongs to a craft. Delete the whole craft.');
             }
 
-            if (($vendor = $this->vendorOf($user, $trade)) !== null) {
-                // vendor() stored unit x qty, so this division is exact.
-                $unit = Money::unit((int) $vendor->cost_copper, (int) $vendor->qty);
-                $vendor->update($this->attributes($itemId, $qty, $unit * $qty, $ts, $vendor->note));
-            }
+            // Fewer units, a later time or another item can leave a later craft short.
+            return $this->keepLaterCrafts($user, $trade->game, array_values(array_unique([(int) $trade->item_id, $itemId])), function () use ($user, $trade, $attributes, $itemId, $qty, $ts): Trade {
+                if (($vendor = $this->vendorOf($user, $trade)) !== null) {
+                    // vendor() stored unit x qty, so this division is exact.
+                    $unit = Money::unit((int) $vendor->cost_copper, (int) $vendor->qty);
+                    $vendor->update($this->attributes($itemId, $qty, $unit * $qty, $ts, $vendor->note));
+                }
 
-            $trade->update($attributes);
+                $trade->update($attributes);
 
-            return $trade;
+                return $trade;
+            });
         });
     }
 
-    /** A buy takes the vendor sale booked with it: left alone it would sell other stock. */
+    /**
+     * A buy takes the vendor sale booked with it: left alone it would sell other stock. A
+     * reconciled buy puts its candidate back to pending, so reconcile offers it again and undo
+     * of its upload is no longer blocked.
+     */
     public function delete(User $user, int $id): void
     {
+        $user->assertWritable();
+
         DB::transaction(function () use ($user, $id) {
             $this->lockStock($user);
             $trade = Trade::ownedBy($user)->findOrFail($id);
@@ -426,9 +506,19 @@ class TradesService
             if ($trade->craft_id !== null) {
                 throw new InvalidArgumentException('This belongs to a craft. Delete the whole craft.');
             }
-            $this->vendorOf($user, $trade)?->delete();
-            $trade->delete();
+            // Only a buy brings in stock a later craft may have used.
+            $this->keepLaterCrafts($user, $trade->game, $trade->side === Trade::SIDE_BUY ? [(int) $trade->item_id] : [], function () use ($user, $trade): void {
+                $this->vendorOf($user, $trade)?->delete();
+                $trade->delete();
+            });
+
+            if ($trade->side === Trade::SIDE_BUY && $trade->tsm_ref !== null) {
+                // Resolved here: ReconcileService depends on this service.
+                app(ReconcileService::class)->reopen($user, $trade->game, $trade->tsm_ref);
+            }
         });
+
+        ScoreboardService::markStale($user);
     }
 
     /** The vendor sale booked with a reconciled buy (same tsm_ref), if any. */
@@ -447,8 +537,10 @@ class TradesService
      *
      * @throws InvalidArgumentException
      */
-    public function addPasted(User $user, string $text, int $ts, string $game = Game::RETAIL): int
+    public function addPasted(User $user, string $text, int $ts, string $game): int
     {
+        $user->assertWritable();
+
         if (strlen($text) > 256 * 1024) {
             throw new InvalidArgumentException('That paste is too large.');
         }
@@ -460,13 +552,15 @@ class TradesService
         }
 
         // A throw rolls back the lines already added.
-        DB::transaction(function () use ($user, $lines, $ts, $game) {
-            $ids = [];
+        // Every distinct name in one lookup; a line without exactly one match is reported in order.
+        $named = array_values(array_filter($lines, fn (array $l): bool => ($l['id'] ?? null) === null));
+        $candidates = $named === [] ? [] : ItemName::candidates($user, $game, array_column($named, 'name'));
 
+        DB::transaction(function () use ($user, $lines, $ts, $game, $candidates) {
             foreach ($lines as $l) {
                 try {
-                    $id = $l['id'] ?? ($ids[mb_strtolower($l['name'])] ??= $this->resolveItem($l['name']));
-                    $this->add($user, $id, $l['qty'], $l['cost'], $ts, null, Trade::SOURCE_PASTE, null, $game);
+                    $id = $l['id'] ?? $this->pastedId($user, $game, $l['name'], $candidates);
+                    $this->add($user, $id, $l['qty'], $l['cost'], $ts, null, $game, Trade::SOURCE_PASTE);
                 } catch (InvalidArgumentException $e) {
                     throw new InvalidArgumentException("line {$l['line']}: ".$e->getMessage());
                 }
@@ -476,8 +570,23 @@ class TradesService
         return count($lines);
     }
 
+    /**
+     * A pasted name's id from ItemName::candidates(); ItemName::resolve() reads an id typed as
+     * the name and words the error when a name is not exactly one item.
+     *
+     * @param  array<string, list<int>>  $candidates
+     *
+     * @throws InvalidArgumentException
+     */
+    private function pastedId(User $user, string $game, string $name, array $candidates): int
+    {
+        $ids = $candidates[mb_strtolower(trim($name))] ?? [];
+
+        return count($ids) === 1 && ItemName::bareId(trim($name)) === null ? $ids[0] : $this->resolveItem($name, $user, $game);
+    }
+
     /** @throws InvalidArgumentException */
-    private function create(User $user, string $side, int $itemId, int $qty, int $cost, int $ts, ?string $note, string $source, ?string $tsmRef = null, string $game = Game::RETAIL, ?int $craftId = null): Trade
+    private function create(User $user, string $side, int $itemId, int $qty, int $cost, int $ts, ?string $note, string $source, ?string $tsmRef, string $game, ?int $craftId = null): Trade
     {
         return Trade::create($this->attributes($itemId, $qty, $cost, $ts, $note) + [
             'craft_id' => $craftId,

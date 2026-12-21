@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
-#[Fillable(['user_id', 'game', 'source', 'client_version', 'wow_account', 'file_mtime', 'received_at', 'bytes', 'status', 'error', 'counts'])]
+#[Fillable(['user_id', 'game', 'source', 'client_version', 'file_mtime', 'received_at', 'bytes', 'status', 'error', 'counts'])]
 class Upload extends Model
 {
     use OwnedByUser;
@@ -82,6 +82,10 @@ class Upload extends Model
 
         if (($counts['no_realm'] ?? 0) > 0) {
             $text .= ', '.__(':n records had no realm and were skipped', ['n' => number_format($counts['no_realm'])]);
+        }
+
+        if (($counts['bad_realm'] ?? 0) > 0) {
+            $text .= ', '.__(':n records had an unreadable realm name and were skipped', ['n' => number_format($counts['bad_realm'])]);
         }
 
         return $text;

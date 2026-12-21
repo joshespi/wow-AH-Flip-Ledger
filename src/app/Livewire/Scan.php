@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Livewire\Concerns\LocksGame;
 use App\Livewire\Concerns\ReportsErrors;
 use App\Services\ScanService;
 use App\Services\WatchlistService;
@@ -12,6 +13,7 @@ use Livewire\Component;
 
 class Scan extends Component
 {
+    use LocksGame;
     use ReportsErrors;
 
     #[Url(except: '')]
@@ -40,6 +42,11 @@ class Scan extends Component
 
     private const SORTABLE = ['name', 'floor', 'recent', 'typical', 'ratio', 'margin', 'roi', 'sold'];
 
+    public function mount(): void
+    {
+        $this->lockGame();
+    }
+
     public function sortBy(string $column): void
     {
         if (! in_array($column, self::SORTABLE, true)) {
@@ -62,7 +69,7 @@ class Scan extends Component
     {
         $user = auth()->user();
 
-        if ($this->attempt('add', fn () => $watchlist->add($user, $itemId, game: $user->activeGame()))) {
+        if ($this->attempt('add', fn () => $watchlist->add($user, $itemId, null, game: $this->writeGame()))) {
             $this->message = __('Added to your watchlist.');
         }
     }
@@ -70,7 +77,7 @@ class Scan extends Component
     public function render(ScanService $scan): View
     {
         $user = auth()->user();
-        $game = $user->activeGame();
+        $game = $this->game;
         $modes = $scan->modes($game);
         $mode = array_key_exists($this->mode, $modes) ? $this->mode : 'discount';
         // The sold/day field shows only where the volume ranking does.

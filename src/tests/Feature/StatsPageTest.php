@@ -2,19 +2,20 @@
 
 namespace Tests\Feature;
 
-use App\Models\Trade;
 use App\Models\User;
 use App\Services\SiteStatsService;
 use App\Support\Utc;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\Support\LoadsLedgerFixture;
+use Tests\Support\SeedsUserRows;
 use Tests\TestCase;
 
 class StatsPageTest extends TestCase
 {
     use LoadsLedgerFixture;
     use RefreshDatabase;
+    use SeedsUserRows;
 
     public function test_public_page_links_to_the_privacy_wording(): void
     {
@@ -39,8 +40,8 @@ class StatsPageTest extends TestCase
             ['user_id' => $b->id, 'day' => Utc::day($now - 20 * 86400)],
             ['user_id' => $demo->id, 'day' => $today],
         ]);
-        Trade::create(['user_id' => $a->id, 'item_id' => 1, 'traded_at' => Utc::sql($now), 'qty' => 1, 'cost_copper' => 5, 'side' => 'buy']);
-        Trade::create(['user_id' => $demo->id, 'item_id' => 1, 'traded_at' => Utc::sql($now), 'qty' => 1, 'cost_copper' => 5, 'side' => 'buy']);
+        $this->seedBuy($a, 1, 1, 5, $now);
+        $this->seedBuy($demo, 1, 1, 5, $now);
 
         $s = app(SiteStatsService::class)->build($now);
 

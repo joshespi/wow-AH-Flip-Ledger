@@ -44,8 +44,10 @@ class TradesImportService
      *
      * @throws InvalidArgumentException with a user-readable message
      */
-    public function import(User $user, string $csv, string $game = Game::RETAIL): array
+    public function import(User $user, string $csv, string $game): array
     {
+        $user->assertWritable();
+
         if (strlen($csv) > self::MAX_BYTES) {
             throw new InvalidArgumentException('That file is too large. Trade CSVs are limited to '.Number::fileSize(self::MAX_BYTES).'.');
         }

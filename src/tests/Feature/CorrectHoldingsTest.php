@@ -8,6 +8,7 @@ use App\Models\Trade;
 use App\Models\User;
 use App\Services\PositionsService;
 use App\Services\TradesService;
+use App\Support\Game;
 use App\Support\Utc;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -29,8 +30,8 @@ class CorrectHoldingsTest extends TestCase
     private function user(): User
     {
         $this->seedItem(100, 'Sin\'dorei Swarmer');
-        $user = User::factory()->create(['timezone' => 'UTC']);
-        app(TradesService::class)->add($user, 100, 100, 100_000, self::T, null);
+        $user = $this->utcUser();
+        app(TradesService::class)->add($user, 100, 100, 100_000, self::T, null, game: Game::RETAIL);
         $this->seedSale($user, 100, 40, 2000, self::T + 100);
 
         return $user;
@@ -38,14 +39,14 @@ class CorrectHoldingsTest extends TestCase
 
     private function position(User $user): object
     {
-        return collect(app(PositionsService::class)->forUser($user)->positions)->firstWhere('itemId', 100);
+        return collect(app(PositionsService::class)->forUser($user, game: Game::RETAIL)->positions)->firstWhere('itemId', 100);
     }
 
     public function test_zeroing_a_position_removes_it_with_no_pnl(): void
     {
         $user = $this->user();
 
-        app(TradesService::class)->correctHeld($user, 100, 0, 'adjust', 'never had them');
+        app(TradesService::class)->correctHeld($user, 100, 0, 'adjust', 'never had them', game: Game::RETAIL);
 
         $p = $this->position($user);
         $this->assertSame(0, $p->held);
@@ -58,13 +59,13 @@ class CorrectHoldingsTest extends TestCase
     {
         $user = $this->user();
 
-        app(TradesService::class)->correctHeld($user, 100, 20, 'writeoff');
+        app(TradesService::class)->correctHeld($user, 100, 20, 'writeoff', null, game: Game::RETAIL);
 
         $p = $this->position($user);
         $this->assertSame(20, $p->held);
         $this->assertSame(20_000, $p->costBasis);
         $this->assertSame(0, $p->realized); // 40,000 profit on the sale, less 40 units at 1,000 written off
-        $this->assertSame(20, app(PositionsService::class)->held($user, 100));
+        $this->assertSame(20, app(PositionsService::class)->held($user, 100, game: Game::RETAIL));
     }
 
     public function test_only_a_lower_whole_number_is_accepted(): void
@@ -74,7 +75,7 @@ class CorrectHoldingsTest extends TestCase
 
         foreach ([60, 61] as $held) {
             try {
-                $trades->correctHeld($user, 100, $held, 'adjust');
+                $trades->correctHeld($user, 100, $held, 'adjust', null, game: Game::RETAIL);
                 $this->fail("held {$held} was accepted");
             } catch (InvalidArgumentException $e) {
                 $this->assertStringContainsString('less than 60', $e->getMessage());
@@ -82,14 +83,14 @@ class CorrectHoldingsTest extends TestCase
         }
 
         try {
-            $trades->correctHeld($user, 100, 0, 'buy');
+            $trades->correctHeld($user, 100, 0, 'buy', null, game: Game::RETAIL);
             $this->fail('a buy side was accepted');
         } catch (InvalidArgumentException $e) {
             $this->assertStringContainsString('what happened', $e->getMessage());
         }
 
         $this->expectExceptionMessage('holds none');
-        $trades->correctHeld($user, 999, 0, 'adjust');
+        $trades->correctHeld($user, 999, 0, 'adjust', null, game: Game::RETAIL);
     }
 
     public function test_the_component_corrects_and_undoes(): void
@@ -114,7 +115,7 @@ class CorrectHoldingsTest extends TestCase
     public function test_a_correction_can_be_edited_in_place(): void
     {
         $user = $this->user();
-        $c = app(TradesService::class)->correctHeld($user, 100, 10, 'writeoff'); // removes 50
+        $c = app(TradesService::class)->correctHeld($user, 100, 10, 'writeoff', null, game: Game::RETAIL); // removes 50
         $at = $c->getRawOriginal('traded_at');
 
         Livewire::actingAs($user)->test(CorrectHoldings::class, ['itemId' => 100, 'ledgerHeld' => 10])
@@ -134,9 +135,9 @@ class CorrectHoldingsTest extends TestCase
     {
         $user = $this->user();
         $trades = app(TradesService::class);
-        $c = $trades->correctHeld($user, 100, 10, 'adjust'); // removes 50 of 60
+        $c = $trades->correctHeld($user, 100, 10, 'adjust', null, game: Game::RETAIL); // removes 50 of 60
         $c->update(['traded_at' => Utc::sql(self::T + 200)]);
-        $trades->add($user, 100, 50, 50_000, self::T + 300, null); // 60 held now
+        $trades->add($user, 100, 50, 50_000, self::T + 300, null, game: Game::RETAIL); // 60 held now
 
         try {
             $trades->updateCorrection($user, $c->id, 61, 'adjust', null);
@@ -146,19 +147,18 @@ class CorrectHoldingsTest extends TestCase
         }
 
         $trades->updateCorrection($user, $c->id, 60, 'adjust', null);
-        $this->assertSame(50, app(PositionsService::class)->held($user, 100));
+        $this->assertSame(50, app(PositionsService::class)->held($user, 100, game: Game::RETAIL));
     }
 
     public function test_vendor_sales_and_other_users_corrections_cannot_be_edited(): void
     {
         $user = $this->user();
-        $vendor = Trade::create(['user_id' => $user->id, 'game' => 'retail', 'side' => 'vendor', 'source' => 'manual', 'item_id' => 100,
-            'qty' => 5, 'cost_copper' => 500, 'traded_at' => '2026-10-12 17:00:00']);
+        $vendor = $this->seedBuy($user, 100, 5, 500, '2026-10-12 17:00:00', extra: ['side' => 'vendor']);
         $other = User::factory()->create();
-        app(TradesService::class)->add($other, 100, 10, 10_000, self::T, null);
-        $theirs = app(TradesService::class)->correctHeld($other, 100, 0, 'adjust');
+        app(TradesService::class)->add($other, 100, 10, 10_000, self::T, null, game: Game::RETAIL);
+        $theirs = app(TradesService::class)->correctHeld($other, 100, 0, 'adjust', null, game: Game::RETAIL);
 
-        foreach ([$vendor->id, $theirs->id] as $id) {
+        foreach ([$vendor, $theirs->id] as $id) {
             try {
                 app(TradesService::class)->updateCorrection($user, $id, 1, 'adjust', null);
                 $this->fail("correction {$id} was edited");
@@ -166,7 +166,7 @@ class CorrectHoldingsTest extends TestCase
             }
         }
 
-        $this->assertSame(5, (int) $vendor->fresh()->qty);
+        $this->assertSame(5, (int) Trade::find($vendor)->qty);
     }
 
     public function test_less_tsm_stock_warns_about_uncollected_mail_but_is_not_the_default(): void
@@ -183,13 +183,13 @@ class CorrectHoldingsTest extends TestCase
         $user = $this->user();
         $positions = app(PositionsService::class);
 
-        $this->assertNull($positions->tsmStock($user, 100));
+        $this->assertNull($positions->tsmStock($user, 100, game: Game::RETAIL));
         Livewire::actingAs($user)->test(CorrectHoldings::class, ['itemId' => 100, 'ledgerHeld' => 60])
             ->assertDontSee('TSM stock')->assertDontSee('count those sales twice');
 
         $this->seedInventory($user, [555 => 3], self::T + 200);
 
-        $this->assertSame(0, $positions->tsmStock($user, 100));
+        $this->assertSame(0, $positions->tsmStock($user, 100, game: Game::RETAIL));
         Livewire::actingAs($user)->test(CorrectHoldings::class, ['itemId' => 100, 'ledgerHeld' => 60])
             ->assertSee('TSM stock: 0')->assertSee('shows 60 fewer');
     }
@@ -207,8 +207,8 @@ class CorrectHoldingsTest extends TestCase
     {
         $user = $this->user();
         $other = User::factory()->create();
-        app(TradesService::class)->add($other, 100, 5, 5000, self::T, null);
-        $theirs = app(TradesService::class)->correctHeld($other, 100, 0, 'adjust');
+        app(TradesService::class)->add($other, 100, 5, 5000, self::T, null, game: Game::RETAIL);
+        $theirs = app(TradesService::class)->correctHeld($other, 100, 0, 'adjust', null, game: Game::RETAIL);
 
         $this->expectException(ModelNotFoundException::class);
         app(TradesService::class)->deleteCorrection($user, $theirs->id);
@@ -229,7 +229,7 @@ class CorrectHoldingsTest extends TestCase
         $this->actingAs($user)->get('/positions')->assertSee(route('items.show', 100).'#correct', false);
         $this->get('/items/100')->assertSee('Correct holdings')->assertSee('Ledger: 60');
 
-        app(TradesService::class)->correctHeld($user, 100, 0, 'writeoff');
+        app(TradesService::class)->correctHeld($user, 100, 0, 'writeoff', null, game: Game::RETAIL);
 
         $this->get('/items/100')->assertSee('Written off')->assertSee('Your corrections');
         $this->get('/positions')->assertDontSee(route('items.show', 100).'#correct', false);

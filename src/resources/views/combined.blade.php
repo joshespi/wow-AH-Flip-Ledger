@@ -83,7 +83,7 @@
                                 <td data-v="{{ $g }}"><x-game-badge :game="$g" /></td>
                                 {{-- The item page follows the single-game switch, so only Retail rows link to it. --}}
                                 <td data-v="{{ $p->name }}" class="text-ink">
-                                    @if (\App\Support\Game::hasMarket($g))<x-item-link :id="$p->itemId" :name="$p->name" />@else{{ $p->name }}@endif
+                                    @if ($g === \App\Support\Game::RETAIL)<x-item-link :id="$p->itemId" :name="$p->name" />@else{{ $p->name }}@endif
                                 </td>
                                 <td data-v="{{ $p->held }}" class="num">{{ number_format($p->held) }}</td>
                                 <td data-v="{{ $p->avgCost }}" class="num"><x-money :copper="$p->avgCost" /></td>

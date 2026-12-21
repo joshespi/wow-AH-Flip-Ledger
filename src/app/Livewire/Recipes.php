@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Livewire\Concerns\LocksGame;
 use App\Livewire\Concerns\PicksItems;
 use App\Livewire\Concerns\ReportsErrors;
 use App\Models\Recipe;
@@ -13,6 +14,7 @@ use Livewire\Component;
 
 class Recipes extends Component
 {
+    use LocksGame;
     use PicksItems;
     use ReportsErrors;
 
@@ -31,6 +33,7 @@ class Recipes extends Component
 
     public function mount(): void
     {
+        $this->lockGame();
         $this->time = auth()->user()->inputTime();
     }
 
@@ -39,12 +42,12 @@ class Recipes extends Component
         $user = auth()->user();
 
         $saved = $this->attempt('form', function () use ($recipes, $trades, $user) {
-            $itemId = $trades->resolveItem($this->item, $user);
+            $itemId = $trades->resolveItem($this->item, $user, $this->game);
             $cost = Money::parseGold($this->cost);
             $ts = $user->parseInputTime($this->time);
 
             if ($this->editing === null) {
-                $recipes->add($user, $this->name, $itemId, $cost, $ts, $this->note, $user->activeGame());
+                $recipes->add($user, $this->name, $itemId, $cost, $ts, $this->note, $this->writeGame());
                 $this->message = __('Recipe added.');
             } else {
                 $recipes->update($user, $this->editing, $this->name, $itemId, $cost, $ts, $this->note);
@@ -93,7 +96,7 @@ class Recipes extends Component
     {
         $user = auth()->user();
 
-        return view('livewire.recipes', ['rows' => $recipes->forUser($user, $user->activeGame()), 'user' => $user]);
+        return view('livewire.recipes', ['rows' => $recipes->forUser($user, $this->game), 'user' => $user]);
     }
 
     private function resetForm(): void

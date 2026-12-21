@@ -9,11 +9,11 @@ use Illuminate\Support\Facades\DB;
 /** Rows for the shared tables: the item catalog and the price pipeline's output. */
 trait SeedsMarketData
 {
-    /** A catalog item. Unnamed ones are what a price snapshot creates ('none'); named ones come from TSM. */
+    /** A catalog item. Unnamed ones are what a price snapshot creates ('none'); named ones come from Blizzard (only those are shown). */
     protected function seedItem(int $id, ?string $name = null, ?string $source = null, bool $commodity = true, ?string $fetchedAt = null): void
     {
         DB::table('items')->insert([
-            'id' => $id, 'name' => $name, 'name_source' => $source ?? ($name === null ? 'none' : 'tsm'),
+            'id' => $id, 'name' => $name, 'name_source' => $source ?? ($name === null ? 'none' : 'blizzard'),
             'is_commodity' => $commodity, 'fetched_at' => $fetchedAt, 'created_at' => now(), 'updated_at' => now(),
         ]);
     }

@@ -6,7 +6,6 @@ use App\Models\FetchRun;
 use App\Models\Upload;
 use App\Models\User;
 use App\Support\Game;
-use App\Support\MarketStats;
 use App\Support\Utc;
 
 /**
@@ -32,38 +31,11 @@ final readonly class Freshness
         public bool $scans = false,
     ) {}
 
-    public static function for(User $user, string $game = Game::RETAIL): self
+    public static function for(User $user, string $game): self
     {
         $upload = $user->uploads()->succeeded()->newest()->first(['file_mtime', 'received_at']);
 
-        if (! Game::hasMarket($game)) {
-            // No fetch runs: the user's newest price scan. Scans are only as fresh as the last auction
-            // house visit, so they are never flagged stale.
-            $scan = MarketStats::scans($user, $game)->max('taken_at');
-
-            return new self(
-                ($upload?->file_mtime ?? $upload?->received_at)?->getTimestamp(),
-                $scan === null ? null : Utc::ts($scan),
-                null,
-                false,
-                $user->stale_minutes,
-                now()->getTimestamp(),
-                scans: true,
-            );
-        }
-
-        // Uses the (region, started_at) index; item_stats would mean scanning a whole region.
-        [$last, $good] = FetchRun::latestPair($user->region);
-        $lastStatus = $last?->status;
-
-        return new self(
-            ($upload?->file_mtime ?? $upload?->received_at)?->getTimestamp(),
-            ($good?->last_modified ?? $good?->finished_at)?->getTimestamp(),
-            $good?->finished_at?->getTimestamp(),
-            $lastStatus === FetchRun::STATUS_FAILED,
-            $user->stale_minutes,
-            now()->getTimestamp(),
-        );
+        return Game::market($game)->freshness($user, ($upload?->file_mtime ?? $upload?->received_at)?->getTimestamp());
     }
 
     public function tsmStale(): bool

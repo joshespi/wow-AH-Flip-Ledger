@@ -113,6 +113,6 @@ class HealthCheck extends Command
 
     private function span(int $seconds): string
     {
-        return intdiv($seconds, 3600) >= 1 ? intdiv($seconds, 3600).' hours' : intdiv($seconds, 60).' minutes';
+        return $seconds >= Utc::HOUR ? intdiv($seconds, Utc::HOUR).' hours' : intdiv($seconds, 60).' minutes';
     }
 }

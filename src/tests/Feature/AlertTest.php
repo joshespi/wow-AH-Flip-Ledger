@@ -9,6 +9,7 @@ use App\Models\WatchlistItem;
 use App\Services\AlertService;
 use App\Services\TradesService;
 use App\Services\WatchlistService;
+use App\Support\Game;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -44,7 +45,7 @@ class AlertTest extends TestCase
 
     private function watch(User $user, int $item, string $buy = '', string $sell = ''): void
     {
-        $w = app(WatchlistService::class)->add($user, $item);
+        $w = app(WatchlistService::class)->add($user, $item, null, game: Game::RETAIL);
         app(WatchlistService::class)->update($user, $w->id, $buy, $sell, null, null);
     }
 
@@ -115,7 +116,7 @@ class AlertTest extends TestCase
     public function test_profit_rule_fires_when_a_held_position_clears_break_even(): void
     {
         $user = $this->user(['alert_buy_target' => false, 'alert_sell_target' => false, 'alert_profit' => true]);
-        app(TradesService::class)->add($user, 100, 10, 100_000, $this->t - 86400, null);   // 10,000 copper each
+        app(TradesService::class)->add($user, 100, 10, 100_000, $this->t - 86400, null, game: Game::RETAIL);   // 10,000 copper each
 
         $this->floor(100, 5000);
         $this->assertSame(0, $this->alert($user), 'under water');

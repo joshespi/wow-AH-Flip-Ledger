@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Support\Bounds;
+use App\Support\Utc;
 
 /**
  * Reads the marker the backup service writes after each good dump (epoch seconds in
@@ -24,7 +25,7 @@ class BackupStatus
 
         $raw = @file_get_contents($path);
         $last = $raw === false ? null : Bounds::count(trim($raw));
-        $age = $last === null ? null : intdiv(($now ?? time()) - $last, 3600);
+        $age = $last === null ? null : intdiv(($now ?? time()) - $last, Utc::HOUR);
 
         return [
             'configured' => true,

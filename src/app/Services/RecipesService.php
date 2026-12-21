@@ -6,7 +6,7 @@ use App\Models\Recipe;
 use App\Models\Trade;
 use App\Models\User;
 use App\Support\Bounds;
-use App\Support\Game;
+use App\Support\ItemName;
 use App\Support\Utc;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -23,8 +23,10 @@ class RecipesService
     public function __construct(private PositionsService $positions) {}
 
     /** @throws InvalidArgumentException */
-    public function add(User $user, string $name, int $itemId, int $cost, int $ts, ?string $note = null, string $game = Game::RETAIL): Recipe
+    public function add(User $user, string $name, int $itemId, int $cost, int $ts, ?string $note, string $game): Recipe
     {
+        $user->assertWritable();
+
         $attributes = $this->attributes($name, $itemId, $cost, $ts, $note);
 
         if (Recipe::ownedBy($user)->count() >= self::MAX_PER_USER) {
@@ -37,6 +39,8 @@ class RecipesService
     /** @throws InvalidArgumentException */
     public function update(User $user, int $id, string $name, int $itemId, int $cost, int $ts, ?string $note): Recipe
     {
+        $user->assertWritable();
+
         $attributes = $this->attributes($name, $itemId, $cost, $ts, $note);
 
         return DB::transaction(function () use ($user, $id, $attributes, $itemId) {
@@ -56,12 +60,16 @@ class RecipesService
     /** Its crafts stay, unlinked; the cost leaves the ledger with the recipe. */
     public function delete(User $user, int $id): void
     {
+        $user->assertWritable();
+
         DB::transaction(function () use ($user, $id) {
             $recipe = Recipe::ownedBy($user)->findOrFail($id);
 
             Trade::ownedBy($user)->where('recipe_id', $id)->update(['recipe_id' => null]);
             $recipe->delete();
         });
+
+        ScoreboardService::markStale($user);
     }
 
     /**
@@ -70,7 +78,7 @@ class RecipesService
      *
      * @return list<array{id: int, name: string, item_id: int, item_name: ?string, bought_at: string, cost: int, crafts: int, made: int, sold: int, profit: int, net: int, roi: ?float, to_go: int}>
      */
-    public function forUser(User $user, string $game = Game::RETAIL): array
+    public function forUser(User $user, string $game): array
     {
         $recipes = Recipe::ownedBy($user)->inGame($game)->orderByDesc('bought_at')->orderByDesc('id')->get();
 
@@ -81,7 +89,7 @@ class RecipesService
         $made = DB::table('trades')->ownedBy($user)->inGame($game)->whereNotNull('recipe_id')->where('side', Trade::SIDE_CRAFTIN)
             ->groupBy('recipe_id')->selectRaw('recipe_id, count(*) as crafts, sum(qty) as made')->get()->keyBy('recipe_id');
         $stats = $this->positions->recipeStats($user, $game);
-        $names = DB::table('items')->whereIn('id', $recipes->pluck('item_id'))->pluck('name', 'id');
+        $names = ItemName::forUser($user, $game, $recipes->pluck('item_id')->map(fn ($id) => (int) $id)->all());
 
         return $recipes->map(function (Recipe $r) use ($made, $stats, $names): array {
             $cost = (int) $r->cost_copper;

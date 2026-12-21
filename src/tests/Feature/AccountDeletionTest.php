@@ -2,9 +2,9 @@
 
 namespace Tests\Feature;
 
-use App\Models\Upload;
 use App\Models\User;
 use App\Services\IngestService;
+use App\Support\Game;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\Support\Fixtures;
@@ -22,7 +22,7 @@ class AccountDeletionTest extends TestCase
         $bob = User::factory()->create();
 
         foreach ([$alice, $bob] as $user) {
-            app(IngestService::class)->ingest($user, $this->fixture('tsm/TradeSkillMaster.lua'), Upload::SOURCE_MANUAL);
+            app(IngestService::class)->ingest($user, $this->fixture('tsm/TradeSkillMaster.lua'), null, game: Game::RETAIL);
         }
 
         $bobRows = array_map(fn ($t) => DB::table($t)->where('user_id', $bob->id)->count(), self::USER_TABLES);

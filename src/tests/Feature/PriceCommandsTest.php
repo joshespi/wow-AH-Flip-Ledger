@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use App\Services\IngestService;
+use App\Support\Game;
+use App\Support\ItemName;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -154,7 +156,7 @@ class PriceCommandsTest extends TestCase
         $this->assertTrue($find('prices:fetch')->filtersPass($this->app));
     }
 
-    public function test_a_tsm_upload_names_items_the_price_fetch_created_without_a_name(): void
+    public function test_a_tsm_upload_names_items_the_price_fetch_created_for_its_user_only(): void
     {
         $this->fakeBlizzard();
         $this->artisan('prices:fetch')->assertSuccessful();
@@ -166,9 +168,11 @@ class PriceCommandsTest extends TestCase
             names: ['i:238371' => 'Arcane Wyrmfish'],
         );
 
-        $upload = app(IngestService::class)->ingest($user, $file, 'manual');
+        $upload = app(IngestService::class)->ingest($user, $file, null, game: Game::RETAIL);
 
         $this->assertSame(1, $upload->counts['names_added']);
-        $this->assertEquals(['Arcane Wyrmfish', 'tsm', 1], array_values((array) DB::table('items')->where('id', 238371)->first(['name', 'name_source', 'is_commodity'])));
+        $this->assertEquals([null, 'none', 1], array_values((array) DB::table('items')->where('id', 238371)->first(['name', 'name_source', 'is_commodity'])));
+        $this->assertSame([238371 => 'Arcane Wyrmfish'], ItemName::forUser($user, 'retail', [238371]));
+        $this->assertSame([], ItemName::forUser(User::factory()->create(), 'retail', [238371]));
     }
 }

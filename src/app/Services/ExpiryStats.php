@@ -22,8 +22,8 @@ final class ExpiryStats
             ->groupBy('item_id')->selectRaw('item_id, count(*) as total, max(at) as last_at')
             ->orderByDesc('last_at')->orderBy('item_id')->limit($cap);
 
-        $lastSale = DB::table('tsm_sales')->ownedBy($user)->inGame($game)
-            ->where('source', TsmData::SOURCE_AUCTION)->whereColumn('item_id', 'expiry_items.item_id')
+        $lastSale = LedgerEvents::auctionSales($user, $game)
+            ->whereColumn('item_id', 'expiry_items.item_id')
             ->selectRaw('max(sold_at)');
         $itemsWithSales = DB::query()->fromSub($items, 'expiry_items')->select('expiry_items.*')->selectSub($lastSale, 'sold_at');
 

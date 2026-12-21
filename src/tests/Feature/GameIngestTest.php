@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Models\Upload;
 use App\Models\User;
 use App\Services\IngestService;
 use App\Services\ItemDetailService;
@@ -109,7 +108,7 @@ class GameIngestTest extends TestCase
             names: ['i:2835' => 'Rough Stone', 'i:2770' => 'Copper Ore'],
         );
 
-        $upload = app(IngestService::class)->ingest($this->user, $file, Upload::SOURCE_MANUAL, game: Game::CLASSIC);
+        $upload = app(IngestService::class)->ingest($this->user, $file, null, game: Game::CLASSIC);
 
         $this->assertSame(1, $upload->counts['names_added']);
         $this->assertSame([2835 => 'Rough Stone'], ItemName::forUser($this->user, Game::CLASSIC, [2835, 2770]));
@@ -150,9 +149,9 @@ class GameIngestTest extends TestCase
 
         $positions = app(PositionsService::class);
 
-        $this->assertTrue($positions->forUser($this->user)->isEmpty());
+        $this->assertTrue($positions->forUser($this->user, game: Game::RETAIL)->isEmpty());
         $this->assertSame(10, $positions->forUser($this->user, Game::FOREVER)->positions[0]->held);
-        $this->assertSame(0, $positions->held($this->user, 238371));
+        $this->assertSame(0, $positions->held($this->user, 238371, game: Game::RETAIL));
         $this->assertSame(10, $positions->held($this->user, 238371, Game::FOREVER));
     }
 

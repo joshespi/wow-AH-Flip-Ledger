@@ -51,6 +51,7 @@
                         <button type="button" @click="setRange(r)" :aria-pressed="range === r"
                                 class="seg py-1 text-xs" x-text="r + 'd'"></button>
                     </template>
+                    <span x-show="endLabel" x-cloak class="note self-center ms-2">{{ __('ending') }} <span x-text="endLabel"></span></span>
                 </div>
                 <x-chart class="mt-3 h-80 sm:h-[28rem]" :label="__('Chart of daily floor prices with your buys and sales')" />
             </div>

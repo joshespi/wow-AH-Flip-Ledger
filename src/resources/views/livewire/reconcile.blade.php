@@ -20,19 +20,19 @@
             <p class="empty">{{ __('Nothing to reconcile.') }}</p>
         @else
             <div class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-                <span class="text-ink-secondary" aria-live="polite">{{ __(':n selected', ['n' => count($selected)]) }}</span>
+                <span class="text-ink-secondary" aria-live="polite" x-data x-text="{{ \Illuminate\Support\Js::from(__(':n selected')) }}.replace(':n', $wire.selected.length)">{{ __(':n selected', ['n' => count($selected)]) }}</span>
                 <button type="button" wire:click="selectAll" class="link">{{ __('Select all') }}</button>
                 <span class="note">{{ __('Shift-click to select a range.') }}</span>
                 <button type="button" wire:click="selectAll(true)" class="link">{{ __('Select all except likely doubles') }}</button>
-                @if ($selected !== [])
+                @php($bulk = 'acceptSelected,ignoreSelected,vendorSelected')
+                <div class="contents" x-data x-show="$wire.selected.length > 0" @if ($selected === []) style="display: none" @endif>
                     <button type="button" wire:click="clearSelection" class="link">{{ __('Clear') }}</button>
-                    @php($bulk = 'acceptSelected,ignoreSelected,vendorSelected')
                     <span class="flex gap-2 sm:ms-auto">
                         <x-primary-button type="button" wire:click="acceptSelected" wire:loading.attr="disabled" wire:target="{{ $bulk }}" wire:confirm="{{ __('Add the selected buys to your ledger?') }}">{{ __('Accept selected') }}</x-primary-button>
                         <x-secondary-button type="button" wire:click="vendorSelected" wire:loading.attr="disabled" wire:target="{{ $bulk }}" wire:confirm="{{ __('Add the selected buys and sell them to a vendor at your last vendor price for each item, or Blizzard\'s sell price if you never vendored it? Items with neither are skipped.') }}" title="{{ __('Uses your last vendor price, else Blizzard\'s sell price.') }}">{{ __('Vendored selected') }}</x-secondary-button>
                         <x-secondary-button type="button" wire:click="ignoreSelected" wire:loading.attr="disabled" wire:target="{{ $bulk }}" wire:confirm="{{ __('Ignore the selected suggestions? They will not come back.') }}">{{ __('Ignore selected') }}</x-secondary-button>
                     </span>
-                @endif
+                </div>
             </div>
             <x-input-error :messages="$errors->get('bulk')" class="mt-2" />
 
@@ -51,7 +51,7 @@
                 <tbody>
                     @foreach ($rows as $r)
                         <tr wire:key="c{{ $r['id'] }}">
-                            <td><input type="checkbox" data-range wire:model.live="selected" value="{{ $r['id'] }}" aria-label="{{ __('Select this suggestion') }}"></td>
+                            <td><input type="checkbox" data-range wire:model="selected" value="{{ $r['id'] }}" aria-label="{{ __('Select this suggestion') }}"></td>
                             @if ($editing === $r['id'])
                                 <td><input type="datetime-local" wire:model="time" aria-label="{{ __('When') }}" class="field text-sm"></td>
                                 <td>{{ \App\Support\ItemName::display($r['name'], $r['item_id']) }}</td>

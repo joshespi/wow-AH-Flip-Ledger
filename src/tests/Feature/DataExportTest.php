@@ -2,11 +2,11 @@
 
 namespace Tests\Feature;
 
-use App\Models\Trade;
 use App\Models\User;
 use App\Models\WatchlistItem;
 use App\Services\DataExportService;
 use App\Services\TradesImportService;
+use App\Support\Game;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\Support\LoadsLedgerFixture;
@@ -50,7 +50,7 @@ class DataExportTest extends TestCase
     {
         $user = $this->fixtureUser(attributes: ['timezone' => 'America/Denver']);
         $other = User::factory()->create(['email' => 'other@example.com']);
-        Trade::create(['user_id' => $other->id, 'item_id' => 1, 'traded_at' => now(), 'qty' => 1, 'cost_copper' => 1, 'side' => 'buy', 'note' => 'THEIRS']);
+        $this->seedBuy($other, 1, 1, 1, time(), extra: ['note' => 'THEIRS']);
 
         $files = $this->unzip(app(DataExportService::class)->build($user));
 
@@ -79,7 +79,7 @@ class DataExportTest extends TestCase
     public function test_rows_carry_their_game(): void
     {
         $user = $this->fixtureUser();
-        Trade::create(['user_id' => $user->id, 'game' => 'forever', 'item_id' => 1, 'traded_at' => now(), 'qty' => 1, 'cost_copper' => 1, 'side' => 'buy', 'note' => 'FOREVER']);
+        $this->seedBuy($user, 1, 1, 1, time(), 'forever', ['note' => 'FOREVER']);
         $this->seedSale($user, 1, 1, 5, time(), 'forever');
 
         $files = $this->unzip(app(DataExportService::class)->build($user));
@@ -94,13 +94,53 @@ class DataExportTest extends TestCase
         $this->assertSame(['forever', 'retail'], collect($this->rows($files['sales.csv']))->pluck('game')->unique()->sort()->values()->all());
     }
 
+    public function test_names_follow_the_rows_game(): void
+    {
+        $this->seedItem(500, 'Retail Name');
+        $user = User::factory()->create();
+        $this->seedBuy($user, 500, 1, 1, time(), 'retail', ['note' => 'R']);
+        $this->seedBuy($user, 500, 1, 1, time(), 'forever', ['note' => 'F']);
+        $this->seedBuy($user, 500, 1, 1, time(), 'classic', ['note' => 'C']);
+        DB::table('user_item_names')->insert(['user_id' => $user->id, 'item_id' => 500, 'game' => 'classic', 'name' => 'Classic Own']);
+
+        $files = $this->unzip(app(DataExportService::class)->build($user));
+        $names = collect($this->rows($files['trades.csv']))->pluck('item_name', 'note');
+
+        $this->assertSame('Retail Name', $names['R']);
+        $this->assertSame('', $names['F']);
+        $this->assertSame('Classic Own', $names['C']);
+    }
+
+    public function test_names_per_row_prefer_own_names_of_that_game_and_ignore_others(): void
+    {
+        $this->seedItem(500, 'Retail Name');
+        $this->seedItem(501, 'Planted Name', 'tsm');
+        $user = User::factory()->create();
+        $other = User::factory()->create();
+        $this->seedBuy($user, 500, 1, 1, time(), 'retail', ['note' => 'R']);
+        $this->seedBuy($user, 501, 1, 1, time(), 'retail', ['note' => 'R501']);
+        $this->seedBuy($user, 500, 1, 1, time(), 'forever', ['note' => 'F']);
+        DB::table('user_item_names')->insert([
+            ['user_id' => $user->id, 'item_id' => 500, 'game' => 'retail', 'name' => 'Own Retail'],
+            ['user_id' => $other->id, 'item_id' => 500, 'game' => 'forever', 'name' => 'Not Mine'],
+            ['user_id' => $other->id, 'item_id' => 501, 'game' => 'retail', 'name' => 'Not Mine Either'],
+        ]);
+
+        $files = $this->unzip(app(DataExportService::class)->build($user));
+        $names = collect($this->rows($files['trades.csv']))->pluck('item_name', 'note');
+
+        $this->assertSame('Own Retail', $names['R'], 'the user\'s own name beats the catalog');
+        $this->assertSame('', $names['R501'], 'a non-Blizzard catalog name and another user\'s name never show');
+        $this->assertSame('', $names['F'], 'another user\'s name for the game never shows');
+    }
+
     public function test_exported_trades_import_into_another_account(): void
     {
         $user = $this->fixtureUser();
         $files = $this->unzip(app(DataExportService::class)->build($user));
 
         $copy = User::factory()->create(['timezone' => 'UTC']);
-        $result = app(TradesImportService::class)->import($copy, $files['trades.csv']);
+        $result = app(TradesImportService::class)->import($copy, $files['trades.csv'], game: Game::RETAIL);
 
         $this->assertSame(DB::table('trades')->where('user_id', $user->id)->count(), $result['new']);
         $this->assertEquals(
@@ -113,7 +153,7 @@ class DataExportTest extends TestCase
     {
         $this->seedItem(100, '=HYPERLINK("x")');
         $user = User::factory()->create();
-        Trade::create(['user_id' => $user->id, 'item_id' => 100, 'traded_at' => now(), 'qty' => 1, 'cost_copper' => 1, 'side' => 'buy', 'note' => '+cmd']);
+        $this->seedBuy($user, 100, 1, 1, time(), extra: ['note' => '+cmd']);
         WatchlistItem::create(['user_id' => $user->id, 'item_id' => 100, 'notes' => '@x', 'group_name' => '-g']);
 
         $files = $this->unzip(app(DataExportService::class)->build($user));

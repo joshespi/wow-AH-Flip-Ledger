@@ -6,6 +6,7 @@ use App\Support\Bulk;
 use App\Support\Rows;
 use App\Support\Stats;
 use App\Support\Utc;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -83,18 +84,10 @@ class PriceStatsService
      */
     private function recent(string $region, int $anchor): array
     {
-        $rows = DB::table('price_snapshots')->where('region', $region)
+        return $this->medians(DB::table('price_snapshots')->where('region', $region)
             ->where('taken_at', '>', Utc::sql(Utc::daysAgo(1, $anchor)))
             ->where('taken_at', '<=', Utc::sql($anchor))
-            ->orderBy('item_id')->select('item_id', 'floor')->cursor();
-
-        $out = [];
-
-        foreach (Rows::byItem($rows) as $id => $group) {
-            $out[$id] = Stats::median(Rows::ints($group, 'floor'));
-        }
-
-        return $out;
+            ->select('item_id', 'floor as v'));
     }
 
     /**
@@ -106,21 +99,49 @@ class PriceStatsService
         $first30 = Utc::day(Utc::daysAgo(29, $anchor));
         $last = Utc::day($anchor);
 
-        $typical = $hist60 = $days = [];
+        $window = fn () => DB::table('price_daily')->where('region', $region)->whereBetween('day', [$first60, $last]);
 
-        $rows = DB::table('price_daily')->where('region', $region)->whereBetween('day', [$first60, $last])
-            ->orderBy('item_id')->orderBy('day')->select('item_id', 'day', 'floor_median')->cursor();
+        $hist60 = $days = [];
 
-        foreach (Rows::byItem($rows) as $id => $group) {
-            $all = Rows::ints($group, 'floor_median');
-            $thirty = Rows::ints(array_filter($group, fn (object $r): bool => $r->day >= $first30), 'floor_median');
-
-            $hist60[$id] = Stats::mean($all);
-            $typical[$id] = Stats::median($thirty ?: $all);
-            $days[$id] = count($all);
+        foreach ($window()->groupBy('item_id')->selectRaw('item_id, count(*) as n, sum(floor_median) as total')->cursor() as $r) {
+            $id = (int) $r->item_id;
+            $hist60[$id] = Stats::meanOf((int) $r->total, (int) $r->n);
+            $days[$id] = (int) $r->n;
         }
 
+        // Typical: the median of the last 30 days, or of all 60 when an item has none in the last 30.
+        $tagged = $window()->select('item_id', 'day', 'floor_median as v')
+            ->selectRaw('sum(case when '.DB::getQueryGrammar()->wrap('day').' >= ? then 1 else 0 end) over (partition by item_id) as recent30', [$first30]);
+
+        $typical = $this->medians(DB::query()->fromSub($tagged, 't')
+            ->where(fn ($q) => $q->where('day', '>=', $first30)->orWhere('recent30', 0))
+            ->select('item_id', 'v'));
+
         return [$typical, $hist60, $days];
+    }
+
+    /**
+     * Stats::median of `v` per item over $rows (item_id, v). The database ranks each item's values
+     * and returns only the middle one or two, so the rounding stays in Stats::median.
+     *
+     * @return array<int, int>
+     */
+    private function medians(Builder $rows): array
+    {
+        $ranked = DB::query()->fromSub($rows, 'm')
+            ->selectRaw('item_id, v, row_number() over (partition by item_id order by v) as rn, count(*) over (partition by item_id) as n');
+
+        // 1-based middle rank r: n is 2r-1 (odd), or 2r-2 / 2r (the two middles of an even n).
+        $middle = DB::query()->fromSub($ranked, 'r')->whereRaw('n between 2 * rn - 2 and 2 * rn')
+            ->orderBy('item_id')->select('item_id', 'v')->cursor();
+
+        $out = [];
+
+        foreach (Rows::byItem($middle) as $id => $group) {
+            $out[$id] = Stats::median(Rows::ints($group, 'v'));
+        }
+
+        return $out;
     }
 
     /**

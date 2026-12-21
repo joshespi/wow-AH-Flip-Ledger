@@ -3,6 +3,7 @@
 namespace Tests\Unit;
 
 use App\Livewire\Concerns\ReportsErrors;
+use App\Livewire\Crafts;
 use App\Livewire\Trades;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
@@ -18,20 +19,27 @@ class LivewireWriteGuardTest extends TestCase
     /** Public methods that never write to the database. Methods from traits (`Concerns`) are not checked. */
     private const READS_ONLY = ['mount', 'render', 'updatingSearch', 'unitCopper', 'edit', 'cancel', 'selectAll', 'clearSelection', 'sortBy', 'updatedMode'];
 
-    private const TRADE_FORM_ONLY = [
-        'craftSnapshot',
-        'craftEstimate',
-        'craftVendorPrices',
-        'craftItemPicker',
-        'pickCraftItem',
-        'editCraftTime',
-        'startRepeatCraft',
-        'cancelRepeatCraft',
-        'cancelCraftTime',
-        'updatingIngredients',
-        'updatedIngredients',
-        'updatingProduct',
-        'updatedCraftTime',
+    /** Per component: public methods that only edit form state or read. */
+    private const FORM_ONLY = [
+        Trades::class => [
+            'editCraftTime',
+            'startRepeatCraft',
+            'cancelRepeatCraft',
+            'cancelCraftTime',
+            'craftRecorded',
+        ],
+        Crafts::class => [
+            'craftSnapshot',
+            'craftEstimate',
+            'craftVendorPrices',
+            'craftItemPicker',
+            'pickCraftItem',
+            'stockChanged',
+            'updatingIngredients',
+            'updatedIngredients',
+            'updatingProduct',
+            'updatedCraftTime',
+        ],
     ];
 
     /** Private helpers that run their action through attempt(); a public method may call one instead. Each is checked too. */
@@ -54,7 +62,7 @@ class LivewireWriteGuardTest extends TestCase
                 // Methods that come from traits (pagination, this trait) are defined in other files.
                 if (realpath($method->getFileName()) !== realpath($file)
                     || in_array($method->getName(), self::READS_ONLY, true)
-                    || ($class->getName() === Trades::class && in_array($method->getName(), self::TRADE_FORM_ONLY, true))) {
+                    || in_array($method->getName(), self::FORM_ONLY[$class->getName()] ?? [], true)) {
                     continue;
                 }
 

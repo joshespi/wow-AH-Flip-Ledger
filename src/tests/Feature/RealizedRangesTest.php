@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\User;
 use App\Services\PositionsService;
 use App\Services\RealizedRangesService;
+use App\Support\Game;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Support\LoadsLedgerFixture;
@@ -22,7 +23,7 @@ class RealizedRangesTest extends TestCase
 
     public function test_events_sum_to_the_portfolio_realized_total(): void
     {
-        $portfolio = app(PositionsService::class)->forUser($this->fixtureUser());
+        $portfolio = app(PositionsService::class)->forUser($this->fixtureUser(), game: Game::RETAIL);
 
         $this->assertNotEmpty($portfolio->realizedEvents);
         $this->assertSame($portfolio->summary['realized'], array_sum(array_column($portfolio->realizedEvents, 1)));

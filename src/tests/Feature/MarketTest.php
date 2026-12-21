@@ -80,10 +80,10 @@ class MarketTest extends TestCase
     {
         $user = $this->user();
         $svc = app(WatchlistService::class);
-        $a = $svc->add($user, 100, 'g');
-        $b = $svc->add($user, 200, 'g');
-        $c = $svc->add($user, 300, 'g');
-        $other = $svc->add($user, 400);
+        $a = $svc->add($user, 100, 'g', game: Game::RETAIL);
+        $b = $svc->add($user, 200, 'g', game: Game::RETAIL);
+        $c = $svc->add($user, 300, 'g', game: Game::RETAIL);
+        $other = $svc->add($user, 400, null, game: Game::RETAIL);
 
         $svc->move($user, $c->id, -1);
         $this->assertSame([100, 300, 200, 400], array_column($svc->rows($user), 'item_id'));
@@ -100,7 +100,7 @@ class MarketTest extends TestCase
         $svc = app(WatchlistService::class);
 
         foreach ([100, 200, 300, 400] as $id) {
-            $svc->add($user, $id);
+            $svc->add($user, $id, null, game: Game::RETAIL);
         }
 
         $svc->update($user, WatchlistItem::where('item_id', 100)->value('id'), '70c', '', null, null);   // floor 70 <= 70
@@ -124,7 +124,7 @@ class MarketTest extends TestCase
     {
         $user = $this->user();
         $other = User::factory()->create();
-        $theirs = app(WatchlistService::class)->add($other, 100);
+        $theirs = app(WatchlistService::class)->add($other, 100, null, game: Game::RETAIL);
 
         Livewire::actingAs($user)->test(Market::class)->assertDontSee('Practically Pork')
             ->call('edit', $theirs->id)->assertSet('editing', null)
@@ -140,23 +140,23 @@ class MarketTest extends TestCase
         $scan = app(ScanService::class);
         $ids = fn (array $rows) => array_column($rows, 'item_id');
 
-        $this->assertSame([100, 200, 300], $ids($scan->scan($user)));          // cheapest first, 400 excluded
-        $this->assertSame([100], $ids($scan->scan($user, maxRatio: 0.75)));
-        $this->assertSame([100, 200], $ids($scan->scan($user, minSoldPerDay: 10)));
-        $this->assertSame([200, 300], $ids($scan->scan($user, minItemId: 150)));
-        $this->assertSame([100], $ids($scan->scan($user, top: 1)));
-        $this->assertTrue($scan->scan($user, top: 1)[0]['knife']);
+        $this->assertSame([100, 200, 300], $ids($scan->scan($user, Game::RETAIL)));          // cheapest first, 400 excluded
+        $this->assertSame([100], $ids($scan->scan($user, Game::RETAIL, maxRatio: 0.75)));
+        $this->assertSame([100, 200], $ids($scan->scan($user, Game::RETAIL, minSoldPerDay: 10)));
+        $this->assertSame([200, 300], $ids($scan->scan($user, Game::RETAIL, minItemId: 150)));
+        $this->assertSame([100], $ids($scan->scan($user, Game::RETAIL, top: 1)));
+        $this->assertTrue($scan->scan($user, Game::RETAIL, top: 1)[0]['knife']);
     }
 
     public function test_scan_modes_rank_margin_volume_and_past_winners(): void
     {
         $user = $this->user();
         $scan = app(ScanService::class);
-        $ids = fn (string $mode) => array_column($scan->scan($user, mode: $mode), 'item_id');
+        $ids = fn (string $mode) => array_column($scan->scan($user, Game::RETAIL, mode: $mode), 'item_id');
 
         // Margin per unit is typical x 0.95 - floor: only item 100 (95 - 70) is positive.
         $this->assertSame([100], $ids('margin'));
-        $this->assertSame(25, $scan->scan($user, mode: 'margin')[0]['margin']);
+        $this->assertSame(25, $scan->scan($user, Game::RETAIL, mode: 'margin')[0]['margin']);
         $this->assertSame([100, 200], $ids('volume'));          // 300 is above typical
         $this->assertSame([], $ids('winners'));
 
@@ -165,6 +165,10 @@ class MarketTest extends TestCase
         $this->seedBuy($user, 100, 10, 900, '2026-09-01 00:00:00');
         $this->seedSale($user, 200, 10, 80, '2026-10-01 00:00:00');
         $this->seedSale($user, 100, 10, 60, '2026-10-01 00:00:00');
+        $this->assertSame([200], $ids('winners'));
+
+        // A big vendor sale is not an auction sale: item 100 stays a loser.
+        $this->seedSale($user, 100, 10, 999_999, '2026-10-02 00:00:00', source: 'Vendor');
         $this->assertSame([200], $ids('winners'));
 
         $this->assertSame($ids('discount'), $ids('bogus'));   // unknown mode falls back
@@ -178,7 +182,7 @@ class MarketTest extends TestCase
             $this->seedDaily(100, "2026-10-0$i", 70 + $i, 60, $user->region);
         }
 
-        $rows = app(ScanService::class)->scan($user);
+        $rows = app(ScanService::class)->scan($user, Game::RETAIL);
 
         $this->assertSame([71, 72, 73], $rows[0]['spark']);
         $this->assertSame([], $rows[1]['spark']);
@@ -203,7 +207,7 @@ class MarketTest extends TestCase
         DB::table('user_item_names')->insert(['user_id' => $user->id, 'game' => Game::RETAIL, 'item_id' => 100, 'name' => 'My Pork']);
         DB::table('user_item_names')->insert(['user_id' => $user->id, 'game' => Game::FOREVER, 'item_id' => 200, 'name' => 'Forever Fish']);
 
-        $rows = collect(app(ScanService::class)->scan($user))->keyBy('item_id');
+        $rows = collect(app(ScanService::class)->scan($user, Game::RETAIL))->keyBy('item_id');
 
         $this->assertSame('My Pork', $rows[100]['name']);
         $this->assertSame('Arcane Wyrmfish', $rows[200]['name'], 'another game\'s name is not used');

@@ -25,7 +25,7 @@ class ErrorPagesTest extends TestCase
     {
         config(['ledger.ingest.trades_import_per_user_per_hour' => 1]);
         $user = User::factory()->create();
-        $post = fn () => $this->actingAs($user)->post('/trades/import', ['csv_text' => "time,item,qty,cost\n2026-10-12T10:51Z,i:1,1,1\n"]);
+        $post = fn () => $this->actingAs($user)->post('/trades/import', ['game' => 'retail', 'csv_text' => "time,item,qty,cost\n2026-10-12T10:51Z,i:1,1,1\n"]);
 
         $post();
         $post()->assertStatus(429)

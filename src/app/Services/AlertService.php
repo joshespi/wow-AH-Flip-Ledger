@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Mail\PriceAlertsMail;
 use App\Models\User;
 use App\Support\Bulk;
+use App\Support\Game;
 use App\Support\Utc;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -109,7 +110,7 @@ class AlertService
         }
 
         if ($user->alert_profit) {
-            foreach (($portfolio ?? $this->positions->forUser($user))->open() as $p) {
+            foreach (($portfolio ?? $this->positions->forUser($user, Game::RETAIL))->open() as $p) {
                 if ($p->status !== null && $p->floor > 0) {
                     $out['profit:'.$p->itemId] = ['kind' => 'profit', 'item_id' => $p->itemId, 'name' => $p->name, 'on' => $p->status === 'profit', 'floor' => $p->floor, 'target' => (int) ceil($p->breakEven)];
                 }

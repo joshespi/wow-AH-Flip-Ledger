@@ -7,8 +7,8 @@ use App\Support\ItemName;
 use Livewire\Attributes\Locked;
 
 /**
- * Data for `<x-item-picker>`: what the box suggests and the name of an entered id, by the
- * active game's shown names (ItemName::search(), ItemName::resolve() on save).
+ * Data for `<x-item-picker>`: what the box suggests and the name of an entered id, by the shown
+ * names of the page's game (ItemName::search(), ItemName::resolve() on save). Needs LocksGame.
  *
  * The catalog search runs only for the box the user just typed into (updatedPicksItems), and its
  * result is kept by query while some box still holds that text (pruned on dehydrate), so other
@@ -48,8 +48,7 @@ trait PicksItems
         $query = trim($value);
 
         if (ItemName::bareId($query) === null && mb_strlen($query) >= 2 && ! isset($this->pickerSearches[$query])) {
-            $user = auth()->user();
-            $this->pickerSearches[$query] = ItemName::search($user, $user->activeGame(), $query, self::PICKER_LIMIT);
+            $this->pickerSearches[$query] = ItemName::search(auth()->user(), $this->game, $query, self::PICKER_LIMIT);
         }
     }
 
@@ -120,8 +119,7 @@ trait PicksItems
         $missing = array_values(array_diff($ids, array_keys($this->pickerNames)));
 
         if ($missing !== []) {
-            $user = auth()->user();
-            $found = ItemName::forUser($user, $user->activeGame(), $missing);
+            $found = ItemName::forUser(auth()->user(), $this->game, $missing);
 
             foreach ($missing as $id) {
                 $this->pickerNames[$id] = $found[$id] ?? null;

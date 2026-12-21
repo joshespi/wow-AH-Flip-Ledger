@@ -67,6 +67,13 @@ class MoneyTest extends TestCase
         $this->assertSame('-0s 01c', Money::fmt(-1));
     }
 
+    public function test_fmt_or_empty_leaves_a_form_box_blank_for_null(): void
+    {
+        $this->assertSame('', Money::fmtOrEmpty(null));
+        $this->assertSame('5s 03c', Money::fmtOrEmpty(503));
+        $this->assertSame('0s 00c', Money::fmtOrEmpty(0));
+    }
+
     public function test_parts_split_for_colored_display(): void
     {
         $this->assertSame(['sign' => '-', 'g' => 12, 's' => 34, 'c' => 56], Money::parts(-123_456));
