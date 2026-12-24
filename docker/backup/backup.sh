@@ -10,7 +10,7 @@ set -u
 umask 077
 
 OUT=/backups
-KEEP_DAYS="${BACKUP_KEEP_DAYS:-14}"
+KEEP_DAYS="${BACKUP_KEEP_DAYS:-7}"
 HOUR="${BACKUP_HOUR_UTC:-3}"
 
 mkdir -p "$OUT"

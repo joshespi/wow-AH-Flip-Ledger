@@ -86,7 +86,7 @@ The same `docker-compose.yml` serves local and production; only `.env` differs. 
 
 ## Backups
 
-The `backup` service dumps the database (gzip, mode 600) daily at 03:10 UTC, keeps 14 days (`BACKUP_KEEP_DAYS`, `BACKUP_HOUR_UTC`), and writes `backups/LAST_OK`. Copy dumps off the machine; the admin overview shows the last good one.
+The `backup` service dumps the database (gzip, mode 600) daily at 03:10 UTC, keeps 7 days (`BACKUP_KEEP_DAYS`, `BACKUP_HOUR_UTC`), and writes `backups/LAST_OK`. Copy dumps off the machine; the admin overview shows the last good one.
 
 ```bash
 scripts/db-backup.sh                          # take one now

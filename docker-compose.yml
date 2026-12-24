@@ -62,7 +62,7 @@ services:
     depends_on:
       - app
 
-  # Daily gzip dump of the database into ./backups (14 days kept; BACKUP_KEEP_DAYS, BACKUP_HOUR_UTC).
+  # Daily gzip dump of the database into ./backups (7 days kept; BACKUP_KEEP_DAYS, BACKUP_HOUR_UTC).
   # Restore with scripts/db-restore.sh. Copy ./backups off this machine too (see README).
   backup:
     image: mariadb:11.8
@@ -73,7 +73,7 @@ services:
       DB_DATABASE: ${DB_DATABASE}
       DB_USERNAME: ${DB_USERNAME}
       DB_PASSWORD: ${DB_PASSWORD}
-      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-7}
       BACKUP_HOUR_UTC: ${BACKUP_HOUR_UTC:-3}
     volumes:
       - ./backups:/backups
