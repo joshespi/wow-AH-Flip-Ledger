@@ -47,6 +47,7 @@ class User extends Authenticatable implements MustVerifyEmail
         'alert_sell_target' => true,
         'alert_profit' => false,
         'scoreboard_opt_in' => false,
+        'home_markets' => null,
     ];
 
     /**
@@ -69,6 +70,7 @@ class User extends Authenticatable implements MustVerifyEmail
             'alert_sell_target' => 'boolean',
             'alert_profit' => 'boolean',
             'scoreboard_opt_in' => 'boolean',
+            'home_markets' => 'array',
         ];
     }
 

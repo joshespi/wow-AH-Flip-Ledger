@@ -39,8 +39,8 @@ return [
     'bitcoin_address' => env('LEDGER_BITCOIN_ADDRESS'),
 
     'prices' => [
-        // Hourly snapshots of every commodity are kept this long, then only the daily rollup remains.
-        'snapshot_days' => (int) env('LEDGER_SNAPSHOT_DAYS', 30),
+        // Hourly snapshots of every commodity are kept this long (must exceed sold_window_days), then only the daily rollup remains.
+        'snapshot_days' => (int) env('LEDGER_SNAPSHOT_DAYS', 10),
         'daily_days' => 400,
         'fetch_run_days' => 30,
         // Hourly price scans from the addon (Forever, Classic): the stats read 60 d.

@@ -3,8 +3,10 @@
         <x-success>{{ $message }}</x-success>
     @endif
 
+    <x-market-switch :game="$game" />
+
     <x-section :title="__('Scan the market')" width="max-w-none"
-               :description="\App\Support\Game::market($game)->sharedCatalog() ? __('Finds items that look cheap right now compared with their own recent prices, so you can decide what to buy and relist. Pick a ranking, narrow it with the filters if you like, then click an item to see its price history, or Watch it to keep an eye on it.') : __('Compare prices from your :game addon scans. Click an item to see its price history.', ['game' => \App\Support\Game::label($game)])">
+               :description="\App\Support\Game::market($game)->sharedCatalog() ? __('Finds items that look cheap right now compared with their own recent prices, so you can decide what to buy and relist. Pick a ranking, narrow it with the filters if you like, then click an item to see its price history, or Watch it to keep an eye on it.') : __('Compare prices from your :game addon scans of one auction house. Click an item to see its price history.', ['game' => \App\Support\Game::label($game)])">
         <div class="mt-4 flex flex-wrap gap-1" role="group" aria-label="{{ __('Ranking') }}">
             @foreach ($modes as $key => $label)
                 <button type="button" wire:click="$set('mode', '{{ $key }}')" aria-pressed="{{ $activeMode === $key ? 'true' : 'false' }}"
@@ -41,7 +43,7 @@
         @if ($rows === [])
             @if ($days < \App\Support\MarketStats::minDays())
                 <p class="text-sm font-medium text-ink">{{ __('Still collecting price history.') }}</p>
-                <p class="mt-1 text-sm text-ink-secondary">{{ __(':have of :need days collected. Scan compares today\'s price with each item\'s own history, so it starts ranking items once they have :need days of data. Until then, the item pages still show the price chart so far.', ['have' => $days, 'need' => \App\Support\MarketStats::minDays()]) }}</p>
+                <p class="mt-1 text-sm text-ink-secondary">{{ __(':have of :need days collected. Scan compares today\'s price with each item\'s own history, so it starts ranking items once they have :need days of data. Until then, the item pages still show the price chart so far.', ['have' => $days, 'need' => \App\Support\MarketStats::minDays()]) }}@if (\App\Support\Game::market($game)->hasHouses()) {{ __('Each auction house collects its own history.') }}@endif</p>
             @else
                 <p class="empty">{{ __('Nothing matches. Try clearing the filters above, or pick a different ranking.') }}</p>
             @endif

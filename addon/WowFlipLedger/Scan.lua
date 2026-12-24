@@ -23,7 +23,8 @@ local MAX_ROWS = 1000000
 local floor = math.floor
 
 local ahOpen = false
--- nil, or the running scan: api, items so far, and once answered n (rows), t (time), i (next row)
+-- nil, or the running scan: api, house and market (where it started), items so far, and once
+-- answered n (rows), t (time), i (next row)
 local state
 local button
 
@@ -129,12 +130,12 @@ local function storeChunk()
         if not id then break end
         if ns.isCommodity(id) then
             rows[#rows + 1] = it
-            ns.noteSeen(id, s.t, it[2], seen)
+            ns.noteSeen(id, s.t, it[2], seen, s.house)
         else
             s.skipped = s.skipped + 1
         end
     end
-    s.recorded = s.recorded + ns.addPrices(rows, s.t, s.cursor ~= nil)
+    s.recorded = s.recorded + ns.addPrices(rows, s.t, s.cursor ~= nil, s.market)
     if s.cursor then
         C_Timer.After(0, storeStep)
     else
@@ -264,7 +265,7 @@ function ns.startFullScan()
         return false, "This client has no full scan."
     end
 
-    local s = { api = api, items = {}, recorded = 0, skipped = 0 }
+    local s = { api = api, house = ns.house(), market = ns.market(ns.house()), items = {}, recorded = 0, skipped = 0 }
     state = s
 
     local ok = pcall(function()

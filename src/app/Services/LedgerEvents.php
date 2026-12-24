@@ -52,7 +52,7 @@ final class LedgerEvents
      * The user's buys, stock corrections and craft rows, from one query. All items, or just $items.
      *
      * @param  int|list<int>|null  $items
-     * @return array{0: list<array{ts: int, item: int, qty: int, cost: int}>, 1: list<array{ts: int, item: int, qty: int, cost: int, correction: string}>, 2: list<array{ts: int, item: int, qty: int, craft: int, kind: 'in'|'out', recipe: int}>}
+     * @return array{0: list<array{ts: int, item: int, qty: int, cost: int, house: string}>, 1: list<array{ts: int, item: int, qty: int, cost: int, correction: string}>, 2: list<array{ts: int, item: int, qty: int, craft: int, kind: 'in'|'out', recipe: int}>}
      */
     public static function trades(User $user, string $game, int|array|null $items = null, ?int $through = null): array
     {
@@ -63,7 +63,7 @@ final class LedgerEvents
         foreach (DB::table('trades')->ownedBy($user)->inGame($game)->whereIn('side', [Trade::SIDE_BUY, ...Trade::CORRECTIONS, ...Trade::CRAFT_SIDES])
             ->when($items !== null, fn ($q) => $q->whereIn('item_id', (array) $items))
             ->when($through !== null, fn ($q) => $q->where('traded_at', '<=', Utc::sql($through)))
-            ->get(['side', 'item_id', 'traded_at', 'qty', 'cost_copper', 'craft_id', 'recipe_id']) as $r) {
+            ->get(['side', 'item_id', 'traded_at', 'qty', 'cost_copper', 'craft_id', 'recipe_id', 'house']) as $r) {
             // LedgerService reads a correction's cost only as its proceeds.
             $row = ['ts' => Utc::ts($r->traded_at), 'item' => (int) $r->item_id, 'qty' => (int) $r->qty, 'cost' => (int) $r->cost_copper];
 
@@ -73,7 +73,7 @@ final class LedgerEvents
             } elseif ($r->side !== Trade::SIDE_BUY) {
                 $adjustments[] = $row + ['correction' => $r->side];
             } else {
-                $buys[] = $row;
+                $buys[] = $row + ['house' => $r->house];
             }
         }
 
@@ -124,7 +124,7 @@ final class LedgerEvents
      * @param  list<int>  $items
      * @param  SplMinHeap<array{int, int, int, int}>|null  $newest  [ts, item, qty, unit]
      * @param  array<int, int>  $first  item id => first buy timestamp
-     * @return \Generator<int, array{item: int, ts: int, qty: int, unit_price: int}>
+     * @return \Generator<int, array{item: int, ts: int, qty: int, unit_price: int, house: string}>
      */
     public static function sales(User $user, string $game, array $items, ?SplMinHeap $newest = null, array $first = [], ?int $before = null): \Generator
     {
@@ -133,10 +133,11 @@ final class LedgerEvents
             ->whereIn('item_id', $items)
             ->when($before !== null, fn ($query) => $query->where('sold_at', '<', Utc::sql($before)))
             ->orderBy('sold_at')->orderBy('qty')->orderBy('unit_price_copper')->orderBy('item_id')
-            ->select('item_id', 'qty', 'unit_price_copper', 'sold_at')->cursor();
+            ->orderBy('id') // rows alike but for their house replay in one order every time
+            ->select('item_id', 'qty', 'unit_price_copper', 'sold_at', 'house')->cursor();
 
         foreach ($rows as $r) {
-            $sale = ['item' => (int) $r->item_id, 'ts' => Utc::ts($r->sold_at), 'qty' => (int) $r->qty, 'unit_price' => (int) $r->unit_price_copper];
+            $sale = ['item' => (int) $r->item_id, 'ts' => Utc::ts($r->sold_at), 'qty' => (int) $r->qty, 'unit_price' => (int) $r->unit_price_copper, 'house' => $r->house];
 
             if ($newest !== null && isset($first[$sale['item']]) && $sale['ts'] >= $first[$sale['item']]) {
                 $newest->insert([$sale['ts'], $sale['item'], $sale['qty'], $sale['unit_price']]);
@@ -154,13 +155,13 @@ final class LedgerEvents
      * Deposits lost on expired or cancelled auctions of these items.
      *
      * @param  list<int>  $items
-     * @return \Generator<int, array{item: int, ts: int, lost: int, qty: int}>
+     * @return \Generator<int, array{item: int, ts: int, lost: int, qty: int, house: string}>
      */
     public static function deposits(User $user, string $game, array $items): \Generator
     {
         foreach (DB::table('ah_deposits')->ownedBy($user)->inGame($game)->whereIn('item_id', $items)
-            ->select('item_id', 'lost_copper', 'at', 'qty')->cursor() as $r) {
-            yield ['item' => (int) $r->item_id, 'ts' => Utc::ts($r->at), 'lost' => (int) $r->lost_copper, 'qty' => (int) $r->qty];
+            ->select('item_id', 'lost_copper', 'at', 'qty', 'house')->cursor() as $r) {
+            yield ['item' => (int) $r->item_id, 'ts' => Utc::ts($r->at), 'lost' => (int) $r->lost_copper, 'qty' => (int) $r->qty, 'house' => $r->house];
         }
     }
 
@@ -179,13 +180,13 @@ final class LedgerEvents
     /**
      * One item's expiries and cancels (item page only).
      *
-     * @return \Generator<int, array{ts: int, qty: int, kind: 'expired'|'cancelled'}>
+     * @return \Generator<int, array{ts: int, qty: int, kind: 'expired'|'cancelled', house: string}>
      */
     public static function listings(User $user, string $game, int $itemId): \Generator
     {
         foreach (['expired' => 'tsm_expired', 'cancelled' => 'tsm_cancelled'] as $kind => $table) {
-            foreach (DB::table($table)->ownedBy($user)->inGame($game)->where('item_id', $itemId)->select('at', 'qty')->cursor() as $r) {
-                yield ['ts' => Utc::ts($r->at), 'qty' => (int) $r->qty, 'kind' => $kind];
+            foreach (DB::table($table)->ownedBy($user)->inGame($game)->where('item_id', $itemId)->select('at', 'qty', 'house')->cursor() as $r) {
+                yield ['ts' => Utc::ts($r->at), 'qty' => (int) $r->qty, 'kind' => $kind, 'house' => $r->house];
             }
         }
     }

@@ -154,7 +154,7 @@ class LedgerServiceTest extends TestCase
         $this->assertSame(0, $out['inv']);
         $this->assertSame(0, $out['cost']);
         $this->assertSame(15_000 + 35_000, $out['pnl']);
-        $this->assertSame([[300, 15_000, false], [400, 35_000, false]], $seen);
+        $this->assertSame([[300, 15_000, false, ''], [400, 35_000, false, '']], $seen);
     }
 
     public function test_a_write_off_removes_units_at_average_cost_as_a_loss(): void
@@ -265,7 +265,7 @@ class LedgerServiceTest extends TestCase
         $this->assertSame(160, $out[1]['pnl']);
         $this->assertSame(6, $out[1]['inv']);
         $this->assertSame(600, $out[1]['cost'], 'stock and cost are untouched');
-        $this->assertSame([[200, 200, true], [300, -40, false]], $pnl);
+        $this->assertSame([[200, 200, true, ''], [300, -40, false, '']], $pnl);
         $this->assertArrayNotHasKey(2, $out);
     }
 

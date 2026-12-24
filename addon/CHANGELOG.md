@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.7.0
+
+- New: auction houses are tracked on Forever and Classic. Alliance, Horde and the neutral goblin auction house have their own prices, so the addon now notes which one a buy, sale, expired or cancelled auction, lost deposit or price belongs to. Retail is unchanged: it has one auction house.
+- Prices recorded before this version count as an unknown house. Each house collects its own price history from now on.
+- Tooltips show the last price seen at each auction house, and /wfl recorder shows the current house and the records per house (not on Retail).
+- Going back to a 1.6.x addon drops price scans that have not been uploaded yet (upload your file first) and forgets open auctions posted with 1.7.0, so their lost deposits are not booked.
+
 ## 1.6.3
 
 - No addon changes: this release fixes site bugs (item names, TSM spans across accounts, ledger cache, scan stats, trade import) and adds the behavior spec.

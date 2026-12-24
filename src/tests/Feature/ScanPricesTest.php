@@ -15,6 +15,7 @@ use App\Services\PricePruner;
 use App\Services\ScanService;
 use App\Services\ScanStatsService;
 use App\Services\TradesService;
+use App\Support\AuctionMarket;
 use App\Support\Game;
 use App\Support\MarketStats;
 use App\Support\Utc;
@@ -77,7 +78,7 @@ class ScanPricesTest extends TestCase
         ], interface: 16001));
 
         $this->assertSame([[
-            'time' => (string) (self::T + 120), 'item' => '2770', 'floor' => '150', 'quantity' => '100', 'auctions' => '3',
+            'time' => (string) (self::T + 120), 'item' => '2770', 'floor' => '150', 'quantity' => '100', 'auctions' => '3', 'realm' => '', 'house' => '',
         ]], iterator_to_array($data->priceRecords()));
         $this->assertSame(Game::FOREVER, $data->game);
     }
@@ -343,11 +344,11 @@ class ScanPricesTest extends TestCase
         unlink($path);
 
         $lines = array_values(array_filter(explode("\n", str_replace("\r", '', $csv))));
-        $this->assertSame('time,item,item_name,lowest_unit_price_copper,quantity,listings,region,game,scanned_at', $lines[0]);
+        $this->assertSame('time,item,item_name,lowest_unit_price_copper,quantity,listings,region,game,realm,house,scanned_at', $lines[0]);
         $this->assertCount(2, $lines, 'only this user\'s scan');
         // A Forever scan never takes the retail catalog name; this user has no Forever name for it.
         $this->assertSame(['i:2770', '', '150', '40', '2', 'us', 'forever'], array_slice(str_getcsv($lines[1]), 1, 7));
-        $this->assertNotSame('', str_getcsv($lines[1])[8], 'the scan time');
+        $this->assertNotSame('', str_getcsv($lines[1])[10], 'the scan time');
 
         $this->user->delete();
 
@@ -392,12 +393,12 @@ class ScanPricesTest extends TestCase
     {
         $this->addon([], prices: [$this->scan(0, 150), $this->scan(40 * 24, 90, item: self::ITEM + 1)], game: Game::FOREVER);
 
-        [$anchor, $rows] = ScanStatsService::window($this->user, Game::FOREVER, [self::ITEM], 30);
+        [$anchor, $rows] = ScanStatsService::window($this->user, Game::FOREVER, AuctionMarket::unknown(), [self::ITEM], 30);
         $hour = fn (int $t): int => intdiv($t, Utc::HOUR) * Utc::HOUR; // scans are kept per hour
         $this->assertSame($hour(self::T + 120), $anchor);
         $this->assertSame([150], $rows->map(fn ($r) => (int) $r->floor)->all());
 
-        [$anchor] = ScanStatsService::window($this->user, Game::FOREVER, null, 30);
+        [$anchor] = ScanStatsService::window($this->user, Game::FOREVER, AuctionMarket::unknown(), null, 30);
         $this->assertSame($hour(self::T + 40 * Utc::DAY + 120), $anchor);
     }
 

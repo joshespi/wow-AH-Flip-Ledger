@@ -10,16 +10,16 @@ What the app promises about item prices, the numbers derived from them, and the 
 2. A fetch is all or nothing: a failed or partial download changes no prices, and the last good ones stay on screen.
 3. Without Blizzard credentials the price jobs do not run. Run by hand, they answer "Blizzard credentials are not set (BLIZZARD_CLIENT_ID and BLIZZARD_CLIENT_SECRET in .env)." and make no request.
 4. Forever and Classic prices come only from the signed-in user's own addon auction house scans, uploaded with their file. A Retail upload stores no scans.
-5. Scans are kept one per item per hour, per user, game and region. The newest scan of an hour wins, whether in one file or across uploads; an older upload never replaces a newer scan.
+5. Scans are kept one per item per hour, per user, game, region and market (realm and auction house, rule 43). The newest scan of an hour wins, whether in one file or across uploads; an older upload never replaces a newer scan.
 6. A scan row is silently dropped if it is implausible: bad item id, floor or quantity below 1, value over its bound, or a time more than one hour in the future.
 
 ### Floor and derived numbers
 
 7. The floor is the lowest listed unit price and is shown as is, with no history required.
-8. A Retail item with no listing in the latest snapshot has no price. A Forever or Classic item shows its own newest scan's floor, which may be older than the user's latest scan; with no scan in the last 60 days it has no price.
+8. A Retail item with no listing in the latest snapshot has no price. A Forever or Classic item shows the newest scan's floor in the home market, which may be older than that market's latest scan; with no scan there in the 60 days up to it, it has no price.
 9. An item with no price shows a dash, and "no price yet" (positions) or "No price yet." (item page). Its value at floor and unrealized P/L are not made up, and the dashboard says how many items have no price yet.
 10. For Forever and Classic, if no held item has a scan price, the total stock at floor and unrealized P/L are blank, not zero.
-11. Derived numbers appear only once an item has 14 days of data within the last 60. Before that the screens say "collecting data (N/14)".
+11. Derived numbers appear only once an item has 14 days of data within the last 60 (on Forever and Classic, counted per market). Before that the screens say "collecting data (N/14)".
 12. The derived numbers are:
     - **recent**: median floor over the last 24 hours.
     - **typical**: median of the daily median floors over 30 days (over 60 if the item has none in the last 30).
@@ -38,7 +38,7 @@ What the app promises about item prices, the numbers derived from them, and the 
 
 ### Freshness header
 
-20. The header shows "Prices" with the time and age of the data: Blizzard's own snapshot time for Retail, the user's newest scan for Forever and Classic.
+20. The header shows "Prices" with the time and age of the data: Blizzard's own snapshot time for Retail, the newest scan of the home market (which it names when known) for Forever and Classic.
 21. With no data it says "not fetched yet" (Retail) or "none scanned yet: open the auction house in game" (others).
 22. Retail shows "Prices stale" when Blizzard's own snapshot time (else the finish time of the last successful fetch) is more than 3 hours old, so Blizzard publishing nothing new turns it stale too; alert emails and the admin health check use the same rule, and "Price fetch failing" when the latest fetch failed. Scan-based prices are never flagged stale.
 23. The header refreshes every 5 minutes while the tab is visible.
@@ -71,6 +71,14 @@ What the app promises about item prices, the numbers derived from them, and the 
 41. Alerts go out only after a refresh that brought new prices, never on stale ones, and only to verified, non-demo accounts.
 42. Each email links to the items and Settings and offers one-click unsubscribe. The signed link works without signing in: opening it only asks for confirmation, and confirming turns all price alerts off.
 
+### Auction houses (Forever, Classic)
+
+43. Each realm has an Alliance, a Horde and a neutral auction house. A **market** is a realm and one of them, and each has its own prices, history and 14-day gate. Scans with no known realm or house, including all those from before houses were tracked, form an "Unknown (older scans)" market and stay there. Retail has one market.
+44. Screens that show one price per item (Positions, the dashboard, Scan, the item page's tiles, the header and the addon text) use the home market: the one the user chose, else the one scanned most recently.
+45. The home market is chosen per game in Settings, or with the switch on Positions and Scan when there is more than one. "Automatic" goes back to the newest scan. A market that was never scanned is refused with "Pick one of the auction houses you have scanned."
+46. The item page compares every market that has prices for the item in a "By auction house" table (home first) once one of them is a known market, and charts a line for each.
+47. Realm spellings that differ only in case or accents are one market.
+
 ## Invariants
 
 1. A derived number (recent, typical, 60d, sold / day, and anything built on them) is never shown for an item with fewer than `min_days` days of data. Missing data is a dash or a message, never an estimate or zero.
@@ -89,7 +97,7 @@ What the app promises about item prices, the numbers derived from them, and the 
 | History needed for derived numbers (`ledger.prices.min_days`) | 14 days |
 | Retail stale threshold (`ledger.prices.stale_hours`) | 3 hours |
 | Sold / day window | 7 days |
-| Retail hourly snapshots / daily rollups kept | 30 days (`LEDGER_SNAPSHOT_DAYS`) / 400 days |
+| Retail hourly snapshots / daily rollups kept | 10 days (`LEDGER_SNAPSHOT_DAYS`) / 400 days |
 | Scans kept | 90 days |
 | Scan rows read per upload | 200,000 |
 | Item name lookups | 300 per run, every 15 minutes |
@@ -105,7 +113,7 @@ The falling-knife and estimate thresholds are not yet calibrated against real da
 
 - Pooled or shared scans for Forever and Classic.
 - Watchlist, alerts and the sold / day estimate outside Retail (watchlist and alerts: for now).
-- Separate prices per realm or auction house (faction, neutral) for Forever and Classic: for now. Forever's AH is per realm with three houses, so scans from different markets currently mix into one price (PLAN.md Phase 24).
+- Assigning scans from before houses were tracked to a market.
 - Regions other than US, for now.
 - Non-commodity (per-realm) Retail auctions.
 
@@ -115,6 +123,7 @@ The falling-knife and estimate thresholds are not yet calibrated against real da
 - Forever scan events and browse results (unverified in game, PLAN.md Phase 17).
 - Classic scans on a real client, including Classic Era browsing (unverified in game, PLAN.md Phase 17).
 - Full AH scan commodity coverage on Forever and Classic Era (unverified in game, PLAN.md Phase 22).
+- How the addon tells the auction houses apart (unverified in game, PLAN.md Phase 24).
 
 ## Where in the code
 
@@ -122,6 +131,8 @@ The falling-knife and estimate thresholds are not yet calibrated against real da
   - Tests in `../../src/tests/Feature/`: `PriceFetchServiceTest`, `PriceRollupAndStatsTest`, `PriceMediansAndRollupSkipTest`, `PriceCommandsTest`, `ItemNameFetcherTest`, `HealthCheckTest`.
 - Scan prices: `../../src/app/Services/ScanStatsService.php`, `../../src/app/Support/Market/`.
   - Tests: `ScanPricesTest`, `StatsIncrementalEqualityTest`.
+- Markets: `../../src/app/Support/AuctionMarket.php`, `AuctionHouse.php`, `MarketHome.php` (same folder), `../../src/app/Services/HomeMarketService.php`, `ItemMarketsService.php`.
+  - Tests: `AuctionMarketsTest`, `ItemHousesTest`, `HouseScreensTest`.
 - Gating, freshness, names: `../../src/app/Support/MarketStats.php`, `../../src/app/Support/ItemName.php`, `../../src/app/Services/Freshness.php`, `../../src/app/Services/PositionsService.php`.
   - Tests: `MarketStatsTest`, `ItemNameIsolationTest`, `PositionsServiceTest`.
 - Market and Scan pages: `../../src/app/Services/WatchlistService.php`, `ScanService.php`, `FallingKnife.php`; `../../src/app/Livewire/Market.php`, `Scan.php`.

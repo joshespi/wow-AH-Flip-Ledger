@@ -1,8 +1,7 @@
 -- Loads Recorder.lua and Inventory.lua under Lua 5.1 with stubbed WoW APIs and drives them the way
 -- the game would: purchase events, mailbox hooks, container scans. It checks the logic and the
 -- records written; it cannot show what the real client sends. Run with addon/tests/run.sh.
-local ADDON_DIR = assert(arg[1], "usage: lua recorder.lua <addon dir> [fixture out]")
-local FIXTURE = arg[2]
+local ADDON_DIR = assert(arg[1], "usage: lua recorder.lua <addon dir>")
 
 local T = dofile((arg[0]:match("^(.*)[/\]") or ".") .. "/harness.lua")
 local check, eq = T.check, T.eq
@@ -347,7 +346,7 @@ takeItems("Auction expired: W", 950, 10)
 eq(#deposits(), 0, "a lot on another realm is not used")
 function GetNormalizedRealmName() return "Area52" end
 eq(#d.lots, 1, "and stays open")
-eq(select(2, ns.takeLots(950, 10, "Area52", NOW + 41 * DAY)), 0, "a lot past its mail life does not match")
+eq(select(2, ns.takeLots(950, 10, "Area52", "", NOW + 41 * DAY)), 0, "a lot past its mail life does not match")
 
 d.events, d.lots = {}, {}
 
@@ -504,41 +503,6 @@ do
     check(ns2.recorderStatus():find("missing", 1, true) ~= nil, "no auction API is reported, not an error")
     C_AuctionHouse, C_Container, TakeInboxMoney = saved.C_AuctionHouse, saved.C_Container, saved.TakeInboxMoney
     frame.OnEvent = onEvent
-end
-
--- Fixture: the saved variables as WoW writes them, for the server's parser tests ----------------
-
-if FIXTURE then
-    local function dump(v, indent)
-        indent = indent or ""
-        if type(v) == "string" then
-            return string.format("%q", v):gsub("\\\n", "\\n")
-        elseif type(v) ~= "table" then
-            return tostring(v)
-        end
-
-        local out, n = { "{" }, 0
-        local keys = {}
-        for k in pairs(v) do keys[#keys + 1] = k end
-        table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
-
-        local array = #v > 0
-        for _, k in ipairs(keys) do
-            n = n + 1
-            if array then
-                out[#out + 1] = indent .. "\t" .. dump(v[k], indent .. "\t") .. ", -- [" .. n .. "]"
-            else
-                local key = type(k) == "string" and string.format("[%q]", k) or "[" .. k .. "]"
-                out[#out + 1] = indent .. "\t" .. key .. " = " .. dump(v[k], indent .. "\t") .. ","
-            end
-        end
-        out[#out + 1] = indent .. "}"
-        return table.concat(out, "\n")
-    end
-
-    local f = assert(io.open(FIXTURE, "w"))
-    f:write("WowFlipLedgerDB = ", dump(d), "\n")
-    f:close()
 end
 
 -- An empty realm answer falls back to the last good realm; saved records without one are repaired.

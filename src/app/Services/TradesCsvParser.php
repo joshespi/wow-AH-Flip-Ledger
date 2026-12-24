@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\AuctionHouse;
 use App\Support\ItemName;
 use App\Support\Money;
 use DateTimeImmutable;
@@ -10,14 +11,20 @@ use InvalidArgumentException;
 use Throwable;
 
 /**
- * Reads a trades CSV (`time,item,qty,cost,note`). `item` is `i:ID`, a bare item id (digits,
+ * Reads a trades CSV (`time,item,qty,cost,note,house`). `item` is `i:ID`, a bare item id (digits,
  * as in an item box) or an item name that matches exactly one id; `cost` is the lot total in gold text ("2730.82", "2,730g 82s").
+ * `house` is an AuctionHouse code or label in any case, or empty for unknown.
  * Times without an offset are read in the given timezone.
  */
 class TradesCsvParser
 {
-    /** `note` is optional. */
+    /** `note` and `house` are optional. */
     private const REQUIRED = ['time', 'item', 'qty', 'cost'];
+
+    /** AuctionHouse::label() in English: the file's words don't follow the site's language. */
+    private const HOUSES = [
+        'alliance' => AuctionHouse::ALLIANCE, 'horde' => AuctionHouse::HORDE, 'neutral' => AuctionHouse::NEUTRAL, 'unknown' => AuctionHouse::UNKNOWN,
+    ];
 
     /** ISO 8601 date, optional time and optional offset. PHP's own parser would also take "now" or "+1 week". */
     private const ISO_TIME = '/^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?(?:Z|[+-]\d{2}(?::?\d{2})?)?$/D';
@@ -26,7 +33,7 @@ class TradesCsvParser
      * @param  callable(list<string>): array<string, list<int>>  $names  lowercased name => the ids it could mean, given
      *                                                                   the names the file uses (ItemName::candidates())
      * @param  int  $maxRows  refused past this many rows, before the file is held whole
-     * @return list<array{ts: int, item: string, qty: int, cost: int, note: string, line: int}>
+     * @return list<array{ts: int, item: string, qty: int, cost: int, note: string, house: string, line: int}>
      *
      * @throws InvalidArgumentException with the CSV line number in the message
      */
@@ -88,7 +95,7 @@ class TradesCsvParser
     /**
      * @param  array<string, string>  $row
      * @param  array<string, list<int>>  $byName
-     * @return array{ts: int, item: string, qty: int, cost: int, note: string}
+     * @return array{ts: int, item: string, qty: int, cost: int, note: string, house: string}
      */
     private function row(array $row, array $byName, DateTimeZone $tz): array
     {
@@ -130,6 +137,19 @@ class TradesCsvParser
             'qty' => (int) $qty,
             'cost' => Money::parseGold($row['cost'] ?? ''),
             'note' => trim($row['note'] ?? ''),
+            'house' => self::house(trim($row['house'] ?? '')),
         ];
+    }
+
+    private static function house(string $text): string
+    {
+        $code = mb_strtolower($text);
+        $code = self::HOUSES[$code] ?? $code;
+
+        if (AuctionHouse::storable($code)) {
+            return $code;
+        }
+
+        throw new InvalidArgumentException("bad house \"{$text}\" (use Alliance, Horde or Neutral, or leave it empty)");
     }
 }

@@ -31,12 +31,12 @@ final class LedgerTimeline
     /**
      * @param  ?Holding  $h  the item's stock after the event, when the event moved it and counted
      */
-    public function add(string $kind, int $ts, int $order, int $qty, ?int $total, ?int $pnl, bool $tracked, ?Holding $h = null): void
+    public function add(string $kind, int $ts, int $order, int $qty, ?int $total, ?int $pnl, bool $tracked, ?Holding $h = null, string $house = ''): void
     {
         $pnlOnly = $kind === 'deposit' || $kind === 'recipe';
         // A deposit's total is the loss, not a price: no per-unit figure.
         $row = ['ts' => $ts, 'order' => $order, 'kind' => $kind, 'qty' => $qty, 'total' => $total,
-            'unit' => $total === null || $pnlOnly ? null : Money::unit($total, $qty), 'pnl' => $pnl, 'tracked' => $tracked];
+            'unit' => $total === null || $pnlOnly ? null : Money::unit($total, $qty), 'pnl' => $pnl, 'tracked' => $tracked, 'house' => $house];
 
         if ($h !== null) {
             $row['held'] = $h->held;

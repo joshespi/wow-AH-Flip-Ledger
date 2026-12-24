@@ -77,8 +77,8 @@ class RealizedRangesService
     /**
      * Keyed by range; `prev` is null for all time.
      *
-     * @param  list<array{int, int}>  $events  [epoch ts, copper]
-     * @param  list<array{int, int}>|null  $axisEvents  events that decide where all time starts (default: $events), so several series share one axis
+     * @param  list<array{int, int, bool, string}>  $events  [epoch ts, copper, ...]; the rest is not read
+     * @param  list<array{int, int, bool, string}>|null  $axisEvents  events that decide where all time starts (default: $events), so several series share one axis
      * @return array<string, array{pnl: int, prev: ?int, labels: list<string>, pnls: list<int>, cum: list<int>}>
      */
     public function build(User $user, array $events, ?int $now = null, ?array $axisEvents = null): array
@@ -143,7 +143,7 @@ class RealizedRangesService
      * One chart axis, a series per game plus the total. Every game's buckets line up because the
      * total's events decide the axis.
      *
-     * @param  array<string, list<array{int, int}>>  $byGame  game => [epoch ts, copper]
+     * @param  array<string, list<array{int, int, bool, string}>>  $byGame  game => events as in build()
      * @return array<string, array{labels: list<string>, pnl: array<string, int>, cum: array<string, list<int>>}>
      */
     public function buildSplit(User $user, array $byGame, ?int $now = null): array

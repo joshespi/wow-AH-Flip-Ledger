@@ -14,17 +14,23 @@ final class AddonFile
     public const REALM = 'Area52';
 
     /** A buy record: `$total` copper for all `$qty`. */
-    public static function buy(int $t, int $item, int $qty, int $total, string $realm = self::REALM): string
+    public static function buy(int $t, int $item, int $qty, int $total, string $realm = self::REALM, string $house = ''): string
     {
-        return "buy|{$t}|{$realm}|{$item}|{$qty}|{$total}";
+        return "buy|{$t}|{$realm}|{$item}|{$qty}|{$total}".self::house($house);
     }
 
     /** A sale record: `$gross` copper for all `$qty`, before the `$cut` (the AH's 5% by default). */
-    public static function sale(int $t, int $item, int $qty, int $gross, ?int $cut = null, string $realm = self::REALM): string
+    public static function sale(int $t, int $item, int $qty, int $gross, ?int $cut = null, string $realm = self::REALM, string $house = ''): string
     {
         $cut ??= intdiv($gross, 20);
 
-        return "sale|{$t}|{$realm}|{$item}|{$qty}|{$gross}|{$cut}";
+        return "sale|{$t}|{$realm}|{$item}|{$qty}|{$gross}|{$cut}".self::house($house);
+    }
+
+    /** The optional last field of a record: nothing when the house is unknown. */
+    private static function house(string $house): string
+    {
+        return $house === '' ? '' : '|'.$house;
     }
 
     /**
@@ -33,6 +39,9 @@ final class AddonFile
      * @param  list<string>  $unresolved  sales waiting on an item name, "sale|time|realm|name|qty|gross|cut"
      * @param  list<string>  $prices  price scans, "time|item|floor|qty|auctions"
      * @param  list<string>  $gold  daily gold totals, "time|copper"
+     * @param  list<string>  $markets  "realm|house", numbered from 1 by position
+     * @param  array<int|string, array<int, string>>  $buckets  price scans per market: "hour|m" (or a bare hour, the unknown market) => item => "offset|floor|qty|auctions"
+     * @param  bool  $marketsFirst  write `markets` before `prices` (Lua keeps no order)
      * @param  int|null  $interface  the client's interface number the addon stamps (120105 retail, 16001 Forever); null for files from before 0.2.1
      */
     public static function make(
@@ -45,6 +54,9 @@ final class AddonFile
         ?int $interface = null,
         array $prices = [],
         array $gold = [],
+        array $markets = [],
+        array $buckets = [],
+        bool $marketsFirst = true,
     ): string {
         $i = $legacy ? "\t" : '';
         $list = static function (string $key, array $items) use ($i, $legacy): array {
@@ -75,8 +87,29 @@ final class AddonFile
             array_push($out, ...$list('unresolved', $unresolved));
         }
 
-        if ($prices !== []) {
-            array_push($out, ...$list('prices', $prices));
+        if ($markets !== [] && $marketsFirst) {
+            array_push($out, ...$list('markets', $markets));
+        }
+
+        if ($prices !== [] || $buckets !== []) {
+            $lines = $list('prices', $prices);
+            $close = array_pop($lines);
+
+            foreach ($buckets as $key => $rows) {
+                $lines[] = "{$i}{$i}[".(is_int($key) ? $key : "\"{$key}\"").'] = {';
+
+                foreach ($rows as $item => $row) {
+                    $lines[] = "{$i}{$i}{$i}[\"{$item}\"] = \"{$row}\",";
+                }
+
+                $lines[] = "{$i}{$i}},";
+            }
+
+            array_push($out, ...[...$lines, $close]);
+        }
+
+        if ($markets !== [] && ! $marketsFirst) {
+            array_push($out, ...$list('markets', $markets));
         }
 
         if ($gold !== []) {

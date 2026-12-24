@@ -59,6 +59,8 @@
             <p class="mt-2 note">{{ __('Profit is booked when a sale is recorded, net of the AH cut, in your timezone. Weeks start on Monday.') }}</p>
         </div>
 
+        @includeWhen($houses !== [], 'partials.realized-houses')
+
         @include('partials.gold-card')
 
         <div class="card p-4 sm:p-6">

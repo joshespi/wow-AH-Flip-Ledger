@@ -16,11 +16,13 @@ class PositionsController extends Controller
             return redirect()->route('dashboard');
         }
 
-        $portfolio = $positions->forUser($request->user(), $request->user()->activeGame(), events: false);
+        $game = $request->user()->activeGame();
+        $portfolio = $positions->forUser($request->user(), $game, events: false);
         $open = $portfolio->open();
         $showClosed = $request->boolean('closed');
 
         return view('positions.index', [
+            'game' => $game,
             'portfolio' => $portfolio,
             'showClosed' => $showClosed,
             'rows' => $showClosed ? $portfolio->positions : $open,

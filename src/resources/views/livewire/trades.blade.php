@@ -20,6 +20,16 @@
             </x-field>
             <x-field class="lg:col-span-2" id="time" :label="__('When (:tz)', ['tz' => $user->timezone])" type="datetime-local" wire:model="time" />
             <x-field id="note" :label="__('Note')" maxlength="{{ \App\Support\Bounds::MAX_NOTE }}" wire:model="note" />
+            @if ($houses)
+                <div>
+                    <x-input-label for="house" :value="__('Auction house')" />
+                    <select id="house" wire:model="house" class="mt-1 block w-full field text-sm">
+                        @foreach ([\App\Support\AuctionHouse::UNKNOWN, ...\App\Support\AuctionHouse::HOUSES] as $h)
+                            <option value="{{ $h }}">{{ \App\Support\AuctionHouse::label($h) }}</option>
+                        @endforeach
+                    </select>
+                </div>
+            @endif
 
             <div class="sm:col-span-2 lg:col-span-7 flex items-center gap-3">
                 <x-primary-button type="submit" wire:loading.attr="disabled" wire:target="save">{{ $editing ? __('Save changes') : __('Add buy') }}</x-primary-button>
@@ -66,6 +76,7 @@
                         <th scope="col" class="num">{{ __('Qty') }}</th>
                         <th scope="col" class="num">{{ __('Total') }}</th>
                         <th scope="col" class="num">{{ __('Per unit') }}</th>
+                        @if ($houses)<th scope="col">{{ __('House') }}</th>@endif
                         <th scope="col">{{ __('Note') }}</th>
                         <th scope="col"><span class="sr-only">{{ __('Actions') }}</span></th>
                     </tr>
@@ -90,6 +101,11 @@
                                 @endif
                                 <td @if ($proceeds === null) colspan="2" @endif class="text-end note">{{ \App\Models\Trade::correctionLabel($t->side) }}</td>
                             @endif
+                            @if ($houses && $buy)
+                                <x-house-cell :house="$t->house" />
+                            @elseif ($houses)
+                                <td></td>
+                            @endif
                             <td class="text-ink-secondary">{{ $t->note }}</td>
                             <td class="whitespace-nowrap text-end">
                                 @if ($t->side === \App\Models\Trade::SIDE_CRAFTIN)
@@ -111,7 +127,7 @@
                         </tr>
                         @if ($t->side === \App\Models\Trade::SIDE_CRAFTIN && $repeatingCraft === (int) $t->craft_id)
                             <tr wire:key="repeat-{{ $t->craft_id }}">
-                                <td colspan="7">
+                                <td colspan="{{ $houses ? 8 : 7 }}">
                                     <form wire:submit="saveRepeatCraft" class="flex flex-wrap items-end gap-3">
                                         <label>{{ __('Additional units') }}
                                             <input type="number" min="1" max="{{ \App\Support\Bounds::MAX_QTY }}" required wire:model="repeatQty" class="mt-1 block w-28 field text-sm">

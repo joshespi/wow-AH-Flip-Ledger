@@ -5,6 +5,8 @@ namespace App\Support\Market;
 use App\Models\FetchRun;
 use App\Models\User;
 use App\Services\Freshness;
+use App\Support\AuctionMarket;
+use App\Support\MarketScope;
 use App\Support\Utc;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -12,7 +14,7 @@ use Illuminate\Support\Facades\DB;
 /** Retail: Blizzard's commodity feed (item_stats, price_daily, fetch_runs) and the shared catalog. */
 final class BlizzardMarket implements MarketSource
 {
-    public function statsQuery(User $user): Builder
+    public function statsQuery(User $user, AuctionMarket|MarketScope|null $market = null): Builder
     {
         return DB::table('item_stats as s')->where('s.region', $user->region);
     }
@@ -32,7 +34,7 @@ final class BlizzardMarket implements MarketSource
     }
 
     /** Anchored at the item's newest day held, not the clock. */
-    public function itemDaily(User $user, int $itemId, int $days): array
+    public function itemDaily(User $user, int $itemId, int $days, AuctionMarket $market): array
     {
         $region = $user->region;
         $newest = DB::table('price_daily')->where('region', $region)->where('item_id', $itemId)->max('day');
@@ -52,7 +54,7 @@ final class BlizzardMarket implements MarketSource
     }
 
     /** Anchored at the region's newest day held. */
-    public function sparklines(User $user, array $ids, int $days): array
+    public function sparklines(User $user, array $ids, int $days, AuctionMarket $market): array
     {
         $region = $user->region;
         $newest = DB::table('price_daily')->where('region', $region)->max('day');
@@ -85,5 +87,10 @@ final class BlizzardMarket implements MarketSource
     public function hasVolume(): bool
     {
         return true;
+    }
+
+    public function hasHouses(): bool
+    {
+        return false;
     }
 }

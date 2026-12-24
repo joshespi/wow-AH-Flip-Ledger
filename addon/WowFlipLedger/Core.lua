@@ -132,6 +132,57 @@ function ns.interface()
     return tonumber(toc)
 end
 
+-- Auction houses --------------------------------------------------------------------------------
+-- Forever and Classic have three per realm; a market is realm + house. "" is an unknown house, and
+-- the only one on Retail. The codes are the site's too (Support\AuctionHouse).
+
+ns.HOUSES = { a = "Alliance", h = "Horde", n = "Neutral" }
+ns.HOUSE_ORDER = { "a", "h", "n", "" }
+
+-- Every client but Retail (six-digit interface numbers) has separate houses.
+function ns.hasHouses()
+    local toc = ns.interface()
+    return toc ~= nil and toc < 100000
+end
+
+local FACTION_HOUSE = { Alliance = "a", Horde = "h", Neutral = "n" }
+
+-- Zones of Booty Bay, Gadgetzan and Everlook: the towns have no map of their own, and no other
+-- auction house stands in these zones. Unverified in game.
+local GOBLIN_ZONES = {
+    [1434] = true, [1446] = true, [1452] = true, -- Classic map ids: Stranglethorn, Tanaris, Winterspring
+    [210] = true, [71] = true, [83] = true, -- the same zones where a client uses the retail map ids
+}
+
+local house, visited = "", ""
+
+-- What a goblin auctioneer answers to UnitFactionGroup is unverified, so the zone wins over it.
+-- No answer is unknown, never a guess: a stored record's house is not corrected later.
+local function readHouse()
+    if not ns.hasHouses() then
+        return ""
+    end
+    local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+    if map and GOBLIN_ZONES[map] then
+        return "n"
+    end
+    if not UnitFactionGroup then
+        return ""
+    end
+    return FACTION_HOUSE[UnitFactionGroup("npc") or ""] or ""
+end
+
+-- The open auction house's code, "" when none is open or it is unknown.
+function ns.house()
+    return house
+end
+
+-- The house search and browse results came from: the last one opened, as results can arrive just
+-- after it closed.
+function ns.resultsHouse()
+    return visited
+end
+
 -- Import string ---------------------------------------------------------------------------------
 -- Made by the site's AddonImportString; keep the two in step.
 
@@ -184,16 +235,19 @@ local function num(s)
 end
 
 -- The record log, decoded once ---------------------------------------------------------------
--- d.events rows (`kind|time|realm|item|qty|a|b`) as parallel arrays, shared by ns.merge and
--- ns.history. The log only grows at its end (ns.addEvent); a trim replaces the table, so a new
--- table, or one shorter than what was decoded, is decoded again in full and bumps `gen`.
--- `seq` is each row's record number (ns.seqAt), 0 when unknown.
-local log = { events = nil, gen = 0, n = 0, kind = {}, t = {}, id = {}, qty = {}, a = {}, b = {}, seq = {} }
+-- d.events rows (`kind|time|realm|item|qty|a|b`, then the house when known) as parallel arrays,
+-- shared by ns.merge and ns.history. The log only grows at its end (ns.addEvent); a trim replaces
+-- the table, so a new table, or one shorter than what was decoded, is decoded again in full and
+-- bumps `gen`. `seq` is each row's record number (ns.seqAt), 0 when unknown.
+local log = { events = nil, gen = 0, n = 0, kind = {}, t = {}, id = {}, qty = {}, a = {}, b = {}, house = {}, seq = {} }
+
+-- The house's field, one past the kind's own.
+local HOUSE_FIELD = { expired = 6, cancelled = 6, buy = 7, deposit = 7, sale = 8 }
 
 -- Drops the decoded rows when a trim replaced d.events, so the old log is not kept until next use.
 function ns.forgetDecoded()
     log.events, log.n = nil, 0
-    log.kind, log.t, log.id, log.qty, log.a, log.b, log.seq = {}, {}, {}, {}, {}, {}, {}
+    log.kind, log.t, log.id, log.qty, log.a, log.b, log.house, log.seq = {}, {}, {}, {}, {}, {}, {}, {}
 end
 
 -- Record numbers, kept beside the log so no record changes shape (the site and 1.2.0 read them):
@@ -218,8 +272,8 @@ end
 
 function ns.decoded(events)
     if log.events ~= events or log.n > #events then
-        log.events, log.gen, log.n = events, log.gen + 1, 0
-        log.kind, log.t, log.id, log.qty, log.a, log.b, log.seq = {}, {}, {}, {}, {}, {}, {}
+        ns.forgetDecoded()
+        log.events, log.gen = events, log.gen + 1
     end
     local d = WowFlipLedgerDB
     -- ns.seqAt, worked out once for the whole loop.
@@ -229,6 +283,8 @@ function ns.decoded(events)
         local e = split(events[i], "|")
         log.kind[i], log.t[i], log.id[i] = e[1], num(e[2]), num(e[4])
         log.qty[i], log.a[i], log.b[i] = num(e[5]) or 0, num(e[6]) or 0, num(e[7]) or 0
+        local h = e[HOUSE_FIELD[e[1]]]
+        log.house[i] = ns.HOUSES[h] and h or ""
         log.seq[i] = (numbered and i > legacy) and base + i or 0
     end
     log.n = #events
@@ -838,12 +894,9 @@ end
 -- AH seen, last sold, sold and bought averages, expiries; appended to lines through add.
 local function historyLines(id, add)
     local now = time()
-    local seenAt, seen
-    if ns.lastSeen then
-        seenAt, seen = ns.lastSeen(id)
-    end
-    if seen then
-        add("AH seen", ns.money(seen) .. " (" .. ns.ageText(math.max(0, now - seenAt)) .. ")")
+    for _, e in ipairs(ns.seenByHouse and ns.seenByHouse(id) or {}) do
+        local label = ns.HOUSES[e.house]
+        add(label and ("AH seen (" .. label .. ")") or "AH seen", ns.money(e.lowest) .. " (" .. ns.ageText(math.max(0, now - e.t)) .. ")")
     end
 
     local s = ns.history(id)
@@ -1014,4 +1067,13 @@ frame:SetScript("OnEvent", function(self, event, ...)
     if fn then
         fn(self, ...)
     end
+end)
+
+-- Registered before every other file's handlers, so they all see the new house.
+ns.on("AUCTION_HOUSE_SHOW", function()
+    house = readHouse()
+    visited = house
+end)
+ns.on("AUCTION_HOUSE_CLOSED", function()
+    house = ""
 end)

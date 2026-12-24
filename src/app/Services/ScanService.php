@@ -4,8 +4,10 @@ namespace App\Services;
 
 use App\Models\Trade;
 use App\Models\User;
+use App\Support\AuctionMarket;
 use App\Support\Game;
 use App\Support\ItemName;
+use App\Support\MarketHome;
 use App\Support\MarketStats;
 use App\Support\Money;
 use Illuminate\Support\Facades\DB;
@@ -31,7 +33,9 @@ class ScanService
         $net = Money::NET;
         $watchable = WatchlistService::supports($game);
 
-        $query = MarketStats::query($user, $game)
+        $market = MarketHome::for($user, $game);
+
+        $query = MarketStats::query($user, $game, $market)
             ->select('s.item_id', 's.floor', 's.recent', 's.typical', 's.sold_per_day_est', 's.days_of_data')
             ->where('s.days_of_data', '>=', MarketStats::minDays())
             ->where('s.typical', '>', 0)->where('s.floor', '>', 0)
@@ -72,7 +76,7 @@ class ScanService
                 ];
             })->all();
 
-        $spark = $this->sparklines(array_column($rows, 'item_id'), $user, $game);
+        $spark = $this->sparklines(array_column($rows, 'item_id'), $user, $game, $market);
 
         return array_map(fn (array $r) => $r + ['spark' => $spark[$r['item_id']] ?? []], $rows);
     }
@@ -128,8 +132,8 @@ class ScanService
      * @param  list<int>  $ids
      * @return array<int, list<int>>
      */
-    private function sparklines(array $ids, User $user, string $game): array
+    private function sparklines(array $ids, User $user, string $game, AuctionMarket $market): array
     {
-        return $ids === [] ? [] : Game::market($game)->sparklines($user, $ids, self::SPARK_DAYS);
+        return $ids === [] ? [] : Game::market($game)->sparklines($user, $ids, self::SPARK_DAYS, $market);
     }
 }

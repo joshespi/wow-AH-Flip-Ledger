@@ -5,7 +5,9 @@ namespace App\Services;
 use App\Models\Recipe;
 use App\Models\Trade;
 use App\Models\User;
+use App\Support\AuctionHouse;
 use App\Support\Bounds;
+use App\Support\Game;
 use App\Support\ItemName;
 use App\Support\Money;
 use App\Support\Sql;
@@ -38,7 +40,7 @@ class TradesService
         return ItemName::joinUser(
             DB::table('trades')
                 ->ownedBy($user, 'trades.user_id')->inGame($game, 'trades.game')
-                ->select('trades.id', 'trades.item_id', 'trades.traded_at', 'trades.qty', 'trades.cost_copper', 'trades.note', 'trades.source', 'trades.side', 'trades.craft_id'),
+                ->select('trades.id', 'trades.item_id', 'trades.traded_at', 'trades.qty', 'trades.cost_copper', 'trades.note', 'trades.source', 'trades.side', 'trades.craft_id', 'trades.house'),
             $user, $game, 'trades.item_id')
             ->when($q !== '', fn ($query) => $query->where(fn ($w) => $w->whereRaw(Sql::likeSql(ItemName::nameSql($game)), [Sql::like($q)])
                 ->when($id !== null && Bounds::validItemId($id), fn ($w) => $w->orWhere('trades.item_id', $id))))
@@ -61,12 +63,16 @@ class TradesService
         return ItemName::resolve($user, $game, $text);
     }
 
-    /** @throws InvalidArgumentException */
-    public function add(User $user, int $itemId, int $qty, int $cost, int $ts, ?string $note, string $game, string $source = Trade::SOURCE_MANUAL, ?string $tsmRef = null): Trade
+    /**
+     * @param  string  $house  the auction house it was bought from (AuctionHouse code; UNKNOWN when not said)
+     *
+     * @throws InvalidArgumentException
+     */
+    public function add(User $user, int $itemId, int $qty, int $cost, int $ts, ?string $note, string $game, string $source = Trade::SOURCE_MANUAL, ?string $tsmRef = null, string $house = AuctionHouse::UNKNOWN): Trade
     {
         $user->assertWritable();
 
-        return $this->create($user, Trade::SIDE_BUY, $itemId, $qty, $cost, $ts, $note, $source, $tsmRef, $game);
+        return $this->create($user, Trade::SIDE_BUY, $itemId, $qty, $cost, $ts, $note, $source, $tsmRef, $game, house: self::house($house, $game));
     }
 
     /**
@@ -471,15 +477,17 @@ class TradesService
      * A vendored buy's vendor sale follows it (item, qty, time; same price each), so it never
      * sells stock the buy no longer brings in.
      *
+     * @param  string|null  $house  an AuctionHouse code, UNKNOWN to clear it; null keeps the stored one
+     *
      * @throws InvalidArgumentException
      */
-    public function update(User $user, int $id, int $itemId, int $qty, int $cost, int $ts, ?string $note): Trade
+    public function update(User $user, int $id, int $itemId, int $qty, int $cost, int $ts, ?string $note, ?string $house = null): Trade
     {
         $user->assertWritable();
 
         $attributes = $this->attributes($itemId, $qty, $cost, $ts, $note);
 
-        return DB::transaction(function () use ($user, $id, $attributes, $itemId, $qty, $ts) {
+        return DB::transaction(function () use ($user, $id, $attributes, $itemId, $qty, $ts, $house) {
             $this->lockStock($user);
             $trade = Trade::ownedBy($user)->findOrFail($id);
 
@@ -489,6 +497,10 @@ class TradesService
 
             if ($trade->craft_id !== null) {
                 throw new InvalidArgumentException('This belongs to a craft. Delete the whole craft.');
+            }
+
+            if ($house !== null) {
+                $attributes['house'] = self::house($house, $trade->game);
             }
 
             // Fewer units, a later time or another item can leave a later craft short.
@@ -602,7 +614,7 @@ class TradesService
     }
 
     /** @throws InvalidArgumentException */
-    private function create(User $user, string $side, int $itemId, int $qty, int $cost, int $ts, ?string $note, string $source, ?string $tsmRef, string $game, ?int $craftId = null): Trade
+    private function create(User $user, string $side, int $itemId, int $qty, int $cost, int $ts, ?string $note, string $source, ?string $tsmRef, string $game, ?int $craftId = null, string $house = AuctionHouse::UNKNOWN): Trade
     {
         return Trade::create($this->attributes($itemId, $qty, $cost, $ts, $note) + [
             'craft_id' => $craftId,
@@ -611,7 +623,22 @@ class TradesService
             'game' => $game,
             'side' => $side,
             'source' => $source,
+            'house' => $house,
         ]);
+    }
+
+    /**
+     * A house as stored: always UNKNOWN in a game without houses.
+     *
+     * @throws InvalidArgumentException
+     */
+    private static function house(string $house, string $game): string
+    {
+        if (! AuctionHouse::storable($house)) {
+            throw new InvalidArgumentException('Pick Alliance, Horde or Neutral, or leave the auction house unknown.');
+        }
+
+        return Game::market($game)->hasHouses() ? $house : AuctionHouse::UNKNOWN;
     }
 
     /**

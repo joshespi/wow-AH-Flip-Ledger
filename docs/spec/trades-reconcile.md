@@ -6,7 +6,7 @@ What the app must do when a user records what they bought, crafted, learned or l
 
 ### Trades
 
-1. A buy has an item, a quantity, a lot total cost (not per unit), a time and an optional note. Gold reads as `2730.82` or `2,730g 82s`, and the time is read in the user's timezone.
+1. A buy has an item, a quantity, a lot total cost (not per unit), a time, an optional note and, on Forever and Classic, an optional auction house (Alliance, Horde or Neutral; unknown by default). Gold reads as `2730.82` or `2,730g 82s`, and the time is read in the user's timezone.
 2. While the quantity and cost are typed, the form shows the per-unit price.
 3. The list shows the current game's trades (buys, corrections and craft rows), newest first, 25 per page. Buys can be edited and deleted; craft rows are changed only as a whole craft.
 4. The filter matches the shown item name. It also matches by item id only when the text is a bare id (`242639` or `i:242639`), so "Tier 3" does not match item 3.
@@ -21,14 +21,14 @@ What the app must do when a user records what they bought, crafted, learned or l
 
 ### CSV import/export
 
-13. Import takes a file or pasted text with a header row holding `time,item,qty,cost` and optionally `note`, in any order. A template can be downloaded and imports cleanly.
-14. `time` is ISO 8601, read in the user's timezone when it has no offset. `item` is `i:ID` or a name that matches exactly one item; a bare number is read as an item id. `cost` is the lot total in gold.
+13. Import takes a file or pasted text with a header row holding `time,item,qty,cost` and optionally `note` and `house`, in any order. A template can be downloaded and imports cleanly.
+14. `time` is ISO 8601, read in the user's timezone when it has no offset. `item` is `i:ID` or a name that matches exactly one item; a bare number is read as an item id. `cost` is the lot total in gold. `house` is `a`, `h`, `n` or Alliance, Horde, Neutral, Unknown (any case), or empty; anything else is refused with `line N: bad house "..." (...)`, and naming a house for Retail with `... has no separate auction houses, leave house empty`.
 15. Import is all or nothing. Row errors name the CSV line (the header is line 1), for example `line 4: "X" matches 2 items, use i:ID`, `line 4: bad qty "..."`, `line 4: bad time "..." (...)`, `line 4: Not a gold amount.` or `line 4: quantity must be between 1 and 10,000,000.`
 16. A header missing a column or repeating one is refused as a `line 1:` error. Pet items are refused with `only items (i:ID) can be traded`.
-17. Importing the same file again adds nothing, and the page reports how many buys were new and how many were already imported. Rows are the same when time, item, quantity and cost match (not the note); identical lines in one file are separate buys.
+17. Importing the same file again adds nothing, and the page reports how many buys were new and how many were already imported. Rows are the same when time, item, quantity and cost match (not the note or house); identical lines in one file are separate buys.
 18. The duplicate check covers all of the game's buys, however they were entered (hand, paste, reconcile, import), except craft vendor buys; re-importing the export adds nothing. With n matching buys stored, a file's first n identical rows are duplicates. Two identical buys in the same second can't be told apart.
 19. Submitting nothing shows `Choose a CSV file or paste its contents.` After an error, pasted text up to 64 KB is kept in the box.
-20. Export downloads the active game's buys, oldest first, in the import format. Craft vendor buys and corrections are left out.
+20. Export downloads the active game's buys, oldest first, in the import format (`time,item,qty,cost,note,house`). Craft vendor buys and corrections are left out.
 21. Exported text that a spreadsheet would read as a formula is prefixed with `'`.
 
 ### Crafts and recipes
@@ -61,7 +61,7 @@ What the app must do when a user records what they bought, crafted, learned or l
 41. Pending suggestions are listed newest first, at most 200 at a time. A suggestion is hidden when a recorded buy of the same item and quantity is within 10 minutes of it.
 42. A CSV-imported buy also hides suggestions of that item within 10 minutes whose unit price is within 10%, whatever the quantity.
 43. A suggestion whose quantity is exactly twice a nearby buy's is flagged "Likely double count".
-44. Accept adds a buy with the suggested values; Edit lets the user correct quantity, cost and time first.
+44. Accept adds a buy with the suggested values, including the auction house the upload recorded (shown in the list on Forever and Classic); Edit lets the user correct quantity, cost and time first.
 45. Vendored adds the buy and sells all of it to a vendor at the buy's time, as one action; the price difference is realized P/L. The price box starts from the user's last vendor price for the item, else Blizzard's sell price. A missing or too large price is refused.
 46. Ignore removes a suggestion for good; a re-upload does not bring it back. When a TSM upload replaces an ignored addon suggestion, the TSM copy stays ignored.
 47. Rows can be accepted, vendored or ignored in bulk, or all except likely doubles. Rows that cannot be handled are skipped, and the message says how many were skipped.

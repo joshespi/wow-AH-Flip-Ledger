@@ -20,6 +20,9 @@
 
         <span>
             <span class="font-medium text-ink-label">{{ __('Prices') }}</span>
+            @if ($f->marketLabel() !== null)
+                <span>{{ $f->marketLabel() }}</span>
+            @endif
             @if ($f->pricesAt === null)
                 <span>{{ $f->scans ? __('none scanned yet: open the auction house in game') : __('not fetched yet') }}</span>
             @else

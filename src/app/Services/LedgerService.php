@@ -105,7 +105,7 @@ class LedgerService
         $corrections = [];
         $tl = $in->timeline;
         $focus = $tl?->item;
-        // Timeline item only: seq (the event's last tuple field) => [kind, tracked, units a deposit row shows].
+        // Timeline item only: the event's timeline seq => [kind, tracked, units a deposit row shows].
         $meta = [];
         $note = static function (int|string $item, string $kind, bool $tracked, int $qty = 0) use ($focus, &$meta): int {
             if ($focus === null || $item !== $focus) {
@@ -124,7 +124,7 @@ class LedgerService
                 continue;
             }
 
-            $flat[] = [$t['ts'], self::BUY, $t['qty'], $t['cost'], 0, $t['item'], $note($t['item'], 'buy', true)];
+            $flat[] = [$t['ts'], self::BUY, $t['qty'], $t['cost'], 0, $t['item'], $note($t['item'], 'buy', true), $t['house'] ?? ''];
             $first[$t['item']] = min($first[$t['item']] ?? PHP_INT_MAX, $t['ts']);
         }
 
@@ -144,7 +144,7 @@ class LedgerService
             }
 
             if ($counts || $c['item'] === $focus) {
-                $flat[] = [$c['ts'], $c['kind'] === 'in' ? self::CRAFT_IN : self::CRAFT_OUT, $c['qty'], 0, $c['craft'], $c['item'], $note($c['item'], $kind, $counts)];
+                $flat[] = [$c['ts'], $c['kind'] === 'in' ? self::CRAFT_IN : self::CRAFT_OUT, $c['qty'], 0, $c['craft'], $c['item'], $note($c['item'], $kind, $counts), ''];
             }
         }
 
@@ -152,7 +152,7 @@ class LedgerService
             $counts = isset($first[$t['item']]) && $t['ts'] >= $first[$t['item']];
 
             if ($counts || $t['item'] === $focus) {
-                $flat[] = [$t['ts'], self::CORRECTION + Trade::correctionRank($t['correction']), $t['qty'], Trade::proceeds($t['correction'], $t['cost']) ?? 0, 0, $t['item'], $note($t['item'], $t['correction'], $counts)];
+                $flat[] = [$t['ts'], self::CORRECTION + Trade::correctionRank($t['correction']), $t['qty'], Trade::proceeds($t['correction'], $t['cost']) ?? 0, 0, $t['item'], $note($t['item'], $t['correction'], $counts), ''];
             }
         }
 
@@ -160,7 +160,7 @@ class LedgerService
             $counts = $d['lost'] > 0 && isset($first[$d['item']]) && $d['ts'] >= $first[$d['item']];
 
             if ($counts || $d['item'] === $focus) {
-                $flat[] = [$d['ts'], self::DEPOSIT, 0, $d['lost'], 0, $d['item'], $note($d['item'], 'deposit', $counts, $d['qty'] ?? 0)];
+                $flat[] = [$d['ts'], self::DEPOSIT, 0, $d['lost'], 0, $d['item'], $note($d['item'], 'deposit', $counts, $d['qty'] ?? 0), $d['house'] ?? ''];
             }
         }
 
@@ -170,13 +170,13 @@ class LedgerService
             $counts = isset($first[$r['item']]);
 
             if ($counts || $r['item'] === $focus) {
-                $flat[] = [$r['ts'], self::DEPOSIT, 0, $r['cost'], 1, $r['item'], $note($r['item'], 'recipe', $counts)];
+                $flat[] = [$r['ts'], self::DEPOSIT, 0, $r['cost'], 1, $r['item'], $note($r['item'], 'recipe', $counts), ''];
             }
         }
 
         if ($focus !== null) {
             foreach ($in->listings as $l) {
-                $flat[] = [$l['ts'], self::EXPIRY, $l['qty'], 0, 0, $focus, $note($focus, $l['kind'], true)];
+                $flat[] = [$l['ts'], self::EXPIRY, $l['qty'], 0, 0, $focus, $note($focus, $l['kind'], true), $l['house'] ?? ''];
             }
         }
 
@@ -186,7 +186,7 @@ class LedgerService
                 $counts = $s['qty'] > 0 && isset($first[$k]) && $s['ts'] >= $first[$k];
 
                 if ($counts || $k === $focus) {
-                    yield [$s['ts'], self::SALE, $s['qty'], $s['qty'] * $s['unit_price'], 0, $k, $note($k, 'sale', $counts)];
+                    yield [$s['ts'], self::SALE, $s['qty'], $s['qty'] * $s['unit_price'], 0, $k, $note($k, 'sale', $counts), $s['house'] ?? ''];
                 }
             }
         })();
@@ -238,7 +238,7 @@ class LedgerService
     }
 
     /**
-     * @param  iterable<array<int, mixed>>  $events  sorted [ts, order, qty, total copper (a sale's net, a correction's proceeds, a deposit's loss), craft id (1 for a recipe), item, timeline seq]
+     * @param  iterable<array<int, mixed>>  $events  sorted [ts, order, qty, total copper (a sale's net, a correction's proceeds, a deposit's loss), craft id (1 for a recipe), item, timeline seq, auction house (last, so it only orders rows alike in all else)]
      * @param  array<int|string, int>  $first  item => first buy, in the order the output lists them
      * @param  array<int, int>  $recipeOf  craft id => recipe id
      * @param  array<int, array<int|string, int>>  $shortages
@@ -291,7 +291,7 @@ class LedgerService
             }
         };
 
-        foreach ($events as [$ts, $side, $q, $c, $craft, $k, $seq]) {
+        foreach ($events as [$ts, $side, $q, $c, $craft, $k, $seq, $house]) {
             [$kind, $tracked, $shown] = $seq > 0 ? $meta[$seq] : ['', true, 0];
 
             if (! $tracked || $side === self::EXPIRY) {
@@ -301,7 +301,7 @@ class LedgerService
                     $side >= self::CORRECTION && $side < self::DEPOSIT => Trade::proceeds($kind, $c),
                     default => $c,
                 };
-                $tl->add($kind, $ts, $side, $side === self::DEPOSIT ? $shown : $q, $total, null, $side === self::EXPIRY);
+                $tl->add($kind, $ts, $side, $side === self::DEPOSIT ? $shown : $q, $total, null, $side === self::EXPIRY, house: $house);
 
                 continue;
             }
@@ -353,15 +353,15 @@ class LedgerService
 
             $a['pnl'] += $pnl ?? 0;
 
-            // A deposit or recipe always is; a sale or correction only when it moved P/L. Third: is it a sale.
+            // A deposit or recipe always is; a sale or correction only when it moved P/L. Third: is it a sale. Fourth: its house.
             if ($collect && ($side === self::DEPOSIT || $pnl)) {
-                $pnlEvents[] = [$ts, $pnl, $side === self::SALE];
+                $pnlEvents[] = [$ts, $pnl, $side === self::SALE, $house];
             }
 
             unset($a);
 
             if ($seq > 0) {
-                $tl->add($kind, $ts, $side, $side === self::DEPOSIT ? $shown : $q, $total, $pnl, true, $moved ? $h : null);
+                $tl->add($kind, $ts, $side, $side === self::DEPOSIT ? $shown : $q, $total, $pnl, true, $moved ? $h : null, $house);
             }
         }
 

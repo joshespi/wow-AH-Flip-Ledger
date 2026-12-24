@@ -11,7 +11,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class TradesController extends Controller
 {
-    /** The user's buys in the import format (`time,item,qty,cost,note`), oldest first. */
+    /** The user's buys in the import format (`time,item,qty,cost,note,house`), oldest first. */
     public function export(Request $request): StreamedResponse
     {
         $user = $request->user();

@@ -108,6 +108,20 @@ final class Game
     }
 
     /**
+     * The nth auction house line (from 0) drawn beside the home market's on a price chart: a Chart.js
+     * point shape and dash, no hue of its own. 20 combinations before one repeats.
+     *
+     * @return array{shape: string, dash: list<int>}
+     */
+    public static function marketLine(int $n): array
+    {
+        $shapes = ['rect', 'rectRot', 'star', 'crossRot', 'cross'];
+        $dashes = [[8, 3], [2, 2], [8, 3, 2, 3], [12, 6]];
+
+        return ['shape' => $shapes[$n % count($shapes)], 'dash' => $dashes[$n % count($dashes)]];
+    }
+
+    /**
      * Where the game's market data comes from: Blizzard's feed and the shared catalog (Retail), or
      * the user's own addon scans and names (the others).
      */

@@ -271,6 +271,33 @@ class PriceRollupAndStatsTest extends TestCase
         $this->assertSame(1, DB::table('fetch_runs')->count());
     }
 
+    public function test_prune_keeps_the_boundary_day_whole(): void
+    {
+        config(['ledger.prices.snapshot_days' => 10]);
+        $this->snap(Utc::day(Utc::daysAgo(11)).' 23:00:00', 7, 100);
+        $this->snap(Utc::dayStart(Utc::daysAgo(10)), 7, 200);
+        $this->snap(Utc::day(Utc::daysAgo(10)).' 23:59:59', 7, 300);
+
+        $this->assertSame(1, app(PricePruner::class)->prune()['snapshots']);
+        $this->assertSame(2, DB::table('price_snapshots')->count());
+    }
+
+    public function test_prune_deletes_every_region_and_day_that_is_due(): void
+    {
+        config(['ledger.prices.snapshot_days' => 10]);
+
+        foreach (['us', 'eu'] as $region) {
+            foreach ([12, 11, 9] as $days) {
+                $this->snap(Utc::dayStart(Utc::daysAgo($days)), 7, 100, region: $region);
+                $this->snap(Utc::day(Utc::daysAgo($days)).' 23:59:59', 7, 200, region: $region);
+            }
+        }
+
+        $this->assertSame(8, app(PricePruner::class)->prune()['snapshots']);
+        $this->assertSame(['eu' => 2, 'us' => 2], DB::table('price_snapshots')->selectRaw('region, count(*) as n')->groupBy('region')->orderBy('region')->pluck('n', 'region')->map(fn ($n) => (int) $n)->all());
+        $this->assertSame(4, DB::table('price_daily')->count(), 'each pruned day of each region is rolled up first');
+    }
+
     public function test_prune_with_nothing_old_changes_nothing(): void
     {
         $this->snap(Utc::sql(time() - 3600), 7, 100);

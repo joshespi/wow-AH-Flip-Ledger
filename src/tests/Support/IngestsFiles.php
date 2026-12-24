@@ -24,11 +24,11 @@ trait IngestsFiles
      * @param  list<string>  $events
      * @param  list<string>  $inv
      */
-    protected function addon(array $events, array $inv = [], ?int $last = null, string $game = Game::RETAIL, array $prices = [], array $gold = []): Upload
+    protected function addon(array $events, array $inv = [], ?int $last = null, string $game = Game::RETAIL, array $prices = [], array $gold = [], array $markets = [], array $buckets = []): Upload
     {
         return app(IngestService::class)->ingest(
             $this->user,
-            AddonFile::make($events, $inv, last: $last ?? self::T + 10 * self::DAY, prices: $prices, gold: $gold),
+            AddonFile::make($events, $inv, last: $last ?? self::T + 10 * self::DAY, prices: $prices, gold: $gold, markets: $markets, buckets: $buckets),
             self::T + 10 * self::DAY,
             game: $game,
         );

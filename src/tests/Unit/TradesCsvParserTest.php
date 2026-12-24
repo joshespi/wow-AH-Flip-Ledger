@@ -23,7 +23,7 @@ class TradesCsvParserTest extends TestCase
     {
         $trades = $this->parse("time,item,qty,cost,note\n2026-10-12T10:51-06:00,i:1,625,\"2,730g 82s\",x\n2026-10-12T10:51-06:00,practically pork,5,1.5,y\n");
 
-        $this->assertSame(['ts' => 1_791_823_860, 'item' => 'i:1', 'qty' => 625, 'cost' => 27_308_200, 'note' => 'x', 'line' => 2], $trades[0]);
+        $this->assertSame(['ts' => 1_791_823_860, 'item' => 'i:1', 'qty' => 625, 'cost' => 27_308_200, 'note' => 'x', 'house' => '', 'line' => 2], $trades[0]);
         $this->assertSame(['item' => 'i:1', 'qty' => 5, 'cost' => 15_000, 'note' => 'y'], ['item' => $trades[1]['item'], 'qty' => $trades[1]['qty'], 'cost' => $trades[1]['cost'], 'note' => $trades[1]['note']]);
     }
 
@@ -69,6 +69,18 @@ class TradesCsvParserTest extends TestCase
         $trades = $this->parse(" Cost ,QTY, Item ,TIME\n5,3,i:1,2026-10-12T10:51Z\n");
 
         $this->assertSame(['item' => 'i:1', 'qty' => 3, 'cost' => 50_000, 'note' => ''], array_intersect_key($trades[0], array_flip(['item', 'qty', 'cost', 'note'])));
+    }
+
+    public function test_house_is_optional_and_reads_codes_and_labels_in_any_case(): void
+    {
+        $house = fn (string $h) => $this->parse("time,item,qty,cost,note,house\n2026-10-12T10:51Z,i:1,1,5,,{$h}\n")[0]['house'];
+
+        foreach (['a' => 'a', 'H' => 'h', ' neutral ' => 'n', 'ALLIANCE' => 'a', 'Horde' => 'h', '' => '', 'Unknown' => ''] as $text => $code) {
+            $this->assertSame($code, $house($text), $text);
+        }
+
+        $this->expectExceptionMessage('line 2: bad house "goblin"');
+        $house('goblin');
     }
 
     public function test_a_missing_or_absent_header_is_refused_by_name_on_line_one(): void

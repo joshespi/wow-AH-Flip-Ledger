@@ -61,10 +61,10 @@ class PositionsService
     }
 
     /**
-     * forUser()'s realizedEvents ([ts, pnl] per sale or write-off) without the market join,
+     * forUser()'s realizedEvents ([ts, pnl, is a sale, house]) without the market join,
      * inventory and rows: the same ledger replay, nothing else.
      *
-     * @return list<array{0: int, 1: int}>
+     * @return list<array{0: int, 1: int, 2: bool, 3: string}>
      */
     public function realizedEvents(User $user, string $game): array
     {
@@ -77,7 +77,7 @@ class PositionsService
      * newest buys and ledger-counted sales for recent activity; null without a buy. Cached until
      * the user's next write (LedgerCache), as arrays only so the cache never unserializes an object.
      *
-     * @return ?array{result: array<string, mixed>, buys: list<array{ts: int, item: int, qty: int, cost: int}>, sales: list<array{0: int, 1: int, 2: int, 3: int}>}
+     * @return ?array{result: array<string, mixed>, buys: list<array{ts: int, item: int, qty: int, cost: int, house: string}>, sales: list<array{0: int, 1: int, 2: int, 3: int}>}
      */
     private function replay(User $user, string $game, bool $events): ?array
     {
@@ -114,7 +114,7 @@ class PositionsService
         return $replay;
     }
 
-    /** @return list<array{ts: int, item: int, qty: int, cost: int}> the input's buys, corrections left out */
+    /** @return list<array{ts: int, item: int, qty: int, cost: int, house: string}> the input's buys, corrections left out */
     private static function buys(LedgerInput $input): array
     {
         return array_values(array_filter($input->trades, fn (array $t): bool => ! isset($t['correction'])));

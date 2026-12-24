@@ -24,7 +24,7 @@ use ZipArchive;
 class DataExportService
 {
     /** The trades import format's columns. */
-    public const TRADE_COLUMNS = ['time', 'item', 'qty', 'cost', 'note'];
+    public const TRADE_COLUMNS = ['time', 'item', 'qty', 'cost', 'note', 'house'];
 
     /**
      * A buy as the trades import format's columns, so an export loads straight back in.
@@ -33,12 +33,20 @@ class DataExportService
      */
     public static function tradeFields(User $user, object $t): array
     {
-        return [self::iso($user, $t->traded_at), 'i:'.(int) $t->item_id, $t->qty, Money::fmt($t->cost_copper), $t->note];
+        return [self::iso($user, $t->traded_at), 'i:'.(int) $t->item_id, $t->qty, Money::fmt($t->cost_copper), $t->note, $t->house];
     }
 
     private static function iso(User $user, mixed $utc): string
     {
         return $utc === null ? '' : $user->local($utc)->format('Y-m-d\TH:i:sP');
+    }
+
+    /** The chosen home markets as "game=realm|house" pairs, comma-separated; empty when all are automatic. */
+    private static function homeMarkets(User $user): string
+    {
+        $homes = $user->home_markets ?? [];
+
+        return implode(',', array_map(fn (string $game, string $market) => "{$game}={$market}", array_keys($homes), $homes));
     }
 
     /**
@@ -61,7 +69,7 @@ class DataExportService
             $sources = [
                 'trades.csv' => [
                     [...self::TRADE_COLUMNS, 'item_name', 'source', 'game'],
-                    $this->named($user, 'trades', 'traded_at', ['traded_at', 'item_id', 'qty', 'cost_copper', 'note', 'source', 'game'])
+                    $this->named($user, 'trades', 'traded_at', ['traded_at', 'item_id', 'qty', 'cost_copper', 'note', 'house', 'source', 'game'])
                         ->where('trades.side', Trade::SIDE_BUY)->whereNull('trades.craft_id')->cursor(),
                     fn ($r) => [...self::tradeFields($user, $r), $r->item_name, $r->source, $r->game],
                 ],
@@ -85,23 +93,25 @@ class DataExportService
                     fn ($r) => [$r->id, $iso($r->bought_at), $r->name, 'i:'.$r->item_id, $r->item_name, $r->cost_copper, $r->note, $r->game],
                 ],
                 'sales.csv' => [
-                    ['time', 'item', 'item_name', 'qty', 'unit_price_after_cut_copper', 'realm', 'source', 'game'],
-                    $this->named($user, 'tsm_sales', 'sold_at', ['sold_at', 'item_id', 'qty', 'unit_price_copper', 'realm', 'source', 'game'])->cursor(),
-                    fn ($r) => [$iso($r->sold_at), 'i:'.$r->item_id, $r->item_name, $r->qty, $r->unit_price_copper, $r->realm, $r->source, $r->game],
+                    ['time', 'item', 'item_name', 'qty', 'unit_price_after_cut_copper', 'realm', 'house', 'source', 'game'],
+                    $this->named($user, 'tsm_sales', 'sold_at', ['sold_at', 'item_id', 'qty', 'unit_price_copper', 'realm', 'house', 'source', 'game'])->cursor(),
+                    fn ($r) => [$iso($r->sold_at), 'i:'.$r->item_id, $r->item_name, $r->qty, $r->unit_price_copper, $r->realm, $r->house, $r->source, $r->game],
                 ],
                 'expired.csv' => $this->listing($user, 'tsm_expired', $iso),
                 'cancelled.csv' => $this->listing($user, 'tsm_cancelled', $iso),
                 'deposits.csv' => [
-                    ['time', 'item', 'item_name', 'qty', 'deposit_lost_copper', 'realm', 'game'],
-                    $this->named($user, 'ah_deposits', 'at', ['at', 'item_id', 'qty', 'lost_copper', 'realm', 'game'])->cursor(),
-                    fn ($r) => [$iso($r->at), 'i:'.$r->item_id, $r->item_name, $r->qty, $r->lost_copper, $r->realm, $r->game],
+                    ['time', 'item', 'item_name', 'qty', 'deposit_lost_copper', 'realm', 'house', 'game'],
+                    $this->named($user, 'ah_deposits', 'at', ['at', 'item_id', 'qty', 'lost_copper', 'realm', 'house', 'game'])->cursor(),
+                    fn ($r) => [$iso($r->at), 'i:'.$r->item_id, $r->item_name, $r->qty, $r->lost_copper, $r->realm, $r->house, $r->game],
                 ],
                 'price_scans.csv' => [
-                    ['time', 'item', 'item_name', 'lowest_unit_price_copper', 'quantity', 'listings', 'region', 'game', 'scanned_at'],
+                    ['time', 'item', 'item_name', 'lowest_unit_price_copper', 'quantity', 'listings', 'region', 'game', 'realm', 'house', 'scanned_at'],
                     $this->withNames(DB::table('scan_prices')->select('scan_prices.taken_at', 'scan_prices.item_id', 'scan_prices.floor',
-                        'scan_prices.quantity', 'scan_prices.num_auctions', 'scan_prices.region', 'scan_prices.game', 'scan_prices.scanned_at'), $user, 'scan_prices')
-                        ->ownedBy($user, 'scan_prices.user_id')->orderBy('scan_prices.taken_at')->orderBy('scan_prices.item_id')->cursor(),
-                    fn ($r) => [$iso($r->taken_at), 'i:'.$r->item_id, $r->item_name, $r->floor, $r->quantity, $r->num_auctions, $r->region, $r->game, $iso($r->scanned_at)],
+                        'scan_prices.quantity', 'scan_prices.num_auctions', 'scan_prices.region', 'scan_prices.game',
+                        'scan_prices.realm', 'scan_prices.house', 'scan_prices.scanned_at'), $user, 'scan_prices')
+                        ->ownedBy($user, 'scan_prices.user_id')->orderBy('scan_prices.taken_at')->orderBy('scan_prices.item_id')
+                        ->orderBy('scan_prices.realm')->orderBy('scan_prices.house')->cursor(),
+                    fn ($r) => [$iso($r->taken_at), 'i:'.$r->item_id, $r->item_name, $r->floor, $r->quantity, $r->num_auctions, $r->region, $r->game, $r->realm, $r->house, $iso($r->scanned_at)],
                 ],
                 'gold.csv' => [
                     ['day', 'gold_copper', 'saved_at', 'game'],
@@ -114,9 +124,9 @@ class DataExportService
                     fn ($r) => ['i:'.$r->item_id, $r->name, $r->game],
                 ],
                 'buy_suggestions.csv' => [
-                    ['time', 'item', 'item_name', 'qty', 'cost_copper', 'status', 'realm', 'game'],
-                    $this->named($user, 'tsm_buy_candidates', 'at', ['at', 'item_id', 'qty', 'cost_copper', 'status', 'realm', 'game'])->cursor(),
-                    fn ($r) => [$iso($r->at), 'i:'.$r->item_id, $r->item_name, $r->qty, $r->cost_copper, $r->status, $r->realm, $r->game],
+                    ['time', 'item', 'item_name', 'qty', 'cost_copper', 'status', 'realm', 'house', 'game'],
+                    $this->named($user, 'tsm_buy_candidates', 'at', ['at', 'item_id', 'qty', 'cost_copper', 'status', 'realm', 'house', 'game'])->cursor(),
+                    fn ($r) => [$iso($r->at), 'i:'.$r->item_id, $r->item_name, $r->qty, $r->cost_copper, $r->status, $r->realm, $r->house, $r->game],
                 ],
                 'watchlist.csv' => [
                     ['item', 'item_name', 'group', 'target_buy_copper', 'target_sell_copper', 'notes'],
@@ -140,6 +150,7 @@ class DataExportService
                         ['name', $user->name], ['email', $user->email], ['timezone', $user->timezone], ['region', $user->region],
                         ['email_verified', $iso($user->email_verified_at)],
                         ['enabled_games', $user->enabled_games], ['game_view', $user->game_view], ['default_game', $user->default_game],
+                        ['home_markets', self::homeMarkets($user)],
                         ['target_margin_pct', $user->target_margin_pct], ['market_share_pct', $user->market_share_pct],
                         ['stale_minutes', $user->stale_minutes], ['created', $iso($user->created_at)],
                         ['alerts_enabled', $user->alerts_enabled ? 1 : 0], ['alert_buy_target', $user->alert_buy_target ? 1 : 0],
@@ -210,9 +221,9 @@ class DataExportService
     private function listing(User $user, string $table, callable $iso): array
     {
         return [
-            ['time', 'item', 'item_name', 'qty', 'realm', 'game'],
-            $this->named($user, $table, 'at', ['at', 'item_id', 'qty', 'realm', 'game'])->cursor(),
-            fn ($r) => [$iso($r->at), 'i:'.$r->item_id, $r->item_name, $r->qty, $r->realm, $r->game],
+            ['time', 'item', 'item_name', 'qty', 'realm', 'house', 'game'],
+            $this->named($user, $table, 'at', ['at', 'item_id', 'qty', 'realm', 'house', 'game'])->cursor(),
+            fn ($r) => [$iso($r->at), 'i:'.$r->item_id, $r->item_name, $r->qty, $r->realm, $r->house, $r->game],
         ];
     }
 
@@ -223,7 +234,7 @@ class DataExportService
         return <<<TXT
             WoW Flip Ledger data export
 
-            trades.csv           Your buys, in the trades import format (time,item,qty,cost,note);
+            trades.csv           Your buys, in the trades import format (time,item,qty,cost,note,house);
                                  the extra columns are ignored on import. cost is the lot total.
                                  The import loads into the game you have selected, so split
                                  the file by its game column first if you play more than one.
@@ -253,8 +264,10 @@ class DataExportService
             uploads.csv          Your upload history. client_version and wow_account are set only on
                                  uploads from the old companion uploader; manual uploads leave them blank.
             account.csv          Your account settings: name, email, timezone, region, enabled games,
-                                 game view, default game, margin and stale settings, price alert
-                                 settings, whether you are on the public scoreboard and your nickname.
+                                 game view, default game, home markets (the auction house you chose
+                                 per game, as game=realm|house; a game left on automatic is not
+                                 listed), margin and stale settings, price alert settings, whether you
+                                 are on the public scoreboard and your nickname.
                                  Passwords are never exported.
             scoreboard.csv       Your computed scoreboard figures per game and period (kept only while
                                  you are opted in; copper).
@@ -264,6 +277,9 @@ class DataExportService
             learned name for Forever and Classic (blank when none), the shared catalog for Retail.
             Every file but watchlist.csv, alert_states.csv, account.csv and activity_days.csv has a game column
             (retail, forever or classic): each game is a separate ledger.
+            Forever and Classic have three auction houses per realm: house is a (Alliance), h (Horde)
+            or n (Neutral), and empty when unknown (older records, TradeSkillMaster rows, Retail).
+            price_scans.csv holds every realm and auction house.
             Times are ISO 8601 in your account timezone. 1 gold = 10,000 copper.
             Text starting with = + - or @ is prefixed with an apostrophe so spreadsheets
             do not run it as a formula.

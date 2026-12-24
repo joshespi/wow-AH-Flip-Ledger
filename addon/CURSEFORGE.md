@@ -20,7 +20,7 @@ It saves this in a file in your WoW folder when you log out or `/reload`. Addons
 
 **Commands:** `/wfl` panel, `/wfl import`, `/wfl status`, `/wfl recorder` (what has been recorded), `/wfl support` (copy Discord and donation links).
 
-**Privacy:** the file holds item ids, quantities, prices, times and your realm. It has no character names (characters are an anonymous hash), and the site never stores the raw file.
+**Privacy:** the file holds item ids, quantities, prices, times, your realm and which of its auction houses you used. It has no character names (characters are an anonymous hash), and the site never stores the raw file.
 
 Site and help: https://wowledger.joshespi.com
 

@@ -38,7 +38,7 @@ Every refusal below is shown to the user and recorded in the history as a failed
 
 ### What gets stored
 
-19. An upload stores auction sales, expired and cancelled auctions, auction buys (as suggestions), inventory counts and item names. An addon file also adds lost deposits, daily gold totals and, for Forever and Classic, price scans. Item names are kept per user and game for every game, Retail included. The upload page's "only ... are stored" line lists all of these.
+19. An upload stores auction sales, expired and cancelled auctions, auction buys (as suggestions), inventory counts and item names. An addon file also adds lost deposits, daily gold totals and, for Forever and Classic, price scans. Item names are kept per user and game for every game, Retail included. The upload page's "only ... are stored" line lists all of these. On Forever and Classic, sales, expiries, cancels, buy suggestions, lost deposits and price scans also carry the auction house (Alliance, Horde or neutral) when the addon recorded it, else unknown; TSM rows are always unknown.
 20. Uploaded buys never become trades on their own; they wait as pending suggestions for Reconcile (see trades-reconcile.md). Vendor purchases in a TSM file are ignored.
 21. An addon sale is stored at its price after the auction house cut.
 22. A row with an implausible item, quantity, price, time or missing realm is skipped; the rest of the file is still imported.
@@ -46,7 +46,7 @@ Every refusal below is shown to the user and recorded in the history as a failed
 24. Inventory is the latest snapshot only. A file older than the stored snapshot does not replace it, and a file with no inventory does not wipe it.
 25. A TSM file replaces the whole inventory of its game. An addon file updates only the items it lists and removes items an earlier addon file counted that it no longer lists.
 26. The addon's snapshot is dated by its last save. A TSM file is dated by the file's modified time; if that is missing or more than a day in the future, it cannot replace an existing snapshot.
-27. Addon price scans (Forever, Classic) keep one price per item per hour, the newest scan winning. Retail files store no scans.
+27. Addon price scans (Forever, Classic) keep one price per market (realm and auction house), item and hour, the newest scan winning. Scans with no known realm or house are kept in one unknown market. Retail files store no scans.
 28. Gold is kept as one total per UTC day per game, the newest sample winning, so an older file cannot overwrite a newer total.
 
 ### Undoing an upload
@@ -60,7 +60,7 @@ Every refusal below is shown to the user and recorded in the history as a failed
 
 ## Invariants
 
-1. Uploading the same file or the same history again adds no rows. Two truly identical records in one file are both kept.
+1. Uploading the same file or the same history again adds no rows. Two truly identical records in one file are both kept. The auction house is not part of a record's identity: sending it again with a house adds nothing and leaves the stored row as it was.
 2. The same record uploaded to two games is kept separately in each.
 3. TSM wins where it has data: per user and game, addon sales, expiries, cancels and buys inside the time span TSM uploads cover are not stored.
 4. A TSM upload that widens that span removes addon rows now inside it. A buy the user had ignored stays ignored on TSM's matching record (same item and quantity, within 10 minutes).

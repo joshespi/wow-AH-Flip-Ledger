@@ -8,6 +8,7 @@ use App\Livewire\Concerns\ReportsErrors;
 use App\Models\Trade;
 use App\Services\TradesService;
 use App\Support\Bounds;
+use App\Support\Game;
 use App\Support\Money;
 use Illuminate\View\View;
 use Livewire\Attributes\Computed;
@@ -41,6 +42,9 @@ class Trades extends Component
     public string $time = '';
 
     public string $note = '';
+
+    /** AuctionHouse code, '' for unknown; only shown for games with houses. */
+    public string $house = '';
 
     public string $pasted = '';
 
@@ -89,11 +93,11 @@ class Trades extends Component
             $ts = $user->parseInputTime($this->time);
 
             if ($this->editing === null) {
-                $trades->add($user, $itemId, $qty, $cost, $ts, $this->note, game: $this->writeGame());
+                $trades->add($user, $itemId, $qty, $cost, $ts, $this->note, game: $this->writeGame(), house: $this->house);
                 $this->message = __('Buy added.');
             } else {
                 $this->writeRowGame(Trade::ownedBy($user)->whereKey($this->editing));
-                $trades->update($user, $this->editing, $itemId, $qty, $cost, $ts, $this->note);
+                $trades->update($user, $this->editing, $itemId, $qty, $cost, $ts, $this->note, $this->house);
                 $this->message = __('Buy updated.');
             }
         });
@@ -115,6 +119,7 @@ class Trades extends Component
         $this->cost = Money::fmt($t->cost_copper);
         $this->time = auth()->user()->inputTime($t->traded_at);
         $this->note = (string) $t->note;
+        $this->house = $t->house;
     }
 
     public function cancel(): void
@@ -245,13 +250,13 @@ class Trades extends Component
             $rows = $query->paginate(self::PER_PAGE);
         }
 
-        return view('livewire.trades', ['rows' => $rows, 'user' => auth()->user()]);
+        return view('livewire.trades', ['rows' => $rows, 'user' => auth()->user(), 'houses' => Game::market($this->game)->hasHouses()]);
     }
 
     private function resetForm(): void
     {
         $this->resetErrorBag();
-        $this->reset('editing', 'item', 'qty', 'cost', 'note');
+        $this->reset('editing', 'item', 'qty', 'cost', 'note', 'house');
         $this->time = auth()->user()->inputTime();
     }
 }

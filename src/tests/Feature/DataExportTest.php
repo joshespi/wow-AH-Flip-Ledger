@@ -144,6 +144,46 @@ class DataExportTest extends TestCase
         $this->assertSame(['forever', 'retail'], collect($this->rows($files['sales.csv']))->pluck('game')->unique()->sort()->values()->all());
     }
 
+    public function test_auction_houses_and_home_markets_are_exported(): void
+    {
+        $user = $this->utcUser();
+        $user->forceFill(['enabled_games' => 'retail,forever', 'home_markets' => [Game::FOREVER => 'Area52|h', Game::CLASSIC => 'Dalaran|a']])->save();
+        $at = time() - 3600;
+        $this->seedBuy($user, 1, 1, 100, $at, Game::FOREVER, ['house' => 'h']);
+        $this->seedSale($user, 1, 1, 5, $at, Game::FOREVER, house: 'a');
+        $this->seedExpired($user, 1, $at, Game::FOREVER, house: 'n');
+        $this->seedDeposit($user, 1, 7, $at, Game::FOREVER, 'h');
+        $this->seedCandidate($user, 1, 1, 100, $at, extra: ['game' => Game::FOREVER, 'house' => 'a']);
+        DB::table('tsm_cancelled')->insert(['user_id' => $user->id, 'game' => Game::FOREVER, 'realm' => 'R', 'item_id' => 1,
+            'qty' => 1, 'at' => '2026-12-01 10:00:00', 'dedupe_key' => sha1('cancel'), 'house' => 'h']);
+
+        // Two markets in the same hour.
+        foreach ([['h', 200], ['a', 300]] as [$house, $floor]) {
+            DB::table('scan_prices')->insert(['user_id' => $user->id, 'region' => $user->region, 'game' => Game::FOREVER,
+                'realm' => 'Area52', 'house' => $house, 'item_id' => 1, 'taken_at' => '2026-12-01 10:00:00',
+                'scanned_at' => '2026-12-01 10:05:00', 'floor' => $floor, 'quantity' => 1, 'num_auctions' => 1]);
+        }
+
+        $files = $this->unzip(app(DataExportService::class)->build($user));
+
+        foreach (['trades.csv' => 'h', 'sales.csv' => 'a', 'expired.csv' => 'n', 'cancelled.csv' => 'h', 'deposits.csv' => 'h', 'buy_suggestions.csv' => 'a'] as $file => $house) {
+            $this->assertSame([$house], array_column($this->rows($files[$file]), 'house'), $file);
+        }
+
+        $this->assertSame(
+            [['Area52', 'a', '300'], ['Area52', 'h', '200']],
+            array_map(fn (array $r) => [$r['realm'], $r['house'], $r['lowest_unit_price_copper']], $this->rows($files['price_scans.csv'])),
+        );
+        $account = array_column($this->rows($files['account.csv']), 'value', 'field');
+        $this->assertSame('forever=Area52|h,classic=Dalaran|a', $account['home_markets']);
+        $this->assertStringContainsString('h (Horde)', $files['README.txt']);
+        $this->assertStringContainsString('home markets', $files['README.txt']);
+
+        $trades = $this->actingAs($user)->withSession(['game_view' => Game::FOREVER])->get('/trades/export')->assertOk()->streamedContent();
+        $this->assertSame('time,item,qty,cost,note,house', strtok($trades, "\n"));
+        $this->assertSame('h', $this->rows($trades)[0]['house']);
+    }
+
     public function test_names_follow_the_rows_game(): void
     {
         $this->seedItem(500, 'Retail Name');

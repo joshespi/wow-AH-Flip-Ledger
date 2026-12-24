@@ -70,6 +70,24 @@
                 <x-input-error class="mt-2" :messages="$errors->get('default_game')" />
             </div>
 
+            @foreach ($user->enabledGames() as $game)
+                @continue(! \App\Support\Game::market($game)->hasHouses())
+                @php($markets = \App\Support\MarketHome::options($user, $game))
+                <div>
+                    @if ($markets === [])
+                        <p class="text-sm font-medium text-ink-label">{{ __(':game home auction house', ['game' => \App\Support\Game::label($game)]) }}</p>
+                        <p class="mt-1 note">{{ __('Scan an auction house in game and upload first, then pick it here.') }}</p>
+                    @else
+                        <x-input-label for="home-{{ $game }}" :value="__(':game home auction house', ['game' => \App\Support\Game::label($game)])" />
+                        <select id="home-{{ $game }}" name="home_markets[{{ $game }}]" class="mt-1 block w-full field">
+                            <x-market-options :markets="$markets" :selected="old('home_markets.'.$game, \App\Support\MarketHome::stored($user, $game)?->key())" />
+                        </select>
+                        <p class="mt-1 note">{{ __('Prices across the site come from this auction house.') }}</p>
+                    @endif
+                    <x-input-error class="mt-2" :messages="$errors->get('home_markets.'.$game)" />
+                </div>
+            @endforeach
+
             @foreach ($numbers as $name => [$label, $hint])
                 @php([, $min, $max, $step] = $limits[$name])
                 <x-field :id="$name" :label="$label" type="number" :name="$name" :step="$step" :min="$min" :max="$max" :value="old($name, $user->{$name})" :error="$errors->get($name)">

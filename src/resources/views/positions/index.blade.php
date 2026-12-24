@@ -8,7 +8,10 @@
             @endif
     </x-slot>
 
+    <x-market-switch :game="$game" />
+
     @php
+        $houses = \App\Support\Game::market($game)->hasHouses();
         $cut = \App\Support\Money::AH_CUT;
         $below = config('ledger.positions.below_ratio');
         $above = config('ledger.positions.above_ratio');
@@ -19,7 +22,7 @@
             [__('Avg cost'), 'num', __('Weighted average cost of what you still hold.')],
             [__('Break-even'), 'num', __('Average cost / :net: the sell price that covers the :cut% AH cut.', ['net' => 1 - $cut, 'cut' => $cut * 100])],
             [__('Target sell'), 'num', __('Average cost with your :margin% target margin and the AH cut (change it in Settings).', ['margin' => $user->target_margin_pct])],
-            [__('Floor'), 'num', __('Lowest unit price on the auction house: the last Blizzard snapshot (Retail) or your last in-game scan (Forever, Classic).')],
+            [__('Floor'), 'num', $houses ? __('Lowest unit price in your last in-game scan of your home auction house.') : __('Lowest unit price on the auction house: the last Blizzard snapshot.')],
             [__('vs break-even'), 'num', __('Floor relative to break-even.')],
             [__('Recent'), 'num', __('Estimate: median floor over the last 24 hours.')],
             [__('Typical'), 'num', __('Estimate: median of daily median floors over 30 days.')],
@@ -94,7 +97,11 @@
             </x-table>
 
             <p class="mt-4 note">
-                {{ __('Floor, cost and profit are exact. Recent, typical, 60-day average, sold per day and what is built on them are our own estimates from hourly snapshots of the Blizzard auction house, and appear once an item has :days days of history.', ['days' => \App\Support\MarketStats::minDays()]) }}
+                @if ($houses)
+                    {{ __('Cost and profit are exact, and the floor is from your last scan. Recent, typical, 60-day average and what is built on them are our own estimates from your scans of this auction house, and appear once an item has :days days of history there.', ['days' => \App\Support\MarketStats::minDays()]) }}
+                @else
+                    {{ __('Floor, cost and profit are exact. Recent, typical, 60-day average, sold per day and what is built on them are our own estimates from hourly snapshots of the Blizzard auction house, and appear once an item has :days days of history.', ['days' => \App\Support\MarketStats::minDays()]) }}
+                @endif
                 {{ __('Click a column heading to sort.') }}
             </p>
         </div>

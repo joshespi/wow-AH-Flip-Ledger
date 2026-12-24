@@ -1,18 +1,18 @@
 <x-public-layout :title="__('Privacy')">
     <article class="legal">
         <h1 class="page-title">{{ __('Privacy') }}</h1>
-        <p class="text-sm text-ink-secondary">Last updated 28 November 2026</p>
+        <p class="text-sm text-ink-secondary">Last updated 23 December 2026</p>
 
         <p>This explains what {{ config('app.name') }} stores about you, why, and how to get it out or have it deleted.</p>
 
         <h2>What we store</h2>
         <ul class="list-disc ps-5 space-y-2">
-            <li><strong>Account:</strong> your name, email address and a hash of your password (never the password), plus your settings: timezone, region, target margin, market share and the stale-data warning time.</li>
-            <li><strong>From the addon's record or your TradeSkillMaster data:</strong> your auction sales, expired and cancelled auctions (with the deposit lost on each, when the addon recorded it), your auction buys (kept only as suggestions) and your inventory counts: item, quantity, price, time and realm. <strong>Buyer and seller names are not stored.</strong> The addon's file also holds a hashed label per character and the item names it has learned. The label is not stored. See below for how we use item names. The site reads the uploaded file in memory and then discards it; the file is not kept.</li>
-            <li><strong>Price scans (Forever, Classic):</strong> the auction house prices the addon saw when you opened the auction house: item, lowest price, quantity, number of listings and the hour, with your region and game. They price your own positions only and are never shown to anyone else. Kept {{ config('ledger.prices.scan_days') }} days.</li>
+            <li><strong>Account:</strong> your name, email address and a hash of your password (never the password), plus your settings: timezone, region, target margin, market share, the stale-data warning time and any home auction house you choose.</li>
+            <li><strong>From the addon's record or your TradeSkillMaster data:</strong> your auction sales, expired and cancelled auctions (with the deposit lost on each, when the addon recorded it), your auction buys (kept only as suggestions) and your inventory counts: item, quantity, price, time, realm and, on Forever and Classic, the auction house (Alliance, Horde or Neutral). <strong>Buyer and seller names are not stored.</strong> The addon's file also holds a hashed label per character and the item names it has learned. The label is not stored. See below for how we use item names. The site reads the uploaded file in memory and then discards it; the file is not kept.</li>
+            <li><strong>Price scans (Forever, Classic):</strong> the auction house prices the addon saw when you opened the auction house: item, lowest price, quantity, number of listings and the hour, with your region, game, realm and auction house. They price your own positions only and are never shown to anyone else. Kept {{ config('ledger.prices.scan_days') }} days.</li>
             <li><strong>Gold:</strong> the total gold of your characters plus the warband bank, as the addon last saw each one, once per day and per game. No character names; it is shown only to you.</li>
             <li><strong>Item names:</strong> for every game (Retail, Forever and Classic) we keep the names your addon learned, including names for items from earlier uploads, and TradeSkillMaster names for items recorded in the current upload. These names are kept for your account only and never change the shared catalog.</li>
-            <li><strong>What you enter:</strong> your buys, crafts, recipes you bought (name, item, cost and date), notes, watchlist items, targets and groups.</li>
+            <li><strong>What you enter:</strong> your buys (with the auction house, if you pick one), crafts, recipes you bought (name, item, cost and date), notes, watchlist items, targets and groups.</li>
             <li><strong>Price alerts:</strong> for each item and alert rule, whether it was on at the last check and when an alert email was last sent.</li>
             <li><strong>Upload history:</strong> when each upload arrived, its size, what kind of file it was (addon or TradeSkillMaster), whether it worked, and any error message. Uploads made with the old companion uploader (since removed) also carry its client version and a short label derived from your WoW account folder (not the folder name itself); uploads made on this site set neither.</li>
             <li><strong>Activity:</strong> the days you used the site or uploaded data (the date only, not the time or what you did). Kept {{ config('ledger.stats.activity_days') }} days, then deleted. Used only to count active users.</li>

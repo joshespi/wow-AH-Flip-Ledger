@@ -44,7 +44,7 @@ class ReconcileService
     /**
      * Newest first, capped at LIMIT.
      *
-     * @return list<array{id: int, item_id: int, name: ?string, qty: int, cost: int, unit: ?int, at: int, double: bool}>
+     * @return list<array{id: int, item_id: int, name: ?string, qty: int, cost: int, unit: ?int, at: int, double: bool, house: string}>
      */
     public function pending(User $user, string $game): array
     {
@@ -58,7 +58,7 @@ class ReconcileService
             DB::table('tsm_buy_candidates')
                 ->ownedBy($user, 'tsm_buy_candidates.user_id')->inGame($game, 'tsm_buy_candidates.game')->where('status', self::PENDING)
                 ->orderByDesc('at')->orderByDesc('tsm_buy_candidates.id')
-                ->select('tsm_buy_candidates.id', 'tsm_buy_candidates.item_id', 'qty', 'cost_copper', 'at'),
+                ->select('tsm_buy_candidates.id', 'tsm_buy_candidates.item_id', 'qty', 'cost_copper', 'at', 'tsm_buy_candidates.house'),
             $user, $game, 'tsm_buy_candidates.item_id')
             ->chunk(self::PAGE, function ($page) use ($user, $game, &$out, &$trades) {
                 $this->loadTrades($user, $game, $page->pluck('item_id')->map(fn ($id) => (int) $id)->unique()->all(), $trades);
@@ -129,6 +129,7 @@ class ReconcileService
                 'unit' => $qty > 0 ? Money::unit((int) $c->cost_copper, $qty) : null,
                 'at' => $at,
                 'double' => $double,
+                'house' => $c->house,
             ];
 
             if (count($out) >= self::LIMIT) {
@@ -194,7 +195,7 @@ class ReconcileService
 
             $trade = app(TradesService::class)->add(
                 $user, (int) $c->item_id, $qty ?? (int) $c->qty, $cost ?? (int) $c->cost_copper,
-                $ts ?? Utc::ts($c->at), null, $c->game, Trade::SOURCE_TSM, $c->tsm_ref,
+                $ts ?? Utc::ts($c->at), null, $c->game, Trade::SOURCE_TSM, $c->tsm_ref, house: $c->house,
             );
 
             DB::table('tsm_buy_candidates')->where('id', $c->id)->update(['status' => self::ACCEPTED]);

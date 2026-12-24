@@ -7,8 +7,9 @@
 --   sale      a = gross copper, b = AH cut (the price you got is a - b)
 --   expired / cancelled
 --   deposit   qty = units, a = deposit copper forfeited on them (written with an expired/cancelled)
--- Posts are kept as open lots ("item|time|qty|deposit" in d.lots): a sale uses a lot up (the deposit
--- comes back), an expiry or cancel uses it up and books its share of the deposit as lost.
+-- A known auction house (ns.HOUSES code) is one more field at the end; unknown, the field is left out.
+-- Posts are kept as open lots ("item|time|qty|deposit|realm|house" in d.lots): a sale uses a lot up
+-- (the deposit comes back), an expiry or cancel uses it up and books its share of the deposit as lost.
 -- Sales mail names the item but gives no id, so a sale whose name maps to more than one id (or none)
 -- waits in `unresolved` and is never guessed.
 local ADDON, ns = ...
@@ -77,8 +78,8 @@ local function realmOf(s)
 end
 
 local function parseLot(s)
-    local id, t, qty, deposit, realm = s:match("^(%d+)|(%d+)|(%d+)|(%d+)|([^|]*)$")
-    return tonumber(id), tonumber(t), tonumber(qty), tonumber(deposit), realm
+    local id, t, qty, deposit, realm, house = s:match("^(%d+)|(%d+)|(%d+)|(%d+)|([^|]*)|?(%l?)$")
+    return tonumber(id), tonumber(t), tonumber(qty), tonumber(deposit), realm, house
 end
 
 -- One-time migration for files saved before records were held: with a single realm in the file
@@ -203,6 +204,11 @@ local function join(...)
     return table.concat(parts, "|")
 end
 
+-- A joined row with the house at its end, when known.
+local function withHouse(row, house)
+    return house and house ~= "" and (row .. "|" .. house) or row
+end
+
 local function trim(d)
     local over = #d.events - ns.MAX_EVENTS
     if over <= ns.TRIM_SLACK then
@@ -220,7 +226,7 @@ local function trim(d)
     ns.forgetDecoded()
 end
 
-function ns.addEvent(kind, t, realm, id, qty, a, b)
+function ns.addEvent(kind, t, realm, id, qty, a, b, house)
     local d = ns.db()
     local row = { kind, t, realm, id, qty }
     if a ~= nil then
@@ -231,7 +237,7 @@ function ns.addEvent(kind, t, realm, id, qty, a, b)
     end
 
     ns.seqSync(d)
-    d.events[#d.events + 1] = join(unpack(row))
+    d.events[#d.events + 1] = withHouse(join(unpack(row)), house)
     d.seq, d.seqRows = d.seq + 1, #d.events
     d.last = time()
     trim(d)
@@ -256,9 +262,9 @@ function ns.stampSave()
     end
 end
 
-function ns.addUnresolved(kind, t, realm, name, qty, a, b)
+function ns.addUnresolved(kind, t, realm, name, qty, a, b, house)
     local d = ns.db()
-    d.unresolved[#d.unresolved + 1] = join(kind, t, realm, name, qty, a, b)
+    d.unresolved[#d.unresolved + 1] = withHouse(join(kind, t, realm, name, qty, a, b), house)
     -- A name that never resolves must not grow the file without limit.
     while #d.unresolved > ns.MAX_UNRESOLVED do
         table.remove(d.unresolved, 1)
@@ -275,8 +281,8 @@ function ns.resolveWaiting()
         local id = ns.resolve(f[4])
 
         if id and f[1] == "sale" then
-            ns.addEvent("sale", tonumber(f[2]), f[3], id, tonumber(f[5]), tonumber(f[6]), tonumber(f[7]) or 0)
-            ns.takeLots(id, tonumber(f[5]) or 0, f[3])
+            local _, _, house = ns.takeLots(id, tonumber(f[5]) or 0, f[3], f[8])
+            ns.addEvent("sale", tonumber(f[2]), f[3], id, tonumber(f[5]), tonumber(f[6]), tonumber(f[7]) or 0, house)
         else
             still[#still + 1] = row
         end
@@ -291,24 +297,24 @@ ns.MAX_PENDING = 500
 
 local function dispatch(o, realm)
     if o.op == "buy" then
-        ns.addEvent("buy", o.t, realm, o.id, o.qty, o.a)
+        ns.addEvent("buy", o.t, realm, o.id, o.qty, o.a, nil, o.house)
     elseif o.op == "sale" then
-        ns.addEvent("sale", o.t, realm, o.id, o.qty, o.a, o.b)
-        ns.takeLots(o.id, o.qty, realm)
+        local _, _, house = ns.takeLots(o.id, o.qty, realm, o.house)
+        ns.addEvent("sale", o.t, realm, o.id, o.qty, o.a, o.b, house)
     elseif o.op == "unresolved" then
-        ns.addUnresolved("sale", o.t, realm, o.name, o.qty, o.a, o.b)
+        ns.addUnresolved("sale", o.t, realm, o.name, o.qty, o.a, o.b, o.house)
     elseif o.op == "expiry" then
-        ns.addEvent(o.kind, o.t, realm, o.id, o.qty)
-        local matched, lost = ns.takeLots(o.id, o.qty, realm)
+        local matched, lost, house = ns.takeLots(o.id, o.qty, realm, o.house)
+        ns.addEvent(o.kind, o.t, realm, o.id, o.qty, nil, nil, house)
         if lost > 0 then
-            ns.addEvent("deposit", o.t, realm, o.id, matched, lost)
+            ns.addEvent("deposit", o.t, realm, o.id, matched, lost, nil, house)
         end
         if matched < o.qty then
             local d = ns.db()
             d.depositMissed = d.depositMissed + 1
         end
     elseif o.op == "lot" then
-        ns.addLot(o.id, o.t, o.qty, o.a, realm)
+        ns.addLot(o.id, o.t, o.qty, o.a, realm, o.house)
     end
 end
 
@@ -352,7 +358,8 @@ end
 
 -- Buys ----------------------------------------------------------------------------------------
 
--- The price quote for the purchase in progress.
+-- The purchase in progress: its price quote, and the house it was started at (the confirmation can
+-- arrive after the auction house closed).
 local purchase
 
 local function quoteFromResults(id, qty)
@@ -381,7 +388,7 @@ local function quoteFromResults(id, qty)
 end
 
 function ns.onPurchaseStart(id, qty)
-    purchase = { id = tonumber(id), qty = tonumber(qty) }
+    purchase = { id = tonumber(id), qty = tonumber(qty), house = ns.house() }
 end
 
 function ns.onPriceQuote(total)
@@ -392,7 +399,7 @@ end
 
 function ns.onPurchaseConfirm(id, qty)
     if not purchase or purchase.id ~= tonumber(id) then
-        purchase = { id = tonumber(id) }
+        purchase = { id = tonumber(id), house = ns.house() }
     end
     purchase.qty = tonumber(qty)
     purchase.confirmed = true
@@ -414,7 +421,7 @@ function ns.onPurchaseSucceeded()
     end
 
     ns.learn(p.id)
-    ns.record({ op = "buy", t = time(), id = p.id, qty = p.qty, a = total })
+    ns.record({ op = "buy", t = time(), id = p.id, qty = p.qty, a = total, house = p.house })
 end
 
 function ns.onPurchaseFailed()
@@ -423,18 +430,18 @@ end
 
 -- Posts and deposits -------------------------------------------------------------------------
 
--- Posts waiting for the game to confirm them: { id, qty, deposit, at }.
+-- Posts waiting for the game to confirm them: { id, qty, deposit, at, house }.
 local pending = {}
 local PENDING_SECONDS = 300
 
-function ns.addLot(id, t, qty, deposit, realm)
+function ns.addLot(id, t, qty, deposit, realm, house)
     local d = ns.db()
     realm = realm or ns.realm()
     if realm == "" then
-        ns.record({ op = "lot", id = id, t = t, qty = qty, a = deposit })
+        ns.record({ op = "lot", id = id, t = t, qty = qty, a = deposit, house = house })
         return
     end
-    d.lots[#d.lots + 1] = join(id, t, qty, deposit, realm)
+    d.lots[#d.lots + 1] = withHouse(join(id, t, qty, deposit, realm), house)
 
     local cutoff = t - LOT_DAYS * DAY
     while #d.lots > ns.MAX_LOTS or (d.lots[1] and (select(2, parseLot(d.lots[1])) or 0) < cutoff) do
@@ -443,34 +450,44 @@ function ns.addLot(id, t, qty, deposit, realm)
 end
 
 -- Takes up to qty units from the item's oldest lots on that realm (the db is account-wide; a lot
--- older than LOT_DAYS can no longer be collected, so it never matches). Returns the units found and the deposit that
--- belonged to them (a lot's last units carry the rounding remainder).
-function ns.takeLots(id, qty, realm, now)
+-- older than LOT_DAYS can no longer be collected, so it never matches). A lot of another house does
+-- not match when both houses are known. Returns the units found, the deposit that belonged to them
+-- (a lot's last units carry the rounding remainder) and the house: the one given when known, else the
+-- lots', "" unless every open lot that could be meant agrees.
+function ns.takeLots(id, qty, realm, house, now)
     local d = ns.db()
     local need, matched, deposit = qty, 0, 0
     realm = realm or ns.realm()
     local oldest = (now or time()) - LOT_DAYS * DAY
     local keep = {}
+    local known = house and house ~= ""
+    local lotHouse
 
     local prefix = string.format("%d|", id)
 
     for _, s in ipairs(d.lots) do
-        local lid, t, lqty, ldep, lrealm
+        local lid, t, lqty, ldep, lrealm, lhouse
         if s:sub(1, #prefix) == prefix then
-            lid, t, lqty, ldep, lrealm = parseLot(s)
+            lid, t, lqty, ldep, lrealm, lhouse = parseLot(s)
         end
 
-        if lid == id and lrealm == realm and t >= oldest and need > 0 and lqty and lqty > 0 then
+        local open = lid == id and lrealm == realm and t >= oldest and lqty and lqty > 0
+        if open and (not known or lhouse == "" or lhouse == house) and need > 0 then
             local take = math.min(lqty, need)
             local share = take == lqty and ldep or floor(ldep * take / lqty)
 
             need = need - take
             matched = matched + take
             deposit = deposit + share
+            lotHouse = (lotHouse == nil or lotHouse == lhouse) and lhouse or ""
             if lqty > take then
-                keep[#keep + 1] = join(lid, t, lqty - take, ldep - share, lrealm)
+                keep[#keep + 1] = withHouse(join(lid, t, lqty - take, ldep - share, lrealm), lhouse)
             end
         else
+            -- Open in another house too: which auction the mail is about is unknown.
+            if open and not known and lhouse ~= lotHouse then
+                lotHouse = ""
+            end
             keep[#keep + 1] = s
         end
     end
@@ -478,7 +495,7 @@ function ns.takeLots(id, qty, realm, now)
     if matched > 0 then
         d.lots = keep
     end
-    return matched, deposit
+    return matched, deposit, known and house or lotHouse or ""
 end
 
 -- Hooked after PostCommodity: the deposit is quoted now, kept only if the game confirms the post.
@@ -501,7 +518,7 @@ function ns.onPost(location, duration, quantity)
     while pending[1] and now - pending[1].at > PENDING_SECONDS do
         table.remove(pending, 1)
     end
-    pending[#pending + 1] = { id = tonumber(id), qty = quantity, deposit = deposit, at = now }
+    pending[#pending + 1] = { id = tonumber(id), qty = quantity, deposit = deposit, at = now, house = ns.house() }
     while #pending > 20 do
         table.remove(pending, 1)
     end
@@ -510,7 +527,7 @@ end
 function ns.onPostCreated()
     local p = table.remove(pending, 1)
     if p and time() - p.at <= PENDING_SECONDS then
-        ns.addLot(p.id, time(), p.qty, whole(p.deposit))
+        ns.addLot(p.id, time(), p.qty, whole(p.deposit), nil, p.house)
     end
 end
 
@@ -539,6 +556,14 @@ local function subjectIs(subject, fmt)
     local p = type(fmt) == "string" and patterns[fmt]
     return (p and type(subject) == "string" and subject:find(p) ~= nil) or false
 end
+
+-- Who sends auction mail, by house. English clients only, and unverified in game; any other sender
+-- leaves the house to the lots.
+local SENDER_HOUSE = {
+    ["Alliance Auction House"] = "a",
+    ["Horde Auction House"] = "h",
+    ["Blackwater Auction House"] = "n",
+}
 
 -- True the first time a hook books this mail in this state. Repeats (several hooks, a take the
 -- server refused, e.g. bags full) find the same index and contents; a take that went through
@@ -589,7 +614,8 @@ function ns.onMailTaken(index, slot)
 
     ns.flushRealm()
     local d = ns.db()
-    local _, _, _, subject, money, _, daysLeft, hasItem = GetInboxHeaderInfo(index)
+    local _, _, sender, subject, money, _, daysLeft, hasItem = GetInboxHeaderInfo(index)
+    local house = ns.hasHouses() and SENDER_HOUSE[sender or ""] or ""
     local now = time()
     -- Auction mail lives 30 days, so what is left dates it. A sale is booked when it happened.
     local t = now
@@ -617,9 +643,9 @@ function ns.onMailTaken(index, slot)
 
         local id = ns.resolve(name)
         if id then
-            ns.record({ op = "sale", t = t, id = id, qty = count, a = gross, b = cut or 0 })
+            ns.record({ op = "sale", t = t, id = id, qty = count, a = gross, b = cut or 0, house = house })
         else
-            ns.record({ op = "unresolved", t = t, name = clean(name), qty = count, a = gross, b = cut or 0 })
+            ns.record({ op = "unresolved", t = t, name = clean(name), qty = count, a = gross, b = cut or 0, house = house })
         end
         return
     end
@@ -644,7 +670,7 @@ function ns.onMailTaken(index, slot)
     for _, it in ipairs(items) do
         if (slot == "all" or it.slot == tonumber(slot))
             and firstTake(d, table.concat({ kind, index, it.slot, it.id, it.qty, #items }, "|")) then
-            ns.record({ op = "expiry", kind = kind, t = t, id = it.id, qty = it.qty })
+            ns.record({ op = "expiry", kind = kind, t = t, id = it.id, qty = it.qty, house = house })
         end
     end
 end
@@ -659,14 +685,30 @@ function ns.clientInfo()
     return { version = version, build = build, toc = toc, project = WOW_PROJECT_ID, ah = C_AuctionHouse ~= nil }
 end
 
+-- The open house and the records per house; "" on Retail.
+local function houseStatus(L)
+    if not ns.hasHouses() then
+        return ""
+    end
+    local n, parts = {}, {}
+    for i = 1, L.n do
+        n[L.house[i]] = (n[L.house[i]] or 0) + 1
+    end
+    for _, h in ipairs(ns.HOUSE_ORDER) do
+        parts[#parts + 1] = (ns.HOUSES[h] or "Unknown") .. " " .. (n[h] or 0)
+    end
+    return string.format(" Auction house now: %s. Records by house: %s.", ns.HOUSES[ns.house()] or "none or unknown", table.concat(parts, ", "))
+end
+
 function ns.recorderStatus()
     local d = ns.db()
     local c = ns.clientInfo()
     local counts = { buy = 0, sale = 0, expired = 0, cancelled = 0, deposit = 0 }
 
-    for _, row in ipairs(d.events) do
-        local kind = row:match("^(%a+)|")
-        if kind and counts[kind] then
+    local L = ns.decoded(d.events)
+    for i = 1, L.n do
+        local kind = L.kind[i]
+        if counts[kind] then
             counts[kind] = counts[kind] + 1
         end
     end
@@ -675,7 +717,7 @@ function ns.recorderStatus()
         "Recording: %d buys, %d sales, %d expired, %d cancelled; %d deposits lost recorded (%d expired/cancelled had no or only a partly matching post); %d sales waiting on an item name; %d records waiting on a realm; %d buys missed; gold kept for %d days. Client %s (%s), interface %s, project %s, auction house API %s.",
         counts.buy, counts.sale, counts.expired, counts.cancelled, counts.deposit, d.depositMissed, #d.unresolved, #d.pendingRealm, d.missed, #(d.gold or {}),
         tostring(c.version), tostring(c.build), tostring(c.toc), tostring(c.project), c.ah and "present" or "missing"
-    )
+    ) .. houseStatus(L)
 end
 
 -- Wiring -------------------------------------------------------------------------------------

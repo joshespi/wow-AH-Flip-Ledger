@@ -11,12 +11,12 @@ What the in-game addon records for the site, how the site's ledger gets back int
 3. It records a sale when the player collects the mail: item, quantity, gross price (the bid, else the buyout) and the auction house cut (5%). The site books gross minus cut.
 4. It records expired and cancelled auctions when their mail is collected. Sales and these records are only seen if the mail is collected with the addon loaded.
 5. It records a lost deposit when an expiry or cancel uses up a commodity post it saw being made (addon 0.3.0+). Posts it did not see, and posts older than 40 days, book no deposit.
-6. Every record carries its realm. A record made before the client knows the realm is held until it does, never guessed; the site drops records with no realm or an invalid one.
+6. Every record carries its realm. A record made before the client knows the realm is held until it does, never guessed; the site drops records with no realm or an invalid one. On Forever and Classic a record also carries its auction house when the addon knows it (rule 36).
 7. Sale mail names the item but not its id. The addon uses the names it has learned; a name matching several items, or none, is held back and uploaded as unresolved. See [ingest.md](ingest.md) for how the site treats those.
 8. It records held stock per item, summed over characters: bags, bank, warband bank, own unsold auctions and mail, each as last seen. Bank contents are read only while the bank is open.
 9. It records total gold (every character's plus the warband bank), one value per UTC day, the day's last save winning.
 10. A character not seen for 90 days stops counting toward stock and gold.
-11. On Forever and Classic it records auction house prices from searches, browse results and full scans; Retail records none for the site. A full scan is allowed once per 15 minutes.
+11. On Forever and Classic it records auction house prices from searches, browse results and full scans; Retail records none for the site. A full scan is allowed once per 15 minutes. Prices are kept apart per market (realm and auction house); while either is unknown they go to one unknown market.
 12. Characters appear in the file only as salted hashes of their GUID. No character names, buyer names or seller names are written.
 13. The file names the client that wrote it (`interface` number), which the site uses to refuse a file uploaded as another game ([ingest.md](ingest.md)).
 
@@ -60,6 +60,11 @@ What the in-game addon records for the site, how the site's ledger gets back int
 34. The addon ships through CurseForge (project 1783753). `/setup` links to it (`LEDGER_ADDON_URL` overrides the link); the site builds and serves no zip.
 35. The addon shares the release number in `src/VERSION`. Packaging fails unless `addon/CHANGELOG.md` has a section for that version, and every addon change gets a new version and entry.
 
+### Auction houses (1.7.0, Forever and Classic)
+
+36. The open auction house is read from the auctioneer's faction (no answer leaves the house unknown); the zones of Booty Bay, Gadgetzan and Everlook always count as neutral. A buy takes the house it was bought at; a mail takes it from the sender's name, else from the posts it uses up when all open posts of the item agree, else it is left unknown. Retail has one house and records none.
+37. Tooltips show the last price seen at each auction house, and `/wfl recorder` shows the current house and the records per house.
+
 ## Invariants
 
 1. The import string keeps format `WFL1`: 12 colon-separated top-level fields (`WFL1` included) followed by an Adler-32 checksum.
@@ -79,7 +84,7 @@ What the in-game addon records for the site, how the site's ledger gets back int
 - Addon log: 50,000 records (trimmed once 1,000 over), 500 unresolved sales, 500 records waiting for a realm, 6,000 learned names, 2,000 open posts, 200 save stamps.
 - Addon prices: 150,000 rows over 14 days. Gold: 400 days.
 - Site parser: file 48 MiB, 1,000,000 lines, 300,000 log records, 200,000 price rows, 1,000 gold rows, 50,000 names; realm names up to 64 characters. Upload request limits are in [ingest.md](ingest.md).
-- Record widths are exact: expired and cancelled 5 fields, buy and deposit 6, sale 7. A record of another width is dropped.
+- Record widths are exact: expired and cancelled 5 fields, buy and deposit 6, sale 7, each plus one more field (`a`, `h` or `n`) when the auction house is known. A record of another width, or with another house code, is dropped.
 
 ## Out of scope
 
@@ -98,7 +103,7 @@ Retail commodity buys and sale invoices were confirmed on a real client (PLAN.md
 - Forever buys, sales, mail and banks (unverified in game, PLAN.md Phases 12 and 17).
 - Lost deposits: the post confirmation event, the quoted deposit against gold taken, and the refund on a partial sale (unverified in game, PLAN.md Phase 16).
 - Forever and Classic price scans, including Classic browsing (unverified in game, PLAN.md Phase 17).
-- Forever's auction house is per realm with faction and neutral houses, but prices are not yet split that way (planned in PLAN.md Phase 24); how scans behave there is unverified in game (PLAN.md Phase 17).
+- Auction houses: the faction read at a goblin auctioneer, the map ids of the goblin towns, and the sender names on mail from each house (English clients only) (unverified in game, PLAN.md Phase 24).
 - Full scan coverage on Forever and Classic (unverified in game, PLAN.md Phase 22).
 - Pasting a real import string and watching "since import" move (unverified in game, PLAN.md Phase 20).
 - Gold and warband bank event timing (unverified in game, PLAN.md Phase 21).

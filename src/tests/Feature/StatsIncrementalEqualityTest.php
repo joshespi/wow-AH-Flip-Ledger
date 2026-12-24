@@ -37,15 +37,15 @@ class StatsIncrementalEqualityTest extends TestCase
 
     // ---- scan stats ----
 
-    private function scanRow(int $time, int $item, int $floor): array
+    private function scanRow(int $time, int $item, int $floor, string $realm = '', string $house = ''): array
     {
-        return ['time' => (string) $time, 'item' => (string) $item, 'floor' => (string) $floor, 'quantity' => (string) mt_rand(1, 500), 'auctions' => (string) mt_rand(0, 9)];
+        return ['time' => (string) $time, 'item' => (string) $item, 'floor' => (string) $floor, 'quantity' => (string) mt_rand(1, 500), 'auctions' => (string) mt_rand(0, 9), 'realm' => $realm, 'house' => $house];
     }
 
-    /** scan_stats without updated_at, by item. */
+    /** scan_stats without updated_at, by market and item. */
     private function scanStats(): array
     {
-        return DB::table('scan_stats')->orderBy('item_id')->get()
+        return DB::table('scan_stats')->orderBy('realm')->orderBy('house')->orderBy('item_id')->get()
             ->map(fn ($r) => collect((array) $r)->except('updated_at')->map(fn ($v) => $v === null ? null : (string) $v)->all())->all();
     }
 
@@ -146,6 +146,71 @@ class StatsIncrementalEqualityTest extends TestCase
         // Same file plus a later scan of one item the same day: the cumulative file again.
         $this->addon([], prices: [...$first, $scan(20 * 24 + 5, 8, 400), $scan(20 * 24 + 2, 9, 1, 3000)], game: Game::FOREVER);
         $this->assertSame('400', (string) DB::table('scan_stats')->where('item_id', 8)->value('floor'));
+        $this->fullScanStats();
+    }
+
+    public function test_incremental_equals_full_with_markets_on_their_own_clocks(): void
+    {
+        $svc = new ScanStatsService;
+        $day0 = intdiv(time(), Utc::DAY) * Utc::DAY - 20 * Utc::DAY;
+        $items = range(1, 12);
+        $markets = [['Area52', 'h'], ['Area52', 'a'], ['Dalaran', 'h'], ['', '']];
+
+        $rows = [];
+        foreach ($markets as $n => [$realm, $house]) {
+            foreach ($items as $item) {
+                foreach ([0, 1, 2] as $d) {
+                    foreach ([3, 8 + $n] as $h) {
+                        $rows[] = $this->scanRow($day0 + $d * Utc::DAY + $h * Utc::HOUR, $item, mt_rand(100, 900), $realm, $house);
+                    }
+                }
+            }
+        }
+        $svc->store($this->user, Game::FOREVER, $rows);
+        $this->assertSame(48, $svc->recompute($this->user, Game::FOREVER));
+        $this->fullScanStats();
+
+        // A sentinel only a rebuild of the row would undo.
+        $sentinel = fn () => DB::table('scan_stats')->where('realm', 'Dalaran')->update(['num_auctions' => 77]);
+        $sentinels = fn (): int => DB::table('scan_stats')->where('realm', 'Dalaran')->where('num_auctions', 77)->count();
+        $sentinel();
+
+        // One market goes a new day (all its items), one gets two items the same day, the others nothing.
+        $svc->store($this->user, Game::FOREVER, [
+            $this->scanRow($day0 + 3 * Utc::DAY + Utc::HOUR, 1, 50, 'Area52', 'h'),
+            $this->scanRow($day0 + 2 * Utc::DAY + 12 * Utc::HOUR, 1, 60, 'Area52', 'a'),
+            $this->scanRow($day0 + Utc::DAY + 5 * Utc::HOUR, 2, 70, 'Area52', 'a'),
+        ]);
+        $this->assertSame(12 + 2, $svc->recompute($this->user, Game::FOREVER));
+        $this->assertSame(12, $sentinels(), 'the untouched market is left alone');
+        DB::table('scan_stats')->where('realm', 'Dalaran')->delete();
+        (new ScanStatsService)->recompute($this->user, Game::FOREVER);
+        $full = $this->scanStats();
+
+        // Emptied and rebuilt: the same again.
+        DB::table('scan_stats')->delete();
+        $svc->recompute($this->user, Game::FOREVER);
+        $this->assertSame($full, $this->fullScanStats());
+
+        // Random uploads over random markets, new markets included.
+        $markets[] = ['Dalaran', 'n'];
+        for ($i = 0; $i < 25; $i++) {
+            $new = [];
+            for ($j = mt_rand(1, 6); $j > 0; $j--) {
+                [$realm, $house] = $markets[array_rand($markets)];
+                $new[] = $this->scanRow($day0 + mt_rand(0, 5 * 24 * 60) * 60, mt_rand(1, 14), mt_rand(1, 900), mt_rand(0, 1) ? $realm : strtoupper($realm), $house);
+            }
+            $svc->store($this->user, Game::FOREVER, $new);
+            $svc->recompute($this->user, Game::FOREVER);
+            $this->fullScanStats();
+        }
+
+        // A market with no scans left loses its stats; the others keep theirs.
+        DB::table('scan_prices')->where('realm', 'Area52')->where('house', 'a')->delete();
+        $svc->store($this->user, Game::FOREVER, [$this->scanRow($day0 + Utc::HOUR, 3, 5, 'Dalaran', 'h')]);
+        $svc->recompute($this->user, Game::FOREVER);
+        $this->assertSame(0, DB::table('scan_stats')->where('realm', 'Area52')->where('house', 'a')->count());
+        $this->assertGreaterThan(0, DB::table('scan_stats')->where('realm', 'Area52')->where('house', 'h')->count());
         $this->fullScanStats();
     }
 

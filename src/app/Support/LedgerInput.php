@@ -11,15 +11,16 @@ namespace App\Support;
  * - deposits: deposit forfeited on an expired or cancelled auction (a loss, no stock change).
  * - crafts: one craft's rows share `craft`; `out` uses an ingredient, `in` adds the product; the `in` row's `recipe` credits its units to that recipe.
  * - recipes: a recipe bought, a loss on its product.
- * - pnlEvents: collect [ts, copper] for every event that moves realized P/L (LedgerResult::$pnlEvents).
+ * - house (AuctionHouse code, optional) only labels a row's P/L event and timeline row; it never changes the math.
+ * - pnlEvents: collect [ts, copper, is a sale, house] for every event that moves realized P/L (LedgerResult::$pnlEvents).
  * - timeline: one item's per-event rows (LedgerTimeline); `listings` are that item's expiries and cancels, shown only.
  *
- * @phpstan-type TradeRow array{ts: int, item: int|string, qty: int, cost: int, correction?: string}
- * @phpstan-type SaleRow array{item: int|string, ts: int, qty: int, unit_price: int}
- * @phpstan-type DepositRow array{item: int|string, ts: int, lost: int, qty?: int}
+ * @phpstan-type TradeRow array{ts: int, item: int|string, qty: int, cost: int, correction?: string, house?: string}
+ * @phpstan-type SaleRow array{item: int|string, ts: int, qty: int, unit_price: int, house?: string}
+ * @phpstan-type DepositRow array{item: int|string, ts: int, lost: int, qty?: int, house?: string}
  * @phpstan-type CraftRow array{ts: int, item: int|string, qty: int, craft: int, kind: 'in'|'out', recipe?: int}
  * @phpstan-type RecipeRow array{item: int|string, ts: int, cost: int}
- * @phpstan-type ListingRow array{ts: int, qty: int, kind: 'expired'|'cancelled'}
+ * @phpstan-type ListingRow array{ts: int, qty: int, kind: 'expired'|'cancelled', house?: string}
  */
 final class LedgerInput
 {

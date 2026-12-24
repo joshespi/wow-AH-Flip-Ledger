@@ -13,11 +13,14 @@
             <h4 class="text-sm font-medium text-ink">{{ __('Format') }}</h4>
             <a href="{{ route('trades.import.template') }}" class="link text-sm">{{ __('Download a template') }}</a>
         </div>
-        <pre class="mt-2 overflow-x-auto code-block text-ink-label">{{ \App\Services\TradesImportService::TEMPLATE }}</pre>
+        <pre class="mt-2 overflow-x-auto code-block text-ink-label">{{ \App\Services\TradesImportService::template($game) }}</pre>
         <ul class="mt-3 list-disc ps-5 space-y-1 text-sm text-ink-secondary">
             <li>{{ __('time: ISO date and time. Without an offset it is read in your timezone (:tz).', ['tz' => auth()->user()->timezone]) }}</li>
             <li>{{ __('item: i:ID, or an exact item name that matches one item (names are known once you have uploaded a file or prices have been fetched).') }}</li>
             <li>{{ __('cost: the lot total, not per unit: 2730.82 (gold) or 2,730g 82s.') }}</li>
+            @if (\App\Support\Game::market($game)->hasHouses())
+                <li>{{ __('house (optional): Alliance, Horde or Neutral, or a, h, n. Empty means unknown.') }}</li>
+            @endif
             <li>{{ __('Up to :rows rows and :size at a time. Nothing is saved if any row has a problem.', ['rows' => number_format(\App\Services\TradesImportService::MAX_ROWS), 'size' => \Illuminate\Support\Number::fileSize(\App\Services\TradesImportService::MAX_BYTES)]) }}</li>
         </ul>
 

@@ -14,7 +14,7 @@ class TradesImport extends Command
 
     protected $signature = 'trades:import {file : Path to the trades CSV, inside the container} {--user= : Account email or id}';
 
-    protected $description = 'Import a trades CSV (time,item,qty,cost,note) as one user\'s buys (safe to re-run)';
+    protected $description = 'Import a trades CSV (time,item,qty,cost,note and optionally house) as one user\'s buys (safe to re-run)';
 
     public function handle(TradesImportService $import): int
     {

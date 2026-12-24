@@ -72,6 +72,43 @@ function T.stubCoins()
     end
 end
 
+-- Writes saved variables to a file the way WoW does.
+local function dump(v, indent)
+    indent = indent or ""
+    if type(v) == "string" then
+        return string.format("%q", v):gsub("\\\n", "\\n")
+    elseif type(v) ~= "table" then
+        return tostring(v)
+    end
+
+    local out, n = { "{" }, 0
+    local keys = {}
+    for k in pairs(v) do keys[#keys + 1] = k end
+    table.sort(keys, function(a, b)
+        if type(a) == "number" and type(b) == "number" then return a < b end
+        return tostring(a) < tostring(b)
+    end)
+
+    local array = #v > 0
+    for _, k in ipairs(keys) do
+        n = n + 1
+        if array then
+            out[#out + 1] = indent .. "\t" .. dump(v[k], indent .. "\t") .. ", -- [" .. n .. "]"
+        else
+            local key = type(k) == "string" and string.format("[%q]", k) or "[" .. k .. "]"
+            out[#out + 1] = indent .. "\t" .. key .. " = " .. dump(v[k], indent .. "\t") .. ","
+        end
+    end
+    out[#out + 1] = indent .. "}"
+    return table.concat(out, "\n")
+end
+
+function T.writeSaved(path, d)
+    local f = assert(io.open(path, "w"))
+    f:write("WowFlipLedgerDB = ", dump(d), "\n")
+    f:close()
+end
+
 -- Prints the summary and exits non-zero on any failure.
 function T.done()
     T.print(string.format("%d checks, %d failed", T.checks, T.failures))

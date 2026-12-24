@@ -39,9 +39,11 @@
         @endif
     </div>
 
+    @includeWhen(collect($d['markets'])->contains(fn ($row) => $row['market']->known()), 'items.markets', ['markets' => $d['markets']])
+
     <div class="card p-4 sm:p-6">
         <h3 class="card-title">{{ __('Price history') }}</h3>
-        @if ($d['daily'] === [] && $d['buys'] === [] && $d['sales'] === [])
+        @if ($d['daily'] === [] && $d['markets'] === [] && $d['buys'] === [] && $d['sales'] === [])
             <p class="empty">{{ __('Nothing to chart yet.') }}</p>
         @else
             {{-- Colour is inherited by the script for axis text, so it follows the theme. --}}
@@ -55,7 +57,7 @@
                 </div>
                 <x-chart class="mt-3 h-80 sm:h-[28rem]" :label="__('Chart of daily floor prices with your buys and sales')" />
             </div>
-            <p class="mt-2 note">{{ __('Dot and triangle size follow quantity; hover for details. Sales are plotted after the AH cut. Click a legend entry to hide a line.') }}</p>
+            <p class="mt-2 note">{{ __('Dot and triangle size follow quantity; hover for details. Sales are plotted after the AH cut. Click a legend entry to hide a line.') }}@if (count($chart['markets']) > 0) {{ __('The other auction houses are the dashed lines with markers.') }}@endif</p>
         @endif
     </div>
 
@@ -82,6 +84,7 @@
                             <td><x-time :at="$e['ts']" /></td>
                             <td>
                                 {{ match ($e['kind']) { 'buy' => __('Bought'), 'sale' => __('Sold'), 'expired' => __('Expired'), 'cancelled' => __('Cancelled'), 'deposit' => __('Deposit lost'), 'recipe' => __('Recipe bought'), default => \App\Models\Trade::correctionLabel($e['kind']) } }}
+                                <x-house-chip :house="$e['house']" />
                                 @if (! $e['tracked'])<span class="text-xs text-ink-muted" title="{{ __('Profit tracking starts with your first recorded buy or craft for this item.') }}">({{ __('untracked') }})</span>@endif
                             </td>
                             <td class="num">{{ $e['kind'] === 'recipe' ? '' : number_format($e['qty']) }}</td>

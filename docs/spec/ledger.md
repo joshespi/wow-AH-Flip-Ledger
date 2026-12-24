@@ -82,6 +82,12 @@ What a user's buys, sales and other records add up to: stock, cost, profit and n
 50. For margins 0, 5, 10, 15 and 25% plus the user's target margin it shows `sell = ceil(cost × (1 + margin) / 0.95)` and `profit = round(sell × 0.95) − cost` per unit, and per stack when a quantity is given.
 51. Bad input is refused with "Not a gold amount. Try 5g25s55c or 5.2555." or "That cost is out of range.".
 
+### Auction houses (Forever, Classic)
+
+52. Sales, expiries, cancels, lost deposits and buys carry the auction house when known. It is a label only: stock and cost stay one pool per item (stock is in bags), and no figure is computed differently for it.
+53. The dashboard's "Realized by auction house" card splits all-time realized P/L and sales by house, once any has a known one. The rows add up to realized P/L; the "Unknown or not an auction" row holds auctions with no recorded house, write-offs, vendor sales and recipes.
+54. The item page's timeline marks each event that has a known house. Which market's prices the screens use is in [prices.md](prices.md).
+
 ## Invariants
 
 1. One replay produces the numbers: the dashboard, positions, item page, recipes, craft checks, addon feed and scoreboard agree for the same data.
@@ -102,7 +108,7 @@ What a user's buys, sales and other records add up to: stock, cost, profit and n
 ## Out of scope
 
 - Multiple WoW accounts per game, for now. Gold has no account key, so a day holds one account's total (the newest sample), not the sum.
-- Splitting stock or P/L by realm, faction or auction house, for now (planned, PLAN.md Phase 24). One ledger per game.
+- Splitting stock or average cost by realm or auction house, and splitting P/L by realm. One ledger per game; only realized P/L is broken down by auction house.
 - Lot-by-lot costing (FIFO or LIFO) for P/L; only recipe credit follows oldest stock.
 - Estimating deposits, or counting TradeSkillMaster expiries as deposit losses.
 - Profit on own stock (gathered or pre-existing items).
@@ -113,6 +119,7 @@ What a user's buys, sales and other records add up to: stock, cost, profit and n
 - Expired and cancelled auctions on the item page, and bank and warband bank counts behind "more than your TSM stock" (unverified in game, PLAN.md Phase 12).
 - Forever buys, sales, mail and banks (unverified in game, PLAN.md Phases 12, 17).
 - Gold and warband bank event timing on all games (unverified in game, PLAN.md Phase 21).
+- The auction house recorded on buys and mail (unverified in game, PLAN.md Phase 24).
 
 ## Where in the code
 

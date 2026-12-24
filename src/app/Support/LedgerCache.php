@@ -126,7 +126,7 @@ final class LedgerCache
 
     private static function key(int $id, string $game, string $version): string
     {
-        // v3: one entry with P/L events [ts, pnl, isSale]; older plain and :pnl entries are never read.
-        return "ledger:{$id}:{$game}:{$version}:v3";
+        // v4: P/L events are [ts, pnl, isSale, house]; entries of an older shape are never read.
+        return "ledger:{$id}:{$game}:{$version}:v4";
     }
 }

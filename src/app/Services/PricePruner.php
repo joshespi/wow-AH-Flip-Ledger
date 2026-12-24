@@ -19,17 +19,24 @@ class PricePruner
      */
     public function prune(): array
     {
-        $cutoff = Utc::sql(Utc::daysAgo((int) config('ledger.prices.snapshot_days')));
+        // Whole UTC days only: a half-pruned day would be rolled up again from what is left.
+        $cutoff = Utc::dayStart(Utc::daysAgo((int) config('ledger.prices.snapshot_days')));
 
         $pending = DB::table('price_snapshots')->where('taken_at', '<', $cutoff)
             ->selectRaw('region, date(taken_at) as day')->distinct()->orderBy('day')->get();
 
+        $snapshots = 0;
+
+        // A region's day at a time, by primary key: one big delete could block the next fetch.
         foreach ($pending as $p) {
-            $this->rollup->rollupDay($p->region, Utc::dayOf((string) $p->day));
+            $day = Utc::dayOf((string) $p->day);
+            $this->rollup->rollupDay($p->region, $day);
+            $snapshots += DB::table('price_snapshots')->where('region', $p->region)
+                ->whereBetween('taken_at', [$day.' 00:00:00', $day.' 23:59:59'])->delete();
         }
 
         return [
-            'snapshots' => DB::table('price_snapshots')->where('taken_at', '<', $cutoff)->delete(),
+            'snapshots' => $snapshots,
             'daily' => DB::table('price_daily')
                 ->where('day', '<', Utc::day(Utc::daysAgo((int) config('ledger.prices.daily_days'))))->delete(),
             'scans' => $this->scans->prune((int) config('ledger.prices.scan_days')),

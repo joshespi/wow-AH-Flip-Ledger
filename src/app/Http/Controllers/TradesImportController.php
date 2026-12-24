@@ -21,10 +21,12 @@ class TradesImportController extends Controller
         return view('trades.import', ['game' => $request->user()->activeGame()]);
     }
 
-    public function template(): StreamedResponse
+    public function template(Request $request): StreamedResponse
     {
+        $template = TradesImportService::template($request->user()->activeGame());
+
         return response()->streamDownload(
-            fn () => print (TradesImportService::TEMPLATE."\n"),
+            fn () => print ($template."\n"),
             'trades-template.csv',
             Csv::HEADERS,
         );

@@ -248,7 +248,7 @@ eq(priceCount(), 0, "retail records no scans")
 eq(d.ahSeen[2770], string.format("%d|140", NOW + 3 * HOUR), "retail keeps the searched price")
 eq(d.ahSeen[2771], string.format("%d|910", NOW + 3 * HOUR), "and the browsed one")
 ns.noteSeen(2770, NOW, 1)
-eq(select(2, ns.lastSeen(2770)), 140, "an older sighting does not replace a newer one")
+eq(ns.seenByHouse(2770)[1].lowest, 140, "an older sighting does not replace a newer one")
 
 -- Last-seen prices: old ones dropped at login, the list capped.
 local function seenCount()
@@ -484,7 +484,7 @@ fire("AUCTION_HOUSE_CLOSED")
 while #pending > 0 do table.remove(pending, 1)() end
 eq(priceCount(), 301, "all good rows stored even after closing the auction house")
 eq(price(10000, T.now + 1), string.format("%d|75|1|1", (T.now + 1) % HOUR), "a later search survives a pending scan write")
-eq(select(2, ns.lastSeen(10000)), 75, "a later tooltip sighting survives as well")
+eq(ns.seenByHouse(10000)[1].lowest, 75, "a later tooltip sighting survives as well")
 eq(btn.OnUpdate, nil, "no cooldown polling while closed")
 fire("AUCTION_HOUSE_SHOW")
 check(btn.OnUpdate ~= nil, "reopening during cooldown restarts the countdown")

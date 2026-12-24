@@ -2,7 +2,7 @@
 -- Classic), into WowFlipLedgerDB.prices. The site turns them into the floor and history Retail gets
 -- from Blizzard. Retail records nothing here (its prices come from the API).
 --
--- Each hour (its start time) maps item ID strings to "offset|lowest|quantity|auctions". The offset
+-- Each hour of a market maps item ID strings to "offset|lowest|quantity|auctions". The offset
 -- is seconds since the hour started, and lowest is copper per unit. Three sources:
 --   * a commodity search (you open an item's listings): the exact lowest price, the total quantity
 --     and the number of listings. Until the game holds every listing (it loads more as you scroll)
@@ -12,8 +12,12 @@
 --     the game shows, auctions = 0
 --   * a full scan of the whole auction house (Scan.lua): like a search, for every commodity at once
 --
--- Every client (Retail too) also keeps the newest lowest price per item in d.ahSeen
--- ("time|lowest"), for the tooltip only; the site does not read it.
+-- The key is "hour|m" (the hour's start time, and the market's index in d.markets, an append-only
+-- list of "realm|house"), or the bare hour as a number while the realm or house is unknown.
+--
+-- Every client (Retail too) also keeps the newest lowest price per item and house in d.ahSeen
+-- ("time|lowest|house" joined with ";", no house field when unknown), for the tooltip only; the
+-- site does not read it.
 local ADDON, ns = ...
 
 -- Room for daily full scans (thousands of items each) over the two weeks kept.
@@ -27,17 +31,33 @@ ns.MAX_SEEN_ITEMS = 20000
 local SEEN_DAYS = 30
 local floor = math.floor
 
--- Retail interface numbers have six digits; every other client has no Blizzard feed.
-function ns.scansPrices()
-    local toc = ns.interface()
-    return toc ~= nil and toc < 100000
+-- Only Retail has a Blizzard feed.
+ns.scansPrices = ns.hasHouses
+
+-- The index in d.markets of this realm's house, added when new; nil while either is unknown.
+function ns.market(house)
+    local realm = house ~= "" and ns.realm() or ""
+    if realm == "" then
+        return nil
+    end
+    local d = ns.db()
+    d.markets = d.markets or {}
+    local name = realm .. "|" .. house
+    for m, known in ipairs(d.markets) do
+        if known == name then
+            return m
+        end
+    end
+    d.markets[#d.markets + 1] = name
+    return #d.markets
 end
 
 local whole = ns.whole
 
 local rowTime = ns.rowTime
 
--- The counts are session-local. Once tallied, a trim only looks at hours, even when dropping rows.
+-- The counts are session-local, per bucket key. Once tallied, a trim only looks at keys, even when
+-- dropping rows.
 local priceLog
 
 local function hourStart(t)
@@ -48,36 +68,48 @@ local function oldestHour(now)
     return hourStart(now - KEEP_DAYS * DAY)
 end
 
-local function dropHour(log, hour)
-    log.rows[hour] = nil
-    log.total = log.total - log.counts[hour]
-    log.counts[hour] = nil
+local function bucketKey(hour, market)
+    return market and string.format("%d|%d", hour, market) or hour
+end
+
+-- The hour of a bucket key, or nil.
+local function keyHour(key)
+    return type(key) == "number" and key or tonumber((tostring(key):match("^(%d+)|%d+$")))
+end
+
+local function dropBucket(log, key)
+    log.rows[key] = nil
+    log.total = log.total - log.counts[key]
+    log.counts[key] = nil
 end
 
 local function trim(log, now)
     local cutoff = oldestHour(now)
-    for hour in pairs(log.counts) do
-        if hour < cutoff then dropHour(log, hour) end
+    for key in pairs(log.counts) do
+        if keyHour(key) < cutoff then dropBucket(log, key) end
     end
     if log.total <= ns.MAX_PRICES then
         return
     end
 
-    local hours = {}
-    for hour in pairs(log.counts) do
-        hours[#hours + 1] = hour
+    local buckets = {}
+    for key in pairs(log.counts) do
+        buckets[#buckets + 1] = { key = key, hour = keyHour(key), name = tostring(key) }
     end
-    table.sort(hours)
-    for _, hour in ipairs(hours) do
-        dropHour(log, hour)
+    table.sort(buckets, function(a, b)
+        if a.hour ~= b.hour then return a.hour < b.hour end
+        return a.name < b.name
+    end)
+    for _, b in ipairs(buckets) do
+        dropBucket(log, b.key)
         if log.total <= ns.MAX_PRICES then break end
     end
 end
 
--- Adds or replaces the item's row of the hour; trims nothing. A row without listings counted
--- (browse, partial search) never replaces one with them (full search, full scan). False when
--- nothing was written.
-local function put(log, id, t, lowest, quantity, auctions)
+-- Adds or replaces the item's row in t's bucket (`at`, its bucketKey); trims nothing. A row without
+-- listings counted (browse, partial search) never replaces one with them (full search, full scan).
+-- False when nothing was written.
+local function put(log, at, id, t, lowest, quantity, auctions)
     id, t, lowest, quantity, auctions = whole(id), whole(t), whole(lowest), whole(quantity), math.max(0, whole(auctions))
     if id < 1 or lowest < 1 or quantity < 1 then
         return false
@@ -86,10 +118,10 @@ local function put(log, id, t, lowest, quantity, auctions)
     local hour = hourStart(t)
     local offset = t - hour
     local key = string.format("%d", id)
-    local bucket = log.rows[hour]
+    local bucket = log.rows[at]
     if not bucket then
         bucket = {}
-        log.rows[hour], log.counts[hour] = bucket, 0
+        log.rows[at], log.counts[at] = bucket, 0
     end
     local old = bucket[key]
     local oldAuctions = type(old) == "string" and tonumber(old:match("|(%d+)$"))
@@ -97,7 +129,7 @@ local function put(log, id, t, lowest, quantity, auctions)
         return false
     end
     if old == nil then
-        log.counts[hour] = log.counts[hour] + 1
+        log.counts[at] = log.counts[at] + 1
         log.total = log.total + 1
     end
     bucket[key] = string.format("%d|%.0f|%d|%d", offset, lowest, quantity, auctions)
@@ -122,36 +154,39 @@ local function loadPrices(d, now)
         flat[i], rows[k] = rows[k], nil
     end
     local log = { rows = rows, counts = {}, total = 0 }
-    for hour, bucket in pairs(rows) do
-        if type(hour) == "number" and hour >= cutoff and type(bucket) == "table" then
+    for key, bucket in pairs(rows) do
+        local hour = keyHour(key)
+        if hour and hour >= cutoff and type(bucket) == "table" then
             local n = 0
             for _ in pairs(bucket) do n = n + 1 end
-            log.counts[hour] = n
+            log.counts[key] = n
             log.total = log.total + n
         else
-            rows[hour] = nil
+            rows[key] = nil
         end
     end
     for _, row in ipairs(flat) do
         local t, id, low, qty, auctions = row:match("^(%d+)|(%d+)|(%d+)|(%d+)|(%d+)$")
         t = tonumber(t)
-        if t and t >= cutoff then put(log, id, t, low, qty, auctions) end
+        if t and t >= cutoff then put(log, hourStart(t), id, t, low, qty, auctions) end
     end
     d.prices = rows
     priceLog = log
     return log
 end
 
--- A full scan can feed several chunks before trimming on its final call.
-function ns.addPrices(rows, t, moreChunks)
+-- market is where the rows were seen (ns.market), nil for unknown. A full scan can
+-- feed several chunks before trimming on its final call.
+function ns.addPrices(rows, t, moreChunks, market)
     if not ns.scansPrices() then
         return 0
     end
     local now = time()
     local log = loadPrices(ns.db(), now)
+    local at = bucketKey(hourStart(whole(t)), market)
     local n = 0
     for _, r in ipairs(rows) do
-        if put(log, r[1], t, r[2], r[3], r[4]) then
+        if put(log, at, r[1], t, r[2], r[3], r[4]) then
             n = n + 1
         end
     end
@@ -160,56 +195,110 @@ function ns.addPrices(rows, t, moreChunks)
 end
 
 -- Records one scan. Prices are copper per unit; quantity the units listed.
-function ns.addPrice(id, t, lowest, quantity, auctions)
-    ns.addPrices({ { id, lowest, quantity, auctions } }, t)
+function ns.addPrice(id, t, lowest, quantity, auctions, market)
+    ns.addPrices({ { id, lowest, quantity, auctions } }, t, nil, market)
 end
 
--- The newest lowest price seen for an item, for the tooltip.
-function ns.noteSeen(id, t, lowest, seen)
+-- An item's d.ahSeen string as { t, lowest, house } entries, and back.
+local function parseSeen(s)
+    local out = {}
+    if type(s) == "string" then
+        for t, lowest, house in (s .. ";"):gmatch("(%d+)|(%d+)|?(%l?);") do
+            out[#out + 1] = { t = tonumber(t), lowest = tonumber(lowest), house = house }
+        end
+    end
+    return out
+end
+
+local function seenEntry(t, lowest, house)
+    return string.format("%d|%.0f", t, lowest) .. (house ~= "" and ("|" .. house) or "")
+end
+
+local function joinSeen(entries)
+    local out = {}
+    for i, e in ipairs(entries) do
+        out[i] = seenEntry(e.t, e.lowest, e.house)
+    end
+    return table.concat(out, ";")
+end
+
+-- The newest lowest price seen for an item in a house (nil or "" unknown), for the tooltip.
+function ns.noteSeen(id, t, lowest, seen, house)
     id, t, lowest = whole(id), whole(t), whole(lowest)
     if id < 1 or lowest < 1 then
         return
     end
     seen = seen or ns.db().ahSeen
+    house = house or ""
     local old = seen[id]
-    local oldT = old and rowTime(old)
-    if not oldT or oldT <= t then
-        seen[id] = string.format("%d|%.0f", t, lowest)
+    -- Nearly every item has one house: no tables for it, as a full scan comes here per commodity.
+    if type(old) ~= "string" or (not old:find(";", 1, true) and (old:match("|(%l)$") or "") == house) then
+        local oldT = type(old) == "string" and rowTime(old)
+        if not oldT or oldT <= t then
+            seen[id] = seenEntry(t, lowest, house)
+        end
+        return
     end
+    local entries = parseSeen(old)
+    local mine
+    for _, e in ipairs(entries) do
+        if e.house == house then
+            mine = e
+        end
+    end
+    if not mine then
+        mine = { house = house }
+        entries[#entries + 1] = mine
+    elseif mine.t > t then
+        return
+    end
+    mine.t, mine.lowest = t, lowest
+    seen[id] = joinSeen(entries)
 end
 
--- Time and lowest price last seen; nil when never seen.
-function ns.lastSeen(id)
+-- The item's last sightings, { t, lowest, house } in ns.HOUSE_ORDER; empty when never seen.
+function ns.seenByHouse(id)
     local d = WowFlipLedgerDB
-    local s = type(d) == "table" and type(d.ahSeen) == "table" and d.ahSeen[id]
-    if type(s) ~= "string" then
-        return nil
+    local entries = parseSeen(type(d) == "table" and type(d.ahSeen) == "table" and d.ahSeen[id])
+    local out = {}
+    for _, house in ipairs(ns.HOUSE_ORDER) do
+        for _, e in ipairs(entries) do
+            if e.house == house then
+                out[#out + 1] = e
+            end
+        end
     end
-    local t, lowest = s:match("^(%d+)|(%d+)$")
-    if t then
-        return tonumber(t), tonumber(lowest)
-    end
+    return out
 end
 
--- Drops prices older than SEEN_DAYS and keeps the newest MAX_SEEN_ITEMS.
+-- Drops sightings older than SEEN_DAYS and keeps the MAX_SEEN_ITEMS items seen last.
 local function trimSeen(d, now)
     local seen = d.ahSeen
     local cutoff = now - SEEN_DAYS * DAY
-    local n = 0
+    local n, newest = 0, {}
     for id, s in pairs(seen) do
-        local t = type(s) == "string" and rowTime(s)
-        if t and t >= cutoff then
-            n = n + 1
-        else
+        local fresh, all = {}, parseSeen(s)
+        for _, e in ipairs(all) do
+            if e.t >= cutoff then
+                fresh[#fresh + 1] = e
+                newest[id] = math.max(newest[id] or 0, e.t)
+            end
+        end
+        if #fresh == 0 then
             seen[id] = nil
+        else
+            n = n + 1
+            if #fresh < #all then
+                seen[id] = joinSeen(fresh)
+            end
         end
     end
     if n <= ns.MAX_SEEN_ITEMS then
         return
     end
     local kept = {}
-    for id, s in pairs(seen) do
-        kept[#kept + 1] = { id = id, t = rowTime(s) }
+    for id, t in pairs(newest) do
+        kept[#kept + 1] = { id = id, t = t }
     end
     table.sort(kept, function(a, b) return a.t > b.t end)
     for i = ns.MAX_SEEN_ITEMS + 1, #kept do
@@ -249,11 +338,12 @@ function ns.onCommodityResults(id)
 
     local okFull, full = pcall(ah.HasFullCommoditySearchResults or function() return true end, id)
     local now = time()
-    ns.noteSeen(id, now, lowest)
+    local house = ns.resultsHouse()
+    ns.noteSeen(id, now, lowest, nil, house)
     if not (okFull and full) then
         auctions = 0 -- partial: put() keeps a full search or full scan of the hour over it
     end
-    ns.addPrice(id, now, lowest, quantity, auctions)
+    ns.addPrice(id, now, lowest, quantity, auctions, ns.market(house))
 end
 
 -- The game's commodity status of an item key: true, false, or nil while it is Unknown (the client
@@ -294,8 +384,8 @@ function ns.isCommodity(id, key)
     return ok and classID ~= nil and not NOT_COMMODITY[classID]
 end
 
--- The browse list the game shows: lowest price and total quantity per item.
-function ns.scanBrowse()
+-- The browse list the game shows: lowest price and total quantity per item, seen in house.
+function ns.scanBrowse(house)
     local ah = C_AuctionHouse
     if not (ah and ah.GetBrowseResults) then
         return
@@ -311,16 +401,18 @@ function ns.scanBrowse()
         local r = results[i]
         local key = type(r) == "table" and r.itemKey
         if key and key.itemID and r.minPrice and r.totalQuantity and ns.isCommodity(key.itemID, key) then
-            ns.noteSeen(key.itemID, now, r.minPrice)
+            ns.noteSeen(key.itemID, now, r.minPrice, nil, house)
             rows[#rows + 1] = { key.itemID, r.minPrice, r.totalQuantity, 0 }
         end
     end
-    ns.addPrices(rows, now)
+    ns.addPrices(rows, now, nil, ns.market(house))
 end
 
--- Browse results arrive in many small events; read them once things have settled.
-local waiting
+-- Browse results arrive in many small events; read them once things have settled,
+-- as the house of the newest event.
+local waiting, browsed
 local function onBrowse()
+    browsed = ns.resultsHouse()
     if waiting then
         return
     end
@@ -328,7 +420,7 @@ local function onBrowse()
     waiting = true
     C_Timer.After(1, function()
         waiting = false
-        ns.scanBrowse()
+        ns.scanBrowse(browsed)
     end)
 end
 

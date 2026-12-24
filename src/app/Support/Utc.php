@@ -27,6 +27,12 @@ final class Utc
         return gmdate('Y-m-d', $ts ?? time());
     }
 
+    /** Midnight of $ts's UTC day, as a UTC database string. */
+    public static function dayStart(int $ts): string
+    {
+        return self::day($ts).' 00:00:00';
+    }
+
     /** A DATE (or DATETIME) column as read back from the database, as its `Y-m-d` day. MariaDB may add a time. */
     public static function dayOf(string $db): string
     {

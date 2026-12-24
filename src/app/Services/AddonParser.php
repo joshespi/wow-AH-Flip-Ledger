@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Support\AuctionHouse;
+use App\Support\AuctionMarket;
 use App\Support\Bounds;
 use App\Support\Game;
 use App\Support\Utc;
@@ -11,10 +13,11 @@ use App\Support\Utc;
  * TsmParser makes, so ingest treats both alike. The file is untrusted upload data: a line scanner
  * with anchored patterns, size, line and row caps.
  *
- * The addon writes one record per string ("kind|time|realm|item|qty|a|b"), which WoW's serializer
- * puts on its own line. Only the `events`, `prices`, `gold` and `inv` lists, the `last` time and the client's
- * `interface` number (which game wrote the file) and the learned item `names` are read;
- * everything else in the file (per-character snapshots) is skipped.
+ * The addon writes one record per string ("kind|time|realm|item|qty|a|b", plus the auction house as
+ * a last field when it is known), which WoW's serializer puts on its own line. Only the `events`,
+ * `prices`, `markets`, `gold` and `inv` lists, the `last` time, the client's `interface` number
+ * (which game wrote the file) and the learned item `names` are read; everything else in the file
+ * (per-character snapshots) is skipped.
  */
 class AddonParser
 {
@@ -31,14 +34,17 @@ class AddonParser
     private const INV = '/^(\d{1,9}):(\d{1,15})$/D';
 
     // Flat files store "time|item|floor|qty|auctions". Bucketed files key the same scan by
-    // hour start and item id, with "secondsOffset|floor|qty|auctions" as the value.
+    // hour start and item id, with "secondsOffset|floor|qty|auctions" as the value. The hour key is
+    // [hour] (unknown market) or ["hour|m"], m being the 1-based position in `markets`.
     private const PRICE = '/^\d{9,12}\|\d{1,9}\|\d{1,12}\|\d{1,12}\|\d{1,9}$/D';
 
-    private const PRICE_HOUR = '/^\[(\d{9,12})\] = \{$/D';
+    private const PRICE_HOUR = '/^\[(?:(\d{9,12})|"(\d{9,12})\|(\d{1,9})")\] = \{$/D';
 
     private const PRICE_ITEM = '/^\["(\d{1,9})"\] = "(\d{1,4})\|(\d{1,12})\|(\d{1,12})\|(\d{1,9})",$/D';
 
     private const MAX_PRICE_ROWS = 200_000;
+
+    private const MAX_MARKETS = 1_000;
 
     // "time|copper": the day's total gold (see Inventory.lua).
     private const GOLD = '/^(\d{9,12})\|(\d{1,14})$/D';
@@ -52,8 +58,7 @@ class AddonParser
 
     private const MAX_NAMES = 50_000;
 
-    // Letters of any script ("Aggra (Português)"), digits, spaces, apostrophes, hyphens, parentheses.
-    private const REALM = '/^[\p{L}\p{M}\p{N}\' ()-]{1,64}$/Du';
+    private const REALM = AuctionMarket::REALM;
 
     public function __construct(
         private readonly int $maxBytes = TsmParser::MAX_BYTES,
@@ -91,6 +96,9 @@ class AddonParser
         $rows = 0;
         $prices = [];
         $priceHour = null;
+        $priceMarket = '';
+        $markets = [];
+        $marketIndex = 0;
         $goldRows = 0;
         $noRealm = 0;
         $badRealm = 0;
@@ -108,7 +116,7 @@ class AddonParser
             if ($mode === 'prices' && $depth === 3) {
                 if ($priceHour !== null && count($prices) < $this->maxPriceRows
                     && preg_match(self::PRICE_ITEM, $line, $p) && (int) $p[2] < Utc::HOUR) {
-                    $prices[] = ($priceHour + (int) $p[2])."|{$p[1]}|{$p[3]}|{$p[4]}|{$p[5]}";
+                    $prices[] = ($priceHour + (int) $p[2])."|{$p[1]}|{$p[3]}|{$p[4]}|{$p[5]}{$priceMarket}";
                 }
             } elseif ($mode === 'names' && $depth === 3) {
                 // The ids a learned name belongs to: "2835," under ["Rough Stone"] = {
@@ -121,12 +129,19 @@ class AddonParser
             } elseif ($mode !== null && $depth === 2) {
                 if ($closes) {
                     $mode = null;
+                } elseif ($mode === 'markets') {
+                    // Every entry takes its position, valid or not: the price buckets count on it.
+                    if (++$marketIndex <= self::MAX_MARKETS && preg_match(self::ENTRY, $line, $m)
+                        && ($market = AuctionMarket::parse($m[1])) !== null) {
+                        $markets[$marketIndex] = $market;
+                    }
                 } elseif ($mode === 'names') {
                     $nameKey = preg_match(self::NAME_KEY, $line, $m) ? $m[1] : null;
                 } elseif ($mode === 'prices' && $opens) {
-                    $priceHour = preg_match(self::PRICE_HOUR, $line, $m) && (int) $m[1] % Utc::HOUR === 0
-                        ? (int) $m[1]
-                        : null;
+                    $hour = preg_match(self::PRICE_HOUR, $line, $m) ? (int) ($m[2] ?? $m[1]) : null;
+                    $priceHour = $hour !== null && $hour % Utc::HOUR === 0 ? $hour : null;
+                    // `markets` may come later in the file, so the index is resolved in priceRecords().
+                    $priceMarket = isset($m[3]) ? '|'.$m[3] : '';
                 } elseif (preg_match(self::ENTRY, $line, $m)) {
                     if ($mode === 'prices') {
                         if (count($prices) < $this->maxPriceRows && preg_match(self::PRICE, $m[1])) {
@@ -156,6 +171,8 @@ class AddonParser
                     $mode = 'unresolved';
                 } elseif ($line === '["prices"] = {') {
                     $mode = 'prices';
+                } elseif ($line === '["markets"] = {') {
+                    $mode = 'markets';
                 } elseif ($line === '["gold"] = {') {
                     $mode = 'gold';
                 } elseif ($line === '["inv"] = {') {
@@ -186,6 +203,7 @@ class AddonParser
             noRealm: $noRealm,
             badRealm: $badRealm,
             priceRecords: $prices,
+            markets: $markets,
         );
     }
 
@@ -214,7 +232,14 @@ class AddonParser
             default => null,
         };
 
-        if ($want === null || count($f) !== $want) {
+        if ($want === null) {
+            return null;
+        }
+
+        // The house is one field past the kind's own width; the addon leaves it out when unknown.
+        $house = count($f) === $want + 1 ? $f[$want] : AuctionHouse::UNKNOWN;
+
+        if (count($f) !== $want && ! AuctionHouse::valid($house)) {
             return null;
         }
 
@@ -237,7 +262,7 @@ class AddonParser
             return null;
         }
 
-        $row = ['realm' => $f[2], 'itemString' => $byName ? '' : 'i:'.$item, 'quantity' => (string) $qty, 'time' => (string) $time]
+        $row = ['realm' => $f[2], 'house' => $house, 'itemString' => $byName ? '' : 'i:'.$item, 'quantity' => (string) $qty, 'time' => (string) $time]
             + ($byName ? ['itemName' => $f[3]] : []);
 
         if ($kind === 'buy') {

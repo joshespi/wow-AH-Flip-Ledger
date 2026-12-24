@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Trade;
 use App\Models\User;
+use App\Support\AuctionHouse;
 use App\Support\Bounds;
 use App\Support\Bulk;
 use App\Support\Game;
@@ -15,12 +16,12 @@ use Illuminate\Support\Number;
 use InvalidArgumentException;
 
 /**
- * Imports a trades CSV (`time,item,qty,cost,note`) as the user's buys. All-or-nothing: every
+ * Imports a trades CSV (`time,item,qty,cost,note`, and optionally `house`) as the user's buys. All-or-nothing: every
  * row is validated before anything is written, so a bad file never leaves a half-imported
  * ledger. Re-importing the same file, or the trades.csv export, adds nothing.
  *
- * A row's identity is game, time (to the second), item, quantity and cost (the note is not part
- * of it), plus how many identical rows came before it in the file. The nth identical row is a
+ * A row's identity is game, time (to the second), item, quantity and cost (the note and
+ * house are not part of it), plus how many identical rows came before it in the file. The nth identical row is a
  * duplicate when the user already has n or more such buys, however they were entered (hand,
  * paste, reconcile, import); craft vendor ingredients don't count, as the export leaves them out
  * and they go with their craft. So two identical lines in one file are two lots, and a later
@@ -39,6 +40,18 @@ class TradesImportService
         2026-10-12T10:51-06:00,i:238371,625,25231.25,Arcane Wyrmfish
         2026-10-24T09:34-06:00,i:242639,5351,"2,730g 82s",Practically Pork
         CSV;
+
+    /** The same for a game with auction houses. */
+    private const TEMPLATE_HOUSES = <<<'CSV'
+        time,item,qty,cost,note,house
+        2026-10-12T10:51-06:00,i:2770,20,1.25,Copper Ore,Horde
+        2026-10-24T09:34-06:00,i:2589,40,"2g 82s",Linen Cloth,
+        CSV;
+
+    public static function template(string $game): string
+    {
+        return Game::market($game)->hasHouses() ? self::TEMPLATE_HOUSES : self::TEMPLATE;
+    }
 
     public function __construct(private TradesCsvParser $parser) {}
 
@@ -62,13 +75,17 @@ class TradesImportService
 
         $rows = [];
         $occurrence = [];
+        $houses = Game::market($game)->hasHouses();
         $now = Utc::sql();
 
         foreach ($trades as $t) {
             $id = ItemName::numericId($t['item']);
-            $problem = $id === null
-                ? "only items (i:ID) can be traded, got \"{$t['item']}\""
-                : Bounds::tradeProblem($id, $t['qty'], $t['cost'], $t['ts']);
+            $problem = match (true) {
+                $id === null => "only items (i:ID) can be traded, got \"{$t['item']}\"",
+                // Most likely another game's file.
+                $t['house'] !== AuctionHouse::UNKNOWN && ! $houses => Game::label($game).' has no separate auction houses, leave house empty',
+                default => Bounds::tradeProblem($id, $t['qty'], $t['cost'], $t['ts']),
+            };
 
             if ($problem !== null) {
                 throw new InvalidArgumentException("line {$t['line']}: {$problem}.");
@@ -87,6 +104,7 @@ class TradesImportService
                 'side' => Trade::SIDE_BUY,
                 'note' => Bounds::note($t['note']),
                 'source' => Trade::SOURCE_CSV,
+                'house' => $t['house'],
                 'import_key' => sha1(Game::keyPrefix($game).$base.'|'.$n),
                 'created_at' => $now,
                 'updated_at' => $now,

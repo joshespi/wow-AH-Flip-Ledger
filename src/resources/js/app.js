@@ -288,7 +288,7 @@ document.addEventListener('alpine:init', () => {
             // Anchor at the newest price day held (as the server does), not the clock: old scan
             // data or a fetch outage would otherwise leave the short ranges empty.
             const times = (rows) => rows.map((r) => r.ts * 1000);
-            const priced = times(d.daily);
+            const priced = [...times(d.daily), ...d.markets.flatMap((m) => m.points.map(([ts]) => ts * 1000))];
             const all = priced.length ? priced : [...times(d.buys), ...times(d.sales)];
             const newest = all.length ? Math.max(...all) : null;
             const clock = Date.now();
@@ -320,7 +320,11 @@ document.addEventListener('alpine:init', () => {
                 series(d.labels.median, pts(d.daily, (r) => r.median), GOLD, { borderWidth: 2.5 }),
                 series(d.labels.ma, ma, chartColor('--chart-average'), { borderWidth: 1.5, borderDash: [3, 3] }),
                 series(d.labels.min, pts(d.daily, (r) => r.min), chartText, { borderWidth: 1, hidden: true }),
-            ];
+            ].filter((s) => s.data.length || !d.markets.length); // no empty home line beside other markets
+
+            // The other auction houses: neutral, told apart by dash and marker shape (Game::marketLine()).
+            d.markets.forEach((m) => sets.push(series(m.label, m.points.map(([ts, c]) => ({ x: ts * 1000, y: gold(c) })), chartText,
+                { borderWidth: 1.5, borderDash: m.dash, pointStyle: m.shape, pointRadius: 3, pointHoverRadius: 5 })));
 
             if (d.typical) sets.push(series(d.labels.typical, flat(d.typical), chartText, { borderDash: [6, 4], borderWidth: 1, ...ref }));
             if (d.hist60) sets.push(series(d.labels.hist60, flat(d.hist60), REF_DIM, { borderDash: [2, 4], borderWidth: 1, ...ref }));

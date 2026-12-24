@@ -17,24 +17,35 @@ trait SeedsUserRows
     }
 
     /** A sale as TSM logs it; `$unit` is per unit after the AH cut, `$at` epoch seconds or a UTC string. */
-    protected function seedSale(User $user, int $item, int $qty, int $unit, int|string $at, string $game = Game::RETAIL, string $source = 'Auction'): void
+    protected function seedSale(User $user, int $item, int $qty, int $unit, int|string $at, string $game = Game::RETAIL, string $source = 'Auction', string $house = ''): void
     {
         static $n = 0;
 
         DB::table('tsm_sales')->insert([
             'user_id' => $user->id, 'game' => $game, 'realm' => 'R', 'item_id' => $item, 'qty' => $qty, 'unit_price_copper' => $unit,
-            'sold_at' => is_int($at) ? Utc::sql($at) : $at, 'source' => $source, 'dedupe_key' => sha1('seeded sale '.++$n),
+            'sold_at' => is_int($at) ? Utc::sql($at) : $at, 'source' => $source, 'dedupe_key' => sha1('seeded sale '.++$n), 'house' => $house,
         ]);
     }
 
     /** An expired auction as TSM logs it; `$at` epoch seconds. */
-    protected function seedExpired(User $user, int $item, int $at, string $game = Game::RETAIL, int $qty = 1): void
+    protected function seedExpired(User $user, int $item, int $at, string $game = Game::RETAIL, int $qty = 1, string $house = ''): void
     {
         static $n = 0;
 
         DB::table('tsm_expired')->insert([
             'user_id' => $user->id, 'game' => $game, 'realm' => 'R', 'item_id' => $item, 'qty' => $qty,
-            'at' => Utc::sql($at), 'dedupe_key' => sha1('seeded expiry '.++$n),
+            'at' => Utc::sql($at), 'dedupe_key' => sha1('seeded expiry '.++$n), 'house' => $house,
+        ]);
+    }
+
+    /** A lost deposit as the addon records it; `$at` epoch seconds. */
+    protected function seedDeposit(User $user, int $item, int $lost, int $at, string $game = Game::RETAIL, string $house = '', int $qty = 1): void
+    {
+        static $n = 0;
+
+        DB::table('ah_deposits')->insert([
+            'user_id' => $user->id, 'game' => $game, 'realm' => 'R', 'item_id' => $item, 'qty' => $qty, 'lost_copper' => $lost,
+            'at' => Utc::sql($at), 'dedupe_key' => sha1('seeded deposit '.++$n), 'house' => $house,
         ]);
     }
 

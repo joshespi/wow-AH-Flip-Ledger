@@ -125,4 +125,48 @@ class AddonParserRecordShapeTest extends TestCase
 
         $this->assertSame($name, $data->rows('csvSales')[0]['itemName']);
     }
+
+    /** @return array<string, array{string, string}> record at its own width, csv section */
+    public static function kinds(): array
+    {
+        $t = self::T;
+
+        return [
+            'buy' => ["buy|{$t}|Area52|100|2|100", 'csvBuys'],
+            'sale' => ["sale|{$t}|Area52|100|2|2000|100", 'csvSales'],
+            'expired' => ["expired|{$t}|Area52|100|2", 'csvExpired'],
+            'cancelled' => ["cancelled|{$t}|Area52|100|2", 'csvCancelled'],
+            'deposit' => ["deposit|{$t}|Area52|100|2|50", 'csvDeposits'],
+        ];
+    }
+
+    #[DataProvider('kinds')]
+    public function test_the_house_is_an_optional_last_field(string $record, string $section): void
+    {
+        $plain = $this->parse([$record])->rows($section);
+        $this->assertCount(1, $plain);
+        $this->assertSame('', $plain[0]['house']);
+
+        foreach (['a', 'h', 'n'] as $house) {
+            $this->assertSame([['house' => $house] + $plain[0]], array_map(
+                fn (array $r) => ['house' => $r['house']] + $r, $this->parse(["{$record}|{$house}"])->rows($section)), 'nothing else moves');
+        }
+    }
+
+    #[DataProvider('kinds')]
+    public function test_any_other_extra_field_drops_the_record(string $record, string $section): void
+    {
+        $data = $this->parse(["{$record}|x", "{$record}|H", "{$record}|", "{$record}|ah", "{$record}|h|h", "{$record}|h|"]);
+
+        $this->assertSame([], $data->rows($section));
+    }
+
+    public function test_an_unresolved_sale_carries_its_house(): void
+    {
+        $sale = 'sale|'.self::T.'|Area52|Rough Stone|2|2000|100';
+        $sales = $this->parse([], [$sale.'|n', $sale, $sale.'|x'])->rows('csvSales');
+
+        $this->assertSame(['n', ''], array_column($sales, 'house'));
+        $this->assertSame(['Rough Stone', 'Rough Stone'], array_column($sales, 'itemName'));
+    }
 }

@@ -6,6 +6,7 @@ use App\Livewire\Concerns\LocksGame;
 use App\Livewire\Concerns\ReportsErrors;
 use App\Services\ReconcileService;
 use App\Support\Bounds;
+use App\Support\Game;
 use App\Support\Money;
 use Illuminate\View\View;
 use InvalidArgumentException;
@@ -214,6 +215,6 @@ class Reconcile extends Component
         // Rows that were handled elsewhere drop out of the selection.
         $this->selected = array_values(array_intersect(array_map('intval', $this->selected), $shown));
 
-        return view('livewire.reconcile', ['rows' => $rows, 'vendored' => $reconcile->vendoredTotals($user, $this->game)]);
+        return view('livewire.reconcile', ['rows' => $rows, 'vendored' => $reconcile->vendoredTotals($user, $this->game), 'houses' => Game::market($this->game)->hasHouses()]);
     }
 }

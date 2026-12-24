@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Upload;
 use App\Models\User;
+use App\Support\AuctionHouse;
 use App\Support\Bounds;
 use App\Support\Bulk;
 use App\Support\Game;
@@ -256,7 +257,7 @@ class IngestService
     }
 
     /**
-     * The valid rows of one TSM table: $base, the columns every table shares (realm, item, qty,
+     * The valid rows of one TSM table: $base, the columns every table shares (realm, house, item, qty,
      * dedupe key) and what $extra adds. $extra returns null to reject a row; rejected rows
      * count as skipped.
      *
@@ -269,6 +270,7 @@ class IngestService
     {
         $out = [];
         $occurrence = [];
+        $houses = Game::market($base['game'])->hasHouses();
 
         foreach ($rows as $r) {
             $c = $this->common($r);
@@ -282,6 +284,8 @@ class IngestService
 
             $out[] = $base + [
                 'realm' => $c['realm'],
+                // Not part of the key, so a record sent again with its house adds nothing.
+                'house' => $houses && AuctionHouse::valid($r['house'] ?? null) ? $r['house'] : AuctionHouse::UNKNOWN,
                 'item_id' => $c['item'],
                 'qty' => $c['qty'],
                 $keyColumn => $this->key($kind, $r, $occurrence),

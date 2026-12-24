@@ -42,6 +42,7 @@
                         <th scope="col" class="w-8"><span class="sr-only">{{ __('Select') }}</span></th>
                         <th scope="col">{{ __('When') }}</th>
                         <th scope="col">{{ __('Item') }}</th>
+                        @if ($houses)<th scope="col">{{ __('House') }}</th>@endif
                         <th scope="col" class="num">{{ __('Qty') }}</th>
                         <th scope="col" class="num">{{ __('Unit') }}</th>
                         <th scope="col" class="num">{{ __('Total') }}</th>
@@ -55,6 +56,7 @@
                             @if ($editing === $r['id'])
                                 <td><input type="datetime-local" wire:model="time" aria-label="{{ __('When') }}" class="field text-sm"></td>
                                 <td>{{ \App\Support\ItemName::display($r['name'], $r['item_id']) }}</td>
+                                @if ($houses)<x-house-cell :house="$r['house']" />@endif
                                 <td class="num"><input type="text" inputmode="numeric" wire:model="qty" aria-label="{{ __('Quantity') }}" class="w-24 field text-sm text-end"></td>
                                 <td class="num"><x-money :copper="$r['unit']" /></td>
                                 <td class="num"><input type="text" wire:model="cost" aria-label="{{ __('Total cost') }}" class="w-40 field text-sm text-end"></td>
@@ -75,6 +77,7 @@
                                         <x-chip type="Likely double count" tone="amber" class="ms-2" title="{{ __('This quantity is exactly twice a buy you recorded at about the same time.') }}" />
                                     @endif
                                 </td>
+                                @if ($houses)<x-house-cell :house="$r['house']" />@endif
                                 <td class="num">{{ number_format($r['qty']) }}</td>
                                 <td class="num"><x-money :copper="$r['unit']" /></td>
                                 <td class="num"><x-money :copper="$r['cost']" /></td>
@@ -87,7 +90,7 @@
                             @endif
                         </tr>
                         @if ($errors->has('row'.$r['id']))
-                            <tr wire:key="e{{ $r['id'] }}"><td colspan="7"><x-input-error :messages="$errors->get('row'.$r['id'])" /></td></tr>
+                            <tr wire:key="e{{ $r['id'] }}"><td colspan="{{ $houses ? 8 : 7 }}"><x-input-error :messages="$errors->get('row'.$r['id'])" /></td></tr>
                         @endif
                     @endforeach
                 </tbody>

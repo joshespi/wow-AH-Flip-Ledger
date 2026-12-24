@@ -3,12 +3,14 @@
 namespace App\Services;
 
 use App\Models\User;
+use App\Support\AuctionMarket;
 use App\Support\Game;
 use App\Support\ItemName;
 use App\Support\LedgerTimeline;
 use App\Support\MarketStats;
 use App\Support\Money;
 use App\Support\Utc;
+use Illuminate\Support\Arr;
 
 /**
  * Everything the item page shows for one commodity: the user's own timeline (buys, sales,
@@ -22,10 +24,12 @@ class ItemDetailService
 
     public const CHART_DAYS = 90;
 
-    public function __construct(private LedgerService $ledger) {}
+    public function __construct(private LedgerService $ledger, private ItemMarketsService $markets) {}
 
     /**
-     * Null when the user has no history with the item and no prices exist for it either.
+     * Null when the user has no history with the item and no prices exist for it in any market.
+     * `market` and `daily` are the home market's; `markets` compares all of them (ItemMarketsService),
+     * empty for a game without houses.
      *
      * @return ?array{
      *     id: int, name: string,
@@ -34,6 +38,7 @@ class ItemDetailService
      *     steps: list<array{ts: int, held: int, avg: ?float}>,
      *     buys: list<array{ts: int, unit: int, qty: int}>, sales: list<array{ts: int, unit: int, qty: int}>,
      *     market: ?array<string, mixed>, daily: list<array{ts: int, median: int, min: int}>,
+     *     markets: list<array{market: AuctionMarket, home: bool, stats: ?array<string, mixed>, daily: list<array{ts: int, median: int, min: int}>}>,
      *     sale_range: ?array{high: int, low: int, avg: int}, expired_after_sale: array{count: int, sold: bool}
      * }
      */
@@ -42,11 +47,20 @@ class ItemDetailService
         $tl = new LedgerTimeline($itemId, self::TIMELINE_ROWS);
         $this->ledger->run(LedgerEvents::forUser($user, $game, $itemId, $tl));
 
-        $stat = MarketStats::forItems($user, $game, [$itemId])[$itemId] ?? null;
-        $daily = $this->daily($user, $game, $itemId, $stat);
+        $markets = array_map(fn (array $m): array => [
+            'market' => $m['market'], 'home' => $m['home'], 'stats' => $this->stats($m['stat']), 'daily' => $this->live($m['daily'], $m['stat']),
+        ], $this->markets->forItem($user, $game, $itemId, self::CHART_DAYS));
+
+        if (Game::market($game)->hasHouses()) {
+            $home = Arr::first($markets, fn (array $m): bool => $m['home']) ?? ['stats' => null, 'daily' => []];
+        } else {
+            $stat = MarketStats::forItems($user, $game, [$itemId])[$itemId] ?? null;
+            $home = ['stats' => $this->stats($stat), 'daily' => $this->live(Game::market($game)->itemDaily($user, $itemId, self::CHART_DAYS, AuctionMarket::unknown()), $stat)];
+        }
+
         $name = ItemName::forUser($user, $game, [$itemId])[$itemId] ?? null;
 
-        if ($tl->total === 0 && $stat === null && $daily === [] && $name === null) {
+        if ($tl->total === 0 && $home['stats'] === null && $home['daily'] === [] && $markets === [] && $name === null) {
             return null;
         }
 
@@ -61,8 +75,9 @@ class ItemDetailService
             'steps' => $tl->steps,
             'buys' => $tl->buys,
             'sales' => $tl->sales,
-            'market' => $this->market($stat),
-            'daily' => $daily,
+            'market' => $home['stats'],
+            'daily' => $home['daily'],
+            'markets' => $markets,
             'sale_range' => $this->saleRange($tl->sales),
             'expired_after_sale' => ['count' => $expiry['since'] ?? 0, 'sold' => $expiry['sold'] ?? $tl->sales !== []],
         ];
@@ -89,7 +104,7 @@ class ItemDetailService
     }
 
     /** Market numbers; derived ones are null until the item has enough history. */
-    private function market(?object $s): ?array
+    private function stats(?object $s): ?array
     {
         if ($s === null) {
             return null;
@@ -106,19 +121,18 @@ class ItemDetailService
     }
 
     /**
-     * Daily floors for the last CHART_DAYS days (anchored at the newest day we hold, not the
-     * clock), then the latest snapshot as a final point.
+     * Daily floors (anchored at the newest day we hold, not the clock), then the latest snapshot as
+     * a final point.
      *
+     * @param  list<array{ts: int, median: int, min: int}>  $daily
      * @return list<array{ts: int, median: int, min: int}>
      */
-    private function daily(User $user, string $game, int $itemId, ?object $stat): array
+    private function live(array $daily, ?object $stat): array
     {
-        $out = Game::market($game)->itemDaily($user, $itemId, self::CHART_DAYS);
-
         if ($stat !== null) {
-            $out[] = ['ts' => Utc::ts($stat->taken_at), 'median' => (int) $stat->floor, 'min' => (int) $stat->floor, 'live' => true];
+            $daily[] = ['ts' => Utc::ts($stat->taken_at), 'median' => (int) $stat->floor, 'min' => (int) $stat->floor, 'live' => true];
         }
 
-        return $out;
+        return $daily;
     }
 }
