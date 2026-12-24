@@ -115,7 +115,7 @@ jobs:
           fi
 
   deploy:
-    name: Deploy to core-services
+    name: Deploy to apps
     needs: [test, addon, gate]
     if: needs.gate.outputs.deploy == 'true'
     runs-on: [self-hosted, homelab, ledger]
@@ -125,7 +125,7 @@ jobs:
       cancel-in-progress: false
     env:
       REF: ${{ needs.gate.outputs.ref }}
-      DEPLOY_SSH: ssh -i /home/runner/.ssh/deploy -o BatchMode=yes joshe@192.168.86.42
+      DEPLOY_SSH: ssh -i /home/runner/.ssh/deploy -o BatchMode=yes joshe@apps
     steps:
       # deploy-app on the server runs DEPLOY_REF=$REF scripts/deploy.sh, which
       # ends with a /up health check and fails the step if the app is down.

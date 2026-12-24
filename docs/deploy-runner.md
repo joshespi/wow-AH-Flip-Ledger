@@ -15,7 +15,7 @@ GitHub (checks on hosted runners) -> self-hosted runner -> ssh forced command ->
 - Job runs in the `production` environment (GitHub: add a required reviewer there) and in the
   `deploy-ledger` concurrency group (one deploy at a time, none cancelled).
 - The runner user holds an SSH private key (ci.yml: `/home/runner/.ssh/deploy`) used only for this.
-  `DEPLOY_SSH` in ci.yml names the key, the server user and the host (`joshe@192.168.86.42`). Keep
+  `DEPLOY_SSH` in ci.yml names the key, the server user and the host (`joshe@apps`). Keep
   them in step with the server.
 - Fork PRs must not reach this runner: in repo settings require approval for workflows from outside
   contributors (Actions > General), and limit the runner group to this repo and to `main` / `v*` refs.

@@ -136,13 +136,13 @@ Dashboard (per game, or the combined All view), Positions, Item detail, Trades (
 
 ## Phase 23: CI and deploy runner
 
-Same pattern as tv-tracking: checks on GitHub's runners, deploy on a self-hosted homelab runner that SSHes to core-services and runs `deploy-app ledger <ref>`. Steps in `docs/deploy-runner.md`.
+Same pattern as tv-tracking: checks on GitHub's runners, deploy on a self-hosted homelab runner that SSHes to `apps` and runs `deploy-app ledger <ref>`. Steps in `docs/deploy-runner.md`.
 
 - [x] `.github/workflows/ci.yml` builds the Docker image and runs phpunit, Pint, Composer audit and the asset build in it, plus the addon tests. A `v*` tag on main or a merged PR labelled `deploy` deploys. Failures flag the deploy step for manual recovery.
 - [x] `scripts/deploy.sh` locks the checkout, verifies a database dump before switching refs, and records the dump with both commit hashes. `--status` reports a failed attempt's record (nothing rolls back automatically, migrations may have run). A successful deploy clears the record; an older `--ref` needs `ALLOW_DOWNGRADE=1`. The script restarts scheduler, nginx and backup and checks `/up`.
 - [ ] GitHub: `production` environment and `deploy` label (mine).
 - [ ] Register a second runner on the homelab for this repo, labels `homelab,ledger` (mine).
-- [ ] Add the `ledger` case to `/usr/local/bin/deploy-app` on core-services (mine).
+- [ ] Add the `ledger` case to `/usr/local/bin/deploy-app` on `apps` (mine).
 - [ ] Verify the pre-deploy dump and `--status` on a non-production homelab deployment, then run the first CI deploy.
 - [ ] GitHub: required reviewer on `production` and a `v*` tag ruleset (mine; see `docs/deploy-runner.md`).
 
