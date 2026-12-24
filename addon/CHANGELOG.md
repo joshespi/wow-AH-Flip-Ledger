@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.2
+
+- The under-vendor warning is much harder to miss: a large pulsing red banner over the auction house window while your price is too low, and large mid-screen text with a warning sound after a post below vendor (the chat line stays).
+
 ## 1.7.0
 
 - New: auction houses are tracked on Forever and Classic. Alliance, Horde and the neutral goblin auction house have their own prices, so the addon now notes which one a buy, sale, expired or cancelled auction, lost deposit or price belongs to. Retail is unchanged: it has one auction house.

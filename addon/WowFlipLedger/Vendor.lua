@@ -1,7 +1,8 @@
 -- Under-vendor warning: an auction whose unit price, after the auction house's 5% cut, pays less
--- than the vendor would. A red line on Blizzard's sell frame while the price is too low, and a chat
--- and on-screen warning after any such post (TSM's included). Hooks only read: nothing here can
--- stop or change a post. Frame and method names are unverified in game (PLAN.md).
+-- than the vendor would. A big red banner over Blizzard's auction window while the price is too low,
+-- and a raid-warning style message, sound and chat line after any such post (TSM's included).
+-- Hooks only read: nothing here can stop or change a post. Frame and method names are unverified
+-- in game (PLAN.md).
 local ADDON, ns = ...
 
 local REPEAT_SECONDS = 30
@@ -26,15 +27,28 @@ local function cutText()
     return string.format("%d%%", ns.whole(ns.AH_CUT * 100))
 end
 
--- The sell frame's line, or nil.
+-- The sell banner's detail text, or nil.
 function ns.vendorWarning(id, unit)
     local vendor, net = ns.underVendor(id, unit)
     if vendor then
-        return string.format("Below vendor: you get %s each after the %s cut, a vendor pays %s.", ns.money(net), cutText(), ns.money(vendor))
+        return string.format("You get %s each after the %s cut. A vendor pays %s.", ns.money(net), cutText(), ns.money(vendor))
     end
 end
 
 -- After a post -------------------------------------------------------------------------------
+
+-- Large text mid-screen with the raid warning sound; the small error text where that is missing.
+local function shout(text)
+    local red = ns.color("red")
+    if RaidNotice_AddMessage and RaidWarningFrame then
+        RaidNotice_AddMessage(RaidWarningFrame, text, { r = red[1], g = red[2], b = red[3] })
+    elseif UIErrorsFrame and UIErrorsFrame.AddMessage then
+        UIErrorsFrame:AddMessage(text, red[1], red[2], red[3])
+    end
+    if PlaySound and SOUNDKIT and SOUNDKIT.RAID_WARNING then
+        PlaySound(SOUNDKIT.RAID_WARNING, "Master")
+    end
+end
 
 -- Item id => time last warned: TSM posts one auction per call, so a batch warns once.
 local warned = {}
@@ -54,10 +68,8 @@ function ns.warnPosted(id, unit, qty)
     local count = (tonumber(qty) or 0) > 1 and (ns.whole(qty) .. " x ") or ""
     local msg = string.format("Posted %s%s at %s each, below vendor: you get %s after the %s cut, a vendor pays %s.",
         count, ns.itemName(id), ns.money(unit), ns.money(net), cutText(), ns.money(vendor))
-    ns.print("|cffff3333" .. msg .. "|r")
-    if UIErrorsFrame and UIErrorsFrame.AddMessage then
-        UIErrorsFrame:AddMessage("WFL: " .. ns.itemName(id) .. " posted below vendor price", 1, 0.2, 0.2)
-    end
+    ns.print(ns.colorCode("red") .. msg .. "|r")
+    shout("WFL: " .. ns.itemName(id) .. " posted BELOW VENDOR price")
 end
 
 local function locationId(location)
@@ -144,19 +156,45 @@ local function legacyPrice()
     return id, price / math.max(stack, 1)
 end
 
--- A red line under anchor, inside parent, refreshed while parent is shown. read returns id, unit.
+-- The banner: pulsing red border, dark red fill, huge title, prices below. Sits on top of the
+-- auction window, clamped to the screen, and takes no mouse input.
+local function makeBanner(owner, window)
+    local b = CreateFrame("Frame", nil, owner)
+    b:SetSize(640, 76)
+    b:SetPoint("BOTTOM", window, "TOP", 0, 6)
+    b:SetFrameStrata("DIALOG")
+    b:SetClampedToScreen(true)
+    b.border = b:CreateTexture(nil, "BACKGROUND")
+    b.border:SetAllPoints()
+    b.border:SetColorTexture(1, 0.1, 0.1, 1)
+    local fill = b:CreateTexture(nil, "BORDER")
+    fill:SetPoint("TOPLEFT", 4, -4)
+    fill:SetPoint("BOTTOMRIGHT", -4, 4)
+    fill:SetColorTexture(0.35, 0, 0, 1)
+    b.title = b:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+    b.title:SetPoint("TOP", 0, -12)
+    ns.setColor(b.title, "gold")
+    b.title:SetText("BELOW VENDOR PRICE")
+    b.detail = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
+    b.detail:SetPoint("BOTTOM", 0, 13)
+    b:SetScript("OnUpdate", function()
+        b.border:SetAlpha(0.65 + 0.35 * math.sin(GetTime() * 5))
+    end)
+    b:Hide()
+    return b
+end
+
+-- Shows the banner over window while parent (a sell frame) is shown and its price is too low.
+-- read returns id, unit.
 local watchers = {}
 
-local function watch(parent, anchor, read)
+local function watch(parent, window, read)
     if not parent or watchers[parent] then
         return
     end
     local w = CreateFrame("Frame", nil, parent)
-    local line = w:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    line:SetPoint("TOP", anchor or parent, "BOTTOM", 0, -4)
-    line:SetTextColor(1, 0.2, 0.2)
-    line:Hide()
-    watchers[parent] = { frame = w, line = line }
+    local banner = makeBanner(w, window or parent)
+    watchers[parent] = { frame = w, banner = banner }
 
     local elapsed = REFRESH_SECONDS
     -- Memo: skip rebuilding the text while item, price and vendor price are unchanged (the vendor
@@ -164,7 +202,7 @@ local function watch(parent, anchor, read)
     local lastId, lastUnit, lastVendor, shown
     local function clear()
         lastId, lastUnit, lastVendor, shown = nil, nil, nil, nil
-        line:Hide()
+        banner:Hide()
     end
     -- A closed sell frame no longer names the slot's item for a later post (TSM's).
     w:SetScript("OnHide", function()
@@ -190,10 +228,10 @@ local function watch(parent, anchor, read)
         local text = ns.vendorWarning(id, unit)
         shown = text or false
         if text then
-            line:SetText(text)
-            line:Show()
+            banner.detail:SetText(text)
+            banner:Show()
         else
-            line:Hide()
+            banner:Hide()
         end
     end)
 end
@@ -203,12 +241,12 @@ function ns.watchSellFrames()
     if ah then
         for _, f in ipairs({ ah.CommoditiesSellFrame, ah.ItemSellFrame }) do
             if f and f.GetItem and f.GetUnitPrice then
-                watch(f, f.PostButton, retailPrice)
+                watch(f, ah, retailPrice)
             end
         end
     end
     if AuctionFrameAuctions and GetAuctionSellItemInfo then
-        watch(AuctionFrameAuctions, AuctionsCreateAuctionButton, legacyPrice)
+        watch(AuctionFrameAuctions, AuctionFrame, legacyPrice)
     end
 end
 

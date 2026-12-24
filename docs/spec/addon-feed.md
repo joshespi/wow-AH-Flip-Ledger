@@ -52,8 +52,8 @@ What the in-game addon records for the site, how the site's ledger gets back int
 
 ### Under-vendor warning (1.6.0)
 
-32. When a unit price after the 5% cut is below the vendor price, the auction house sell frame shows a red line.
-33. After such a post (including TradeSkillMaster's posts) a chat and on-screen warning appears, at most once per item per 30 seconds. It only warns and never stops or changes a post.
+32. When a unit price after the 5% cut is below the vendor price, a large red banner shows over the auction house window.
+33. After such a post (including TradeSkillMaster's posts) a chat line and large on-screen text with a warning sound appear, at most once per item per 30 seconds. It only warns and never stops or changes a post.
 
 ### Distribution
 

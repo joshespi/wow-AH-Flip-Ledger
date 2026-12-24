@@ -173,7 +173,7 @@ Same pattern as tv-tracking: checks on GitHub's runners, deploy on a self-hosted
 - [ ] Measure a player's full-scan SavedVariables file after two weeks of use: retained price rows, serialized size, and login/reload time. If that cost warrants reducing retention, compare the resulting hourly coverage and derived price history before changing the 150k cap or sampling frequency.
 - [ ] Import string: paste a real one, compare tooltip and panel with Positions, buy one item and see "since import" move (Phase 20).
 - [ ] Tooltip history: browse the AH, collect a sale mail, hover the item, Retail and Forever (Phase 20).
-- [ ] Under-vendor warning: the sell frame line on Retail (`CommoditiesSellFrame` / `ItemSellFrame`, `GetItem`, `GetUnitPrice`, below `PostButton`) and Classic/Forever (`AuctionFrameAuctions.priceType`, `BuyoutPrice`, `AuctionsStackSizeEntry`, `GetAuctionSellItemInfo` itemID); whether `PostItem` buyout is per unit; that the line does not overlap the frame (Under-vendor warning).
+- [ ] Under-vendor warning: the sell banner on Retail (`CommoditiesSellFrame` / `ItemSellFrame`, `GetItem`, `GetUnitPrice`, above `AuctionHouseFrame`) and Classic/Forever (`AuctionFrameAuctions.priceType`, `BuyoutPrice`, `AuctionsStackSizeEntry`, `GetAuctionSellItemInfo` itemID); whether `PostItem` buyout is per unit; that the banner sits above the window without covering it, and the raid-warning text and sound fire on a post (Under-vendor warning).
 - [ ] Gold: `PLAYER_MONEY` / `ACCOUNT_MONEY` timing, `C_Bank.FetchDepositedMoney(Enum.BankType.Account)`, Forever and Classic (Phase 21).
 
 **Code work**
@@ -266,7 +266,7 @@ Forever and Classic have three houses per realm with different prices, so Phase 
 Addon 1.7.0; the migration, the new keys and `Bulk::upsertNewer` were smoke-tested on MariaDB. Details: CLAUDE.md "Auction houses" and `docs/spec/`. What needs a client is in Open work.
 
 ### Under-vendor warning
-Addon 1.6.0 (`Vendor.lua`): warns when unit price x 0.95 is below the vendor sell price. A red line on the sell frame (Retail and legacy) while the price is too low, and a chat plus `UIErrorsFrame` warning after `PostCommodity`, `PostItem` or `PostAuction` (TSM posts included; once per item per 30 s). Read-only hooks: it cannot stop a post. Frame names unverified in game: see Open work.
+Addon 1.6.0 (`Vendor.lua`), banner, large text and sound in 1.7.2: warns when unit price x 0.95 is below the vendor sell price. A large pulsing red banner over the auction window (Retail and legacy) while the price is too low, and a chat line plus raid-warning text and sound after `PostCommodity`, `PostItem` or `PostAuction` (TSM posts included; once per item per 30 s). Read-only hooks: it cannot stop a post. Frame names unverified in game: see Open work.
 
 ### Tip jar
 `/donate` page (404 unless a method is set) with Venmo (`LEDGER_VENMO` and `public/venmo-qr.png`), GitHub Sponsors (`LEDGER_GITHUB_SPONSORS`) and Bitcoin (`LEDGER_BITCOIN_ADDRESS`). The shared footer links to the tip jar when any donation method is set, and to Discord when `LEDGER_DISCORD_URL` is set. The addon Support panel (`/wfl support`) offers copyable links and the Bitcoin address.
