@@ -1,7 +1,7 @@
 <x-public-layout :title="__('Privacy')">
     <article class="legal">
         <h1 class="page-title">{{ __('Privacy') }}</h1>
-        <p class="text-sm text-ink-secondary">Last updated 23 December 2026</p>
+        <p class="text-sm text-ink-secondary">Last updated 25 December 2026</p>
 
         <p>This explains what {{ config('app.name') }} stores about you, why, and how to get it out or have it deleted.</p>
 
