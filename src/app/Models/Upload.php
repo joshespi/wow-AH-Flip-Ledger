@@ -18,6 +18,9 @@ class Upload extends Model
 
     public const SOURCE_MANUAL = 'manual';
 
+    /** Sent by the desktop app. */
+    public const SOURCE_APP = 'app';
+
     /** Older rows only: sent by the removed Go uploader through the removed API. */
     public const SOURCE_LEGACY_UPLOADER = 'uploader';
 

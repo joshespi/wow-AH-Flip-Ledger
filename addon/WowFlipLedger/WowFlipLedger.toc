@@ -5,6 +5,7 @@
 ## Author: Josh Espinoza
 ## X-Curse-Project-ID: 1783753
 ## SavedVariables: WowFlipLedgerDB
+## OptionalDeps: WowFlipLedger_Sync
 ## Category: Auction & Economy
 ## X-Website: https://wowledger.joshespi.com
 

@@ -34,6 +34,7 @@ class SettingsController extends Controller
             'timezones' => DateTimeZone::listIdentifiers(),
             'regions' => config('ledger.regions'),
             'limits' => self::NUMBERS,
+            'pcs' => $request->user()->tokens()->latest('id')->get(),
         ]);
     }
 

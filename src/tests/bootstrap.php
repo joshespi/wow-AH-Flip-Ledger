@@ -22,6 +22,10 @@ $testEnv = [
     'BROADCAST_CONNECTION' => 'null',
     'BCRYPT_ROUNDS' => '4',
     'APP_DEBUG' => 'false',
+    // Off by default is part of what the tests check; a developer's .env may switch it on.
+    'LEDGER_DESKTOP' => 'false',
+    'LEDGER_DESKTOP_VERSION' => '',
+    'LEDGER_DESKTOP_MIN_VERSION' => '0.0.0',
     // The entrypoint runs `optimize` in production only, but a cached route file would hide
     // routes added since. Point the route cache at a path that never exists.
     'APP_ROUTES_CACHE' => sys_get_temp_dir().'/phpunit-no-route-cache.php',

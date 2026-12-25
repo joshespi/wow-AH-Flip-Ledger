@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.0
+
+- Works with the new WoW Flip Ledger app for Windows: it uploads your file when you close WoW and brings your positions and prices back into the game, so there is nothing to paste. /wfl import still works, and the newer of the two is used.
+
 ## 1.7.2
 
 - The under-vendor warning is much harder to miss: a large pulsing red banner over the auction house window while your price is too low, and large mid-screen text with a warning sound after a post below vendor (the chat line stays).

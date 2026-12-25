@@ -144,6 +144,11 @@ class DataExportService
                         ->select('received_at', 'source', 'origin', 'status', 'bytes', 'client_version', 'wow_account', 'error', 'game')->cursor(),
                     fn ($r) => [$iso($r->received_at), $r->source, $r->origin, $r->status, $r->bytes, $r->client_version, $r->wow_account, $r->error, $r->game],
                 ],
+                'connected_pcs.csv' => [
+                    ['name', 'connected_at', 'last_used_at'],
+                    $user->tokens()->orderBy('id')->get(),
+                    fn ($r) => [$r->name, $iso($r->created_at), $iso($r->last_used_at)],
+                ],
                 'account.csv' => [
                     ['field', 'value'],
                     [
@@ -261,8 +266,9 @@ class DataExportService
             watchlist.csv        Your watchlist and targets (copper per unit).
             alert_states.csv     Price alerts: per item and rule (buy_target, sell_target or profit),
                                  whether it was on at the last check and when an email was last sent.
-            uploads.csv          Your upload history. client_version and wow_account are set only on
-                                 uploads from the old companion uploader; manual uploads leave them blank.
+            uploads.csv          Your upload history. client_version is set on uploads from the Windows
+                                 app and the old companion uploader, wow_account only on the latter's.
+            connected_pcs.csv    PCs connected with the Windows app (never their access keys).
             account.csv          Your account settings: name, email, timezone, region, enabled games,
                                  game view, default game, home markets (the auction house you chose
                                  per game, as game=realm|house; a game left on automatic is not
@@ -275,7 +281,8 @@ class DataExportService
 
             item_name is the name your account shows for that item in that row's game: your own
             learned name for Forever and Classic (blank when none), the shared catalog for Retail.
-            Every file but watchlist.csv, alert_states.csv, account.csv and activity_days.csv has a game column
+            Every file but watchlist.csv, alert_states.csv, connected_pcs.csv, account.csv and
+            activity_days.csv has a game column
             (retail, forever or classic): each game is a separate ledger.
             Forever and Classic have three auction houses per realm: house is a (Alliance), h (Horde)
             or n (Neutral), and empty when unknown (older records, TradeSkillMaster rows, Retail).

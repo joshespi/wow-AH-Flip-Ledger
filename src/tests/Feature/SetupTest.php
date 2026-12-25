@@ -25,6 +25,19 @@ class SetupTest extends TestCase
             ->assertSee(route('uploads.index'), false)->assertSee('/reload');
     }
 
+    public function test_setup_leads_with_the_app_once_it_is_switched_on(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user)->get('/setup')->assertDontSee('Windows app')->assertSee('2. Upload your file');
+
+        config(['ledger.desktop.enabled' => true, 'ledger.desktop.releases_url' => 'https://example.test/releases']);
+        $this->get('/setup')->assertSee('href="https://example.test/releases"', false)
+            ->assertSeeInOrder(['2. Get the Windows app', 'not signed', 'Or upload by hand']);
+
+        config(['ledger.desktop.latest_version' => '1.2.3']);
+        $this->get('/setup')->assertSee('https://example.test/releases/tag/desktop-v1.2.3', false);
+    }
+
     public function test_progress_waits_then_reports_the_first_upload(): void
     {
         $user = User::factory()->create();

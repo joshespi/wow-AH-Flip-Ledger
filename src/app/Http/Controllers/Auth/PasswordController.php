@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Services\DeviceLinkService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -15,6 +16,7 @@ class PasswordController extends Controller
     /**
      * Update the user's password. Every other session and remember-me cookie of the account is
      * signed out (new remember token here, AuthenticateSession for sessions); this one stays.
+     * Connected PCs are disconnected.
      */
     public function update(Request $request): RedirectResponse
     {
@@ -28,6 +30,7 @@ class PasswordController extends Controller
             'password' => Hash::make($validated['password']),
             'remember_token' => Str::random(60),
         ])->save();
+        DeviceLinkService::disconnectAll($user);
 
         // Hashed once: Auth::logoutOtherDevices() would check and hash it again. Other sessions fail
         // AuthenticateSession's hash check, and this one stores the new hash after the request.

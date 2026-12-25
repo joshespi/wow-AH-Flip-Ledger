@@ -39,10 +39,10 @@ server {
     # new IP when `app` is recreated on deploy, instead of holding a stale one until restart.
     resolver 127.0.0.11 valid=10s;
 
-    # Manual upload page (POST /uploads). Must match the route path and
-    # ledger.ingest.max_request_bytes. It fastcgi_passes straight to
-    # index.php because client_max_body_size follows the final location, not the original URI.
-    location = /uploads {
+    # Manual upload page (POST /uploads) and the desktop app's API (POST /api/v1/ingest). Must match
+    # the route paths and ledger.ingest.max_request_bytes. It fastcgi_passes straight to index.php
+    # because client_max_body_size follows the final location, not the original URI.
+    location ~ ^/(uploads|api/v1/ingest)$ {
         client_max_body_size 50m;
         limit_req zone=uploads burst=10 nodelay;
         fastcgi_read_timeout 120s;

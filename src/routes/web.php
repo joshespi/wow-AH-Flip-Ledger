@@ -6,6 +6,7 @@ use App\Http\Controllers\AlertUnsubscribeController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DataExportController;
 use App\Http\Controllers\DemoController;
+use App\Http\Controllers\DeviceController;
 use App\Http\Controllers\GameController;
 use App\Http\Controllers\ImpersonationController;
 use App\Http\Controllers\ItemController;
@@ -60,6 +61,16 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/settings', [SettingsController::class, 'edit'])->name('settings.edit');
     Route::patch('/settings', [SettingsController::class, 'update'])->name('settings.update');
     Route::get('/settings/export', DataExportController::class)->middleware(['not.impersonating', 'throttle:5,60'])->name('settings.export');
+
+    // Works while the desktop app is switched off too.
+    Route::delete('/settings/pcs/{device}', [DeviceController::class, 'destroy'])->whereNumber('device')->name('devices.destroy');
+
+    // Connecting a PC: the desktop app opens this page (DeviceLinkService).
+    Route::middleware(['desktop', 'throttle:link'])->group(function () {
+        Route::get('/link/{code}', [DeviceController::class, 'show'])->name('link.show');
+        Route::post('/link/{code}', [DeviceController::class, 'approve'])->name('link.approve');
+        Route::delete('/link/{code}', [DeviceController::class, 'cancel'])->name('link.cancel');
+    });
 });
 
 // Admin: 404 for everyone else (see EnsureAdmin). Read-only pages plus impersonation.

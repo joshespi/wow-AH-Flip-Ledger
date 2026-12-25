@@ -18,13 +18,22 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
+use Laravel\Sanctum\HasApiTokens;
 
 #[Fillable(['name', 'email', 'password', 'timezone', 'region', 'target_margin_pct', 'stale_minutes', 'market_share_pct', 'alerts_enabled', 'alert_buy_target', 'alert_sell_target', 'alert_profit', 'default_game'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable implements MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */
-    use HasFactory, Notifiable;
+    use HasApiTokens, HasFactory, Notifiable;
+
+    protected static function booted(): void
+    {
+        // No foreign key to cascade from (the column is polymorphic).
+        static::deleting(function (User $user): void {
+            $user->tokens()->delete();
+        });
+    }
 
     /**
      * Same as the column defaults, so a user created in this request (registration, factories)

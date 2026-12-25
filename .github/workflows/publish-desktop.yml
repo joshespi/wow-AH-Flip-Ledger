@@ -1,0 +1,48 @@
+name: Publish desktop app
+
+# Push a tag like desktop-v0.2.0 (it must match desktop/VERSION and be on main). Tests and builds the
+# Windows app, then makes a GitHub Release with the installer and its checksum. It does not match the
+# v* tags that deploy the site. Steps: docs/desktop-release.md.
+on:
+  push:
+    tags: ['desktop-v*']
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # makes the release
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false # the build runs third-party tools on this checkout
+
+      - name: Check the tag
+        run: |
+          VERSION=$(tr -d '\r\n' < desktop/VERSION)
+          if [ "$GITHUB_REF_NAME" != "desktop-v$VERSION" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match desktop/VERSION ($VERSION)."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME points at a commit that is not on main."
+            exit 1
+          fi
+
+      - name: Test
+        run: sh scripts/test-desktop.sh
+
+      - name: Build
+        run: sh scripts/build-desktop.sh
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Windows app ${GITHUB_REF_NAME#desktop-v}" \
+            --notes 'Download the file that starts with WoWFlipLedger-Setup and run it. The app is not signed yet, so Windows may warn you. SHA256SUMS has its checksum.' \
+            desktop/dist/WoWFlipLedger-Setup-*.exe desktop/dist/SHA256SUMS

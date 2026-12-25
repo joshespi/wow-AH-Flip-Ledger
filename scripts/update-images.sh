@@ -19,6 +19,9 @@ for img in $(grep -rhoE '(alpine):[A-Za-z0-9._-]+' scripts/*.sh | sort -u); do
     docker pull "$img"
 done
 
+echo "==> desktop build image (base: golang)"
+docker build --pull -t wow-flip-ledger-desktop docker/desktop
+
 if [ "${1:-}" != "--no-restart" ]; then
     echo "==> docker compose up -d"
     docker compose up -d

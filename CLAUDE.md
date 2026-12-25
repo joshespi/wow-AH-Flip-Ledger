@@ -4,7 +4,7 @@ Guidance for working in this repository.
 
 ## What this is
 
-**WoW Flip Ledger**: a hosted, multi-user Laravel app for tracking World of Warcraft auction house flips (commodities, US retail). Users sign up, send their TradeSkillMaster `SavedVariables` file (manual upload; the Go companion uploader was removed), and see realized P/L, positions and market prices. Prices come from the Blizzard AH API, not TSM AppData. Production host: `wowledger.joshespi.com`.
+**WoW Flip Ledger**: a hosted, multi-user Laravel app for tracking World of Warcraft auction house flips (commodities, US retail). Users sign up, send their TradeSkillMaster `SavedVariables` file (manual upload; a Windows app is being built, PLAN.md Phase 25), and see realized P/L, positions and market prices. Prices come from the Blizzard AH API, not TSM AppData. Production host: `wowledger.joshespi.com`.
 
 `PLAN.md` holds the decisions, the open work and a condensed history per phase. Read it before starting a phase.
 
@@ -16,7 +16,7 @@ The Laravel app lives in `src/`. The repo root holds only Docker, scripts and do
 - Keep a checklist per phase in `PLAN.md` and check items off as they land; when a phase is done, condense it and move what is left to Open work.
 - Comments are terse. No filler.
 - Everything runs in Docker. There is no local PHP, Node or Go. Don't follow generic "install PHP/Node locally" or "install Laravel Boost" bootstrap advice (the skeleton ships it in `CLAUDE.md`/`AGENTS.md`; both were removed).
-- Never write to anything under a WoW folder. Nothing here reads one either: the user uploads `WowFlipLedger.lua` / `TradeSkillMaster.lua` by hand.
+- Never write to anything under a WoW folder. One exception, for the shipped app only: `desktop/internal/gamesync` writes `Interface/AddOns/WowFlipLedger_Sync` while that game is closed. Nothing on the site reads a WoW folder.
 
 ## Running things
 
@@ -29,6 +29,8 @@ docker compose exec app npm run build             # after any JS/CSS change
 docker compose exec app php vendor/bin/phpunit
 docker compose exec app ./vendor/bin/pint
 docker compose logs -f app
+scripts/test-desktop.sh                           # Go format, vet and tests of the desktop app
+scripts/build-desktop.sh                          # Windows desktop app + installer into desktop/dist/ (LEDGER_SITE=http://localhost:8087 for a local site)
 scripts/update-images.sh                          # refresh all upstream images (see below)
 ```
 
@@ -46,9 +48,24 @@ To create a one-off container for scaffolding (the `.env` mount makes `src/` non
 
 ## Uploader (removed)
 
-The Go companion uploader was removed (it never worked in practice), and with it the token API (`/api/v1/*`), Sanctum, Settings tokens, the 426 version gate and the addon's `Data.lua`. Manual upload is the only way in; there is no `routes/api.php`. Old `uploads` rows keep `source = 'uploader'` (`Upload::SOURCE_LEGACY_UPLOADER`) and their `client_version` / `wow_account`. `addon/tests/fixtures/feed.lua` is a sample feed for the addon tests.
+The Go companion uploader was removed (it never worked in practice), and with it the token API (`/api/v1/*`), Sanctum, Settings tokens, the 426 version gate and the addon's `Data.lua`. Until the desktop app is released, manual upload is the only way in. Old `uploads` rows keep `source = 'uploader'` (`Upload::SOURCE_LEGACY_UPLOADER`) and their `client_version` / `wow_account`. `addon/tests/fixtures/feed.lua` is a sample feed for the addon tests.
 
 **Site to game (PLAN.md Phase 20):** `/addon/import` ("Send to addon") shows `Support\AddonImportString::encode(AddonFeedService::forUser($user, $game))` for the active game; the player pastes it into `/wfl import` (`Import.lua`), stored in `WowFlipLedgerDB.feed`. The format is shared with `ns.parseImport` in `Core.lua`: change both, and the golden line in `AddonImportStringTest::GOLDEN` and `addon/tests/fixtures/import.txt` together. `ns.merge` replays the addon's own records the feed does not hold on top (marked "since import"); keep its math in step with `Support\Holding` and `PositionsService` (break-even, target, unrealized at `Money::NET`). **No 13th field, anywhere:** the 1.2.0 parser demands exactly 12 top-level fields and 12 per entry (1.3.0+ ignore extras), and `AddonParser` demands exact record widths, so new data rides in 12-field entries of the positions field that 1.2.0 reads as held-0 positions it never shows: a meta entry `0,,saved_at,tsm_from,tsm_to,,,,,,,` (`saved_at` = newest successful addon upload's `file_mtime` for the game, told from TSM uploads by `uploads.origin` (`addon`; older rows backfilled from `counts.covered_by_tsm`); the TSM span) and per item `-id,,since,total,ago,sold,cost,tracked,,,,` (expiry counts up to `through`; exact cost basis of held stock; tracked = the ledger has a buy or craft, so the addon books a lost deposit only where the site would; a tracked item without expiries goes as `0,0,0` with the site's sold flag, which the addon reads as no counts; item entries need a `through`, as 1.3.0 refuses them without). Cutoff (`ns.cutoff` / `ns.after`, shared by `ns.merge` and `ns.history`): a record is new if its time is after `through` (newest log row or lost deposit), or if it was added after the addon's save at or before `saved_at` and lies outside the TSM span (deposits always). Record numbers live beside the log, never in it: `d.seq` (bumped by `ns.addEvent`, kept across trims), `d.seqLegacy` (rows from before 1.5.0, number 0), `d.seqRows`, and `d.saves` (`time|seq` at each logout or reload, `ns.MAX_SAVES`); `ns.seqAt` / the decoded log's `seq` read them. Without meta, saves or numbers it falls back to the `through` rule. One WoW account per game is assumed: `saved_at` is the newest addon upload across all accounts, so with two accounts the one that did not upload last can miss records from "since import" (unsupported, by decision). Watchlist and alerts are not in the string, and the addon has no watchlist or alerts. The addon ships through CurseForge (project 1783753): `scripts/build-addon.sh` zips it into `addon/dist/` (git-ignored) and `scripts/publish-curseforge.sh` (or the Publish workflow) uploads it. `/setup` links to `ledger.addon.url` (`LEDGER_ADDON_URL`); the app builds and serves no zip.
+
+## Desktop app (PLAN.md Phase 25, switched off)
+
+`desktop/` is the Windows app (Go, Wails v3; built by `scripts/build-desktop.sh`, released by `docs/desktop-release.md`): `main.go` is the window and tray, `internal/engine` does the work, `assets/` is the page (all its words come from `engine/status.go`). The site side is built behind `ledger.desktop.enabled` (`LEDGER_DESKTOP`, default off): `DesktopApi` (global middleware) answers 404 on `/api/v1/*` and limits each IP before auth; the `desktop` middleware does the same for `/link/{code}`. Disconnecting a PC works either way.
+
+Things that bite:
+- **Connecting:** `DeviceLinkService` is the only issuer of tokens: `start()` (app), `approve()` / `cancel()` (the user on `/link/{code}`), `claim()` (the app's poll; makes the token once, so its plain text is never stored). Requests live in the cache for 10 minutes; approving does not extend that. A password change or reset calls `disconnectAll()` and voids an approval not yet claimed; deleting a user deletes the tokens (model event, no foreign key).
+- **Sanctum is bearer tokens only** (`config/sanctum.php`: no guards, no routes). Never add the `web` guard: the API has no CSRF check.
+- `POST /api/v1/ingest` takes the raw file and requires `X-Wow-Game`; it skips the realm check (the folder says the game). 503 means retry, 422 means drop until the file changes, 426 means update. It writes `uploads.source = 'app'` and calls `RecordActivity::note()`; ping does not count as activity.
+- **Abilities:** `ingest` and `feed` (`DeviceLinkService::ABILITIES`). `GET /api/v1/addon-feed?game=` is the `/wfl import` text; if `AddonImportString` gains a character, widen `feedRE` in `gamesync.go` too (`DesktopApiTest` pins the set).
+- **One upload rule** (`engine/sync.go`): the file differs from what the site last got and its game is closed (by the program's folder, not its name). "Upload now" skips both checks. Work started under a session that has ended is dropped (`e.session != s`).
+- **`WowFlipLedger_Sync`:** `gamesync` is the only package that writes under a WoW folder; keep the link checks and the character check. Installs written to are kept in `settings.SyncDirs`, so a folder no longer in use is cleaned too. The addon reads it in `ns.importSync` (`Import.lua`), registered before `Alerts.lua`'s login notice.
+- **`--cleanup`** (run by the uninstaller) must undo whatever the app leaves outside its own folder; add new things there or in `installer.nsi`. That is why there are no Wails toasts (they leave registry keys).
+- `src/tests/bootstrap.php` pins `LEDGER_DESKTOP=false`, so a developer's `.env` does not change the tests.
+- In tests, `auth:sanctum` stays the default guard for later requests: call `$this->app['auth']->forgetGuards()` / `shouldUse('web')`.
 
 ## Prices (Blizzard)
 
@@ -126,7 +143,7 @@ Stack details that bite:
 - `bootstrap/app.php` pins `trustProxies` headers (never X-Forwarded-Host) and calls `trustHosts()`. `TRUSTED_PROXIES` is the proxy's IP/CIDR, never `*`.
 - `QUEUE_CONNECTION=sync` on purpose. Don't add `ShouldQueue` jobs without also adding a `queue` worker service.
 - Admin "Fetch now" (`POST /admin/fetch`) runs the fetch in the request: its own nginx `location` waits 310 s, just past `AdminController::fetchNow`'s `set_time_limit(300)`. Change the route, the location and the limit together.
-- nginx caps request bodies at 2 MB, except `POST /uploads` (50 MB, own `location` in `docker/nginx/default.conf.template`). If you rename it, change the location there, `ledger.ingest.max_request_bytes` and the PHP limits in `docker/php/zz-app.ini` together.
+- nginx caps request bodies at 2 MB, except `POST /uploads` and `POST /api/v1/ingest` (50 MB, shared `location` in `docker/nginx/default.conf.template`). If you rename one, change the location there, `ledger.ingest.max_request_bytes` and the PHP limits in `docker/php/zz-app.ini` together.
 - Uploads never add `items` rows or write `items.name`: names from any upload, Retail included, go to the uploader's `user_item_names` (per game). The catalog is shared and trade entry resolves items by name, so a user-supplied name must not be able to claim an id or reach another user (pages, search, resolve, sale-name matching, watchlist and alert mails). Tests that need names seed the catalog first (`seedItem()` names are Blizzard-sourced; `LoadsLedgerFixture` does it; `demo:seed` stores its file's names as the demo user's own); `ItemNameIsolationTest` checks one user's upload changes nothing another sees.
 - `docker/nginx/default.conf.template` is an envsubst template (`REAL_IP_FROM` = `TRUSTED_PROXIES`, set in compose). It rate-limits the 50 MB upload location per client before the app sees the body; the client key uses the last `X-Forwarded-For` entry only for requests from that proxy, and `REMOTE_ADDR` for PHP stays untouched (TrustProxies needs it).
 - Auth throttles: `login` (per IP, on top of `LoginRequest`'s per email+IP), `password-reset` (forgot and reset), `register`. The forgot-password answer is identical for unknown addresses. Changing the email needs `current_password`. `auth.session` (AuthenticateSession) is on the web group; a password change calls `logoutOtherDevices` and rotates `remember_token`, so other sessions and remember-me cookies die. `Password::defaults()` is min 10, mixed case, numbers. Registration answers the same for a new and a taken email (redirect to `/login` with a status); a taken email gets `RegistrationAttemptMail` to its owner, at most once an hour. Impersonating admins cannot export (`/settings/export`, `/trades/export`).
