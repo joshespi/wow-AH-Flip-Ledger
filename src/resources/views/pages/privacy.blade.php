@@ -15,6 +15,9 @@
             <li><strong>What you enter:</strong> your buys (with the auction house, if you pick one), crafts, recipes you bought (name, item, cost and date), notes, watchlist items, targets and groups.</li>
             <li><strong>Price alerts:</strong> for each item and alert rule, whether it was on at the last check and when an alert email was last sent.</li>
             <li><strong>Upload history:</strong> when each upload arrived, its size, what kind of file it was (addon or TradeSkillMaster), whether it worked, and any error message. Uploads made with the old companion uploader (since removed) also carry its client version and a short label derived from your WoW account folder (not the folder name itself); uploads made on this site set neither.</li>
+            @if (config('ledger.desktop.enabled'))
+                <li><strong>Connected PCs:</strong> if you connect the Windows app, the PC's name, when it was connected and when it last contacted the site, plus a hash of its access key (never the key). Its uploads also carry the app's version. The app downloads your positions, prices and profit to a file in your WoW folder, so the addon can show them in the game. Disconnecting it in Settings, or changing your password, deletes this record.</li>
+            @endif
             <li><strong>Activity:</strong> the days you used the site or uploaded data (the date only, not the time or what you did). Kept {{ config('ledger.stats.activity_days') }} days, then deleted. Used only to count active users.</li>
             <li><strong>Technical data:</strong> your IP address is used to limit abuse, and the web server keeps ordinary request logs for security and troubleshooting.</li>
         </ul>

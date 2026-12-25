@@ -124,6 +124,42 @@
         </form>
     </x-section>
 
+    @if ($pcs->isNotEmpty() || config('ledger.desktop.enabled'))
+        <x-section :title="__('Connected PCs')"
+                   :description="__('PCs where the WoW Flip Ledger app uploads to this account. Changing your password disconnects all of them.')">
+            @if (session('status') === 'pc-approved')
+                <x-success class="mt-4">{{ __(':pc is connecting. You can go back to the app.', ['pc' => session('pc')]) }}</x-success>
+            @elseif (session('status') === 'pc-cancelled')
+                <x-success class="mt-4">{{ __('Cancelled. The PC was not connected.') }}</x-success>
+            @elseif (session('status') === 'pc-disconnected')
+                <x-success class="mt-4">{{ __('Disconnected. That PC can no longer upload.') }}</x-success>
+            @endif
+
+            @if ($pcs->isEmpty())
+                <p class="empty">{{ __('None yet. Click Connect in the app.') }}</p>
+            @else
+                <ul class="mt-4 space-y-3">
+                    @foreach ($pcs as $pc)
+                        <li class="flex items-center justify-between gap-4">
+                            <div class="min-w-0">
+                                <p class="truncate text-sm font-medium text-ink">{{ $pc->name }}</p>
+                                <p class="note">
+                                    {{ __('Connected') }} <x-time :at="$pc->created_at" /> ·
+                                    @if ($pc->last_used_at) {{ __('last used') }} <x-time :at="$pc->last_used_at" /> @else {{ __('not used yet') }} @endif
+                                </p>
+                            </div>
+                            <form method="post" action="{{ route('devices.destroy', $pc->id) }}">
+                                @csrf
+                                @method('delete')
+                                <button type="submit" class="link-danger text-sm" aria-label="{{ __('Disconnect :pc', ['pc' => $pc->name]) }}">{{ __('Disconnect') }}</button>
+                            </form>
+                        </li>
+                    @endforeach
+                </ul>
+            @endif
+        </x-section>
+    @endif
+
     <x-section :title="__('Your data')"
                :description="__('Download everything this site holds about you as a zip of CSV files: trades, sales, expirations, cancellations, watchlist, uploads and account settings. Passwords are not included.')">
         <div class="mt-4 flex flex-wrap items-center gap-4">

@@ -1,6 +1,6 @@
 # WoW Flip Ledger
 
-Track World of Warcraft auction house flips. Sign up, send your data (manual upload), and see realized P/L, positions and market prices for commodities (US region).
+Track World of Warcraft auction house flips. Sign up, send your data (manual upload; a Windows app that does it for you is built but switched off, see `LEDGER_DESKTOP`), and see realized P/L, positions and market prices for commodities (US region).
 
 - **Data:** your TradeSkillMaster `SavedVariables`, or the in-game addon (`addon/`, no TSM needed). Where both cover the same time, TSM wins.
 - **Games:** Retail, Forever and Classic, each its own ledger, plus an All view. Blizzard AH prices are Retail only.
@@ -57,7 +57,7 @@ The same `docker-compose.yml` serves local and production; only `.env` differs. 
 
 2. **Start.** `docker compose up -d --build`. In production the entrypoint skips dev dependencies, runs `migrate --force` and caches config and routes.
 
-3. **Proxy.** It must send `Host`, `X-Forwarded-For` (the client address, not appended), `X-Forwarded-Proto` and `X-Forwarded-Port`, and allow bodies of at least 50 MB on `POST /uploads` (everything else is capped at 2 MB). Laravel trusts `X-Forwarded-*` only from `TRUSTED_PROXIES`; for a same-host proxy that is usually the compose network gateway (`docker network inspect wow-flip-ledger_default`). Verify:
+3. **Proxy.** It must send `Host`, `X-Forwarded-For` (the client address, not appended), `X-Forwarded-Proto` and `X-Forwarded-Port`, and allow bodies of at least 50 MB on `POST /uploads` and `POST /api/v1/ingest` (the desktop app's API; everything else is capped at 2 MB). Laravel trusts `X-Forwarded-*` only from `TRUSTED_PROXIES`; for a same-host proxy that is usually the compose network gateway (`docker network inspect wow-flip-ledger_default`). Verify:
 
    ```bash
    curl -sI https://<your host>/ | grep -i strict-transport-security

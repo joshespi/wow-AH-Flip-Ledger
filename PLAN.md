@@ -8,7 +8,7 @@ A hosted, multi-user Laravel app for tracking WoW auction house flips. Players s
 - New phases get a checklist here; check items off as they land. When a phase is done, condense it to a few lines under Phase history and move anything left to Open work.
 - Comments: terse and to the point. No filler, no AI-speak.
 - Everything runs in Docker. No local PHP/Node/Go. Repo root holds Docker and scripts, the Laravel app lives in `src/`.
-- Never write to anything under the WoW folder. Nothing reads it either: the player uploads files by hand.
+- Never write to anything under the WoW folder, except that the desktop app writes its own addon folder `Interface/AddOns/WowFlipLedger_Sync` while the game is closed (Phase 25).
 - Surface artisan/composer/npm commands as `docker compose exec app ...`.
 
 ## Decisions (made with me, don't reopen)
@@ -18,8 +18,8 @@ A hosted, multi-user Laravel app for tracking WoW auction house flips. Players s
 | Name | **WoW Flip Ledger**. Slug `wow-flip-ledger`. Display name only from `APP_NAME`. |
 | Hosting | One instance hosted by me, behind a reverse proxy, at **wowledger.joshespi.com**. |
 | Accounts | Open signup, email verification, Brevo SMTP. |
-| Data in | Manual upload only (the Go uploader was removed 2026-11-28). Our addon's `WowFlipLedger.lua` and TSM's `TradeSkillMaster.lua` both go through `IngestService`. |
-| Data out to game | An import string the player pastes into `/wfl import` (Phase 20). |
+| Data in | Manual upload, or the Windows app once it is released (Phase 25; the old Go uploader was removed 2026-11-28). Our addon's `WowFlipLedger.lua` and TSM's `TradeSkillMaster.lua` both go through `IngestService`. |
+| Data out to game | An import string: pasted into `/wfl import` (Phase 20), or put there by the Windows app (Phase 25). |
 | Addon delivery | CurseForge (project 1783753). The app builds and serves no zip. |
 | Prices | Retail: **Blizzard AH API**, hourly. Forever and Classic: the user's own addon scans (Phase 17). No TSM AppData in the product. |
 | Metrics | Recent, typical, 60d hist and sold/day are **derived from our own data**, labeled as estimates, and show "collecting data" until `min_days` of history exists. |
@@ -90,7 +90,7 @@ fetch_runs(id, region, started_at, finished_at, status, rows, last_modified, err
 ```
 users(+ is_admin, is_demo, timezone, region, target_margin, stale_minutes, market_share_pct, alerts_*,
       enabled_games, game_view, home_markets json, scoreboard_opt_in, scoreboard_nickname unique)
-uploads(user_id, game, source 'manual'|'uploader' (legacy), client_version, wow_account, file_mtime,
+uploads(user_id, game, source 'manual'|'app'|'uploader' (legacy), client_version, wow_account, file_mtime,
         received_at, bytes, status, error, counts json)
 trades(id, user_id, game, ts, item_id, qty, cost_copper,
        side 'buy'|'adjust'|'writeoff'|'vendor'|'craftout'|'craftin', craft_id, recipe_id, note,
@@ -145,6 +145,110 @@ Same pattern as tv-tracking: checks on GitHub's runners, deploy on a self-hosted
 - [ ] Add the `ledger` case to `/usr/local/bin/deploy-app` on `apps` (mine).
 - [ ] Verify the pre-deploy dump and `--status` on a non-production homelab deployment, then run the first CI deploy.
 - [ ] GitHub: required reviewer on `production` and a `v*` tag ruleset (mine; see `docs/deploy-runner.md`).
+
+## Phase 25: Desktop app (auto-upload and sync back)
+
+Uploading means finding a file deep in the WoW folder after every session, and getting site data into the game means copy and paste into `/wfl import`. Goal: a small Windows app like the Wowhead client. Install it, click Connect once, forget it. When WoW closes it uploads, then brings positions and prices back into the game.
+
+A Go uploader existed and was removed on 2026-11-28. The upload logic was tested; the experience was the problem (commands, a hand-pasted token, a hidden script, no visible status). **Rule for this version: the user never sees a command, a token or a config file.**
+
+### Decisions
+
+| Topic | Decision |
+|---|---|
+| Platform | Windows first. Mac later. |
+| Look | One small window plus a tray icon. Closing the window keeps it running. |
+| Direction | Both ways: file up, positions and prices back into the game. |
+| Trigger | When WoW closes. Optional switch: also after `/reload` or logout. |
+| Signing | Not while only I use it; decide before release (chunk 4). The first run shows a big red warning. |
+| Toolkit | Go + Wails v3, in a new `desktop/` folder, built in Docker. Reuses the old Go code. |
+| Download | GitHub Releases, linked from `/setup`. The site serves no binaries. |
+
+Chunks 1 to 5 are built and switched off in production. Manual upload and `/wfl import` both stay.
+
+### What the user sees
+
+1. Download the installer from `/setup` and run it. No admin prompt.
+2. The window opens with one button, **Connect**. The browser opens the site: "Connect MY-PC to your ledger? Code K7QM-42". Click **Connect**.
+3. The app finds the WoW folder itself (a Browse button if it can't) and uploads what is there.
+4. From then on it starts with Windows and works quietly. A notification appears only when something needs attention.
+
+```
+Connected as Josh                 [Disconnect]
+Retail    Uploaded 10:42 PM, 14 new sales
+Forever   Waiting for WoW to close
+[Upload now]   [Open my ledger]
+[x] Start with Windows
+[ ] Also upload after /reload or logout
+[x] Send positions and prices to the game
+WoW folder: E:\World of Warcraft        [Change]
+```
+
+### Chunks
+
+Each one is its own session and set of commits. **After chunk 4 auto-upload is usable; after chunk 5 it syncs both ways.**
+
+#### 0. Prove the toolkit (small)
+Do this first; it is the biggest unknown.
+
+Built; the check on my PC passed so far: `scripts/build-desktop.sh` makes `desktop/dist/WoWFlipLedger-Setup-<version>.exe` in Docker (Go 1.27, Wails v3.2.0, NSIS). Wails has the tray, single instance and autostart built in. Under Wine a silent install and uninstall leaves nothing behind, and both refuse while the app runs; the page and its calls answer in Wails' server mode. On my PC (2026-12-24, Windows build 26300): installed, window and tray icon work, closing keeps it running, a second start brings the same window forward, and the autostart entry is written with `--hidden`. Windows showed a big red warning first. It could be clicked through, but I would not have if I had not built the app. Wails passes; no fallback needed.
+
+Not proven: a start after a reboot, uninstalling on real Windows, installing WebView2 (this PC already had it), and PCs with Smart App Control on (it is off here).
+
+- [ ] Bare Wails v3 app: window, tray icon, single instance, start with Windows. Built with its installer entirely in Docker, then run on my PC.
+- [x] Confirm Windows lets the unsigned app run at all: yes, after a warning, with Smart App Control off.
+- [ ] Same with Smart App Control on, which can block outright, not just warn (needs another PC).
+
+#### 1. Site: connect and receive (done, switched off)
+Built 2026-12-24 behind `LEDGER_DESKTOP` (default off: the API and `/link` answer 404). `DeviceLinkService` connects a PC (10-minute codes in the cache, token made when the app claims it); Sanctum tokens, `routes/api.php` with link, ping and ingest; Connected PCs in Settings; export, privacy page and isolation tests. The whole flow ran on MariaDB through nginx with a 4.9 MB file. Differences from the plan: codes are 8 characters (`K7QM-42XB`), at most 10 PCs per account, and a browser session never opens the API.
+
+Left for release (chunk 4):
+- [ ] Set `LEDGER_DESKTOP=true` in production, and move the privacy page's "Last updated" date then.
+
+#### 2. App engine (done)
+Built 2026-12-24 in `desktop/internal/`: `wow` (finds games and files), `winsys` (registry, drives, running programs, DPAPI), `client`, `state`, `engine` (connect, the upload rule, status texts). `scripts/test-desktop.sh` runs its tests against a fake WoW folder and site, with the race detector; they also passed as Windows programs under Wine. Choices: `_classic_` and `_classic_era_` both count as Classic, and the account played last is sent unless one is picked; not knowing what runs counts as running; Disconnect also tells the site (`DELETE /api/v1/link`).
+
+#### 3. App window and tray (done, not yet seen on Windows)
+The window and tray menu above, in the site's look; the tray icon gets a red dot when something needs me. The whole app ran headless against my local site on 2026-12-24: connect, upload, wait for the game, a refused file, picking an account, data back into the game, quit.
+
+Left:
+- [ ] Try 0.1.0 on my PC: connect, tray menu and red dot, Change folder, "Something wrong?" opening the log, start after a reboot.
+- [ ] Pop-up notifications: left out. Wails' own leave registry keys and a temp file behind that the uninstaller can't name. The red dot covers it for now.
+
+#### 4. Installer and release (built, not released)
+Uninstall takes the data out of the game, disconnects the PC, and removes autostart and the saved connection (checked under Wine; nothing left). `publish-desktop.yml` makes the GitHub Release on a `desktop-v*` tag; `ci.yml` runs the Go tests. `/setup` leads with the app once it is switched on. The ping names the newest version (`LEDGER_DESKTOP_VERSION`) and the app then offers it. Steps: `docs/desktop-release.md`.
+
+Left:
+- [ ] Decide on signing before anyone else gets the installer (options in Later): Windows' big red warning on my PC would stop a stranger. Find out what raised it (SmartScreen or Defender) and whether a signature clears it.
+- [ ] Installing WebView2 where it is missing (my PC has it), and uninstalling on real Windows.
+- [ ] First release: the "once" list in `docs/desktop-release.md`.
+
+#### 5. Sync back into the game (built, not tried in game)
+`GET /api/v1/addon-feed?game=` returns the `/wfl import` text (token ability `feed`). `desktop/internal/gamesync` is the only code that writes under a WoW folder: `Interface/AddOns/WowFlipLedger_Sync/` (`.toc`, `Data.lua`), only while that game is closed, only next to an installed WowFlipLedger, never through a link, and only text with the format's own characters and a right checksum. Refreshed at startup, after each upload and hourly. Switching it off, disconnecting or uninstalling removes it. Addon 1.8.0 (`ns.importSync`) uses it at login when it is newer than what it has.
+
+Limit: every WoW account on the PC shares the folder.
+
+- [ ] In game: the client loads `WowFlipLedger_Sync` before the addon, tooltips are current without a paste, and `/wfl import` still works.
+
+#### 6. Later
+- [ ] One-click self-update with a checked download.
+- [ ] Signing, before promoting it to others: Azure Artifact Signing (listed at about $10/month, shows my legal name) or SignPath Foundation (free for open source, by application, shows their name). Neither removes the SmartScreen warning on day one.
+- [ ] Mac: menu bar app, launch at login, Apple developer account for notarizing.
+
+### Files
+
+- New: `desktop/`, `scripts/build-desktop.sh`, `.github/workflows/publish-desktop.yml`, `src/routes/api.php`, `src/app/Services/DeviceLinkService.php`, `src/app/Http/Controllers/Api/*`, a link page and controller, a tokens migration.
+- Changed: `IngestService`, `Upload`, `User`, `bootstrap/app.php`, `config/ledger.php`, `AppServiceProvider` (rate limits), `PasswordController` and the password reset, `DataExportService`, settings, setup and privacy views, `docker/nginx/default.conf.template`, `scripts/update-images.sh` (Go image).
+- Addon: `Core.lua`, `WowFlipLedger.toc`, `CHANGELOG.md`, `addon/tests/run.lua`.
+- Docs: the conventions and decisions above, `CLAUDE.md` ("Uploader (removed)" and the WoW folder rule), `README.md`.
+
+### Verification
+
+- **Site:** phpunit for connect (approve, cancel, expired, used twice, demo and impersonation refused), disconnect, 401/422/426/429/503 replies, and one user's token never reaching another's data. Smoke test on MariaDB with a real file over 2 MB through nginx.
+- **Engine:** Go tests in Docker against a fake WoW folder and fake server: file still being written, unchanged file, offline then back, crash catch-up, two games open at once. A full run changes nothing under the WoW folder except `WowFlipLedger_Sync`.
+- **Addon:** `addon/tests/run.sh` with a newer, older, damaged and missing sync file.
+- **On my PC:** install, connect, play, quit WoW, see the upload on the site without touching anything. Log back in and see current tooltips with no paste. Reboot and confirm it starts by itself. Uninstall and confirm nothing is left.
+- **Done when** someone who has never seen a terminal can go from `/setup` to a first upload unaided.
 
 ## Open work
 
@@ -273,7 +377,7 @@ Addon 1.6.0 (`Vendor.lua`), banner, large text and sound in 1.7.2: warns when un
 
 ## Out of scope (v1)
 
-- Writing to TSM's files or anything under the WoW folder.
+- Writing to TSM's files, or anything under the WoW folder but the desktop app's own `WowFlipLedger_Sync` addon.
 - Posting or buying automation.
 - EU region and realm-specific (non-commodity) items.
 - Using or redistributing TSM AppData.

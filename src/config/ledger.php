@@ -103,6 +103,27 @@ return [
         'url' => env('LEDGER_ADDON_URL', 'https://www.curseforge.com/projects/1783753'),
     ],
 
+    // The Windows app and its API (routes/api.php, /link). Off: the API and /link answer 404.
+    'desktop' => [
+        'enabled' => (bool) env('LEDGER_DESKTOP', false),
+
+        // Older apps are told to update (HTTP 426).
+        'min_client_version' => env('LEDGER_DESKTOP_MIN_VERSION', '0.0.0'),
+
+        // The newest released version (x.y.z): older apps offer it, /setup links to its release.
+        // Empty until there is one; /setup then links to the list of releases.
+        'latest_version' => env('LEDGER_DESKTOP_VERSION'),
+        'releases_url' => env('LEDGER_DESKTOP_RELEASES_URL', 'https://github.com/joshespi/WoW-AH-Flip-Ledger/releases'),
+
+        // A connecting app polls 20 times a minute.
+        'per_ip_per_minute' => 60,
+        'links_per_ip_per_hour' => 20,
+        'uploads_per_token_per_hour' => 60,
+        'pings_per_token_per_hour' => 120,
+        // Hourly and after each upload, per game.
+        'feeds_per_token_per_hour' => 120,
+    ],
+
     'ingest' => [
         // Keep in step with nginx client_max_body_size for the ingest and upload paths and with
         // PHP post_max_size / upload_max_filesize (docker/php/zz-app.ini).

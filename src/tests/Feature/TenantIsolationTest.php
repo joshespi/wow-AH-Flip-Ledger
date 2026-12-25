@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Services\DeviceLinkService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Routing\Route as LaravelRoute;
 use Illuminate\Support\Facades\Route;
@@ -38,7 +39,16 @@ class TenantIsolationTest extends TestCase
         'donate',
         'demo',
         'alerts/unsubscribe/{user}',
+        // The desktop app has no token yet; the device code is the secret.
+        'api/v1/link',
+        'api/v1/link/token',
     ];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['ledger.desktop.enabled' => true]);
+    }
 
     /**
      * @return list<LaravelRoute>
@@ -121,6 +131,10 @@ class TenantIsolationTest extends TestCase
         $alice = User::factory()->create();
         $bob = User::factory()->create();
 
+        // A PC Alice already approved: nobody else can decide on it.
+        $code = app(DeviceLinkService::class)->start('PC')['user_code'];
+        app(DeviceLinkService::class)->approve($alice, $code);
+
         // Parameter name => an id that belongs to Alice. Add a line for every new owned resource.
         $owned = [
             'id' => $alice->id,
@@ -128,6 +142,8 @@ class TenantIsolationTest extends TestCase
             'hash' => sha1($alice->email),
             'item' => 987654,
             'user' => $alice->id,
+            'device' => $alice->createToken('PC')->accessToken->id,
+            'code' => $code,
         ];
 
         $checked = 0;

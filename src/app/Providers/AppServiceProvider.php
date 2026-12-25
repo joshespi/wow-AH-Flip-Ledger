@@ -60,6 +60,15 @@ class AppServiceProvider extends ServiceProvider
         // Laravel prefixes each key with the limiter name, so every limiter is its own bucket.
         $user = fn (Request $r) => $r->user()?->id ?? $r->ip();
 
+        // The desktop app: one budget per connected PC, after auth (DesktopApi limits each IP before it).
+        $token = fn (Request $r) => $r->user()?->currentAccessToken()?->id ?? $r->ip();
+        RateLimiter::for('ingest', fn (Request $r) => Limit::perHour(config('ledger.desktop.uploads_per_token_per_hour'))->by($token($r)));
+        RateLimiter::for('ping', fn (Request $r) => Limit::perHour(config('ledger.desktop.pings_per_token_per_hour'))->by($token($r)));
+        RateLimiter::for('addon-feed', fn (Request $r) => Limit::perHour(config('ledger.desktop.feeds_per_token_per_hour'))->by($token($r)));
+        RateLimiter::for('link-start', fn (Request $r) => Limit::perHour(config('ledger.desktop.links_per_ip_per_hour'))->by($r->ip()));
+        // A guessed code would connect a stranger's PC to the guesser's account.
+        RateLimiter::for('link', fn (Request $r) => Limit::perMinute(20)->by($user($r)));
+
         RateLimiter::for('manual-upload', fn (Request $r) => Limit::perHour(config('ledger.ingest.manual_per_user_per_hour'))->by($user($r)));
 
         RateLimiter::for('trades-import', fn (Request $r) => Limit::perHour(config('ledger.ingest.trades_import_per_user_per_hour'))->by($user($r)));

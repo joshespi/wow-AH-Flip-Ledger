@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\User;
 use App\Support\Utc;
 use Closure;
 use Illuminate\Http\Request;
@@ -44,5 +45,11 @@ class RecordActivity
         if (($row = $request->attributes->get(self::PENDING)) !== null) {
             DB::table('user_activity_days')->insertOrIgnore($row);
         }
+    }
+
+    /** For the API, which has no session: only an upload counts, not the app's status checks. */
+    public static function note(User $user): void
+    {
+        DB::table('user_activity_days')->insertOrIgnore(['user_id' => $user->id, 'day' => Utc::day()]);
     }
 }

@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Trade;
 use App\Models\User;
 use App\Models\WatchlistItem;
+use App\Services\DeviceLinkService;
 use App\Services\RecipesService;
 use App\Services\ReconcileService;
 use App\Services\TradesImportService;
@@ -61,6 +62,9 @@ class ReadOnlyServicesTest extends TestCase
             'reconcile ignore' => [fn (User $u) => app(ReconcileService::class)->ignore($u, 1)],
             'reconcile ignoreMany' => [fn (User $u) => app(ReconcileService::class)->ignoreMany($u, [1])],
             'reconcile reopen' => [fn (User $u) => app(ReconcileService::class)->reopen($u, Game::RETAIL, sha1('seeded'))],
+            'pc approve' => [fn (User $u) => app(DeviceLinkService::class)->approve($u, 'AAAA-AAAA')],
+            'pc cancel' => [fn (User $u) => app(DeviceLinkService::class)->cancel($u, 'AAAA-AAAA')],
+            'pc disconnect' => [fn (User $u) => app(DeviceLinkService::class)->disconnect($u, 1)],
             'trades import' => [fn (User $u) => app(TradesImportService::class)->import($u, "item_id,qty,cost,time\n100,1,100,2026-10-01 00:00\n", game: Game::RETAIL)],
         ];
     }

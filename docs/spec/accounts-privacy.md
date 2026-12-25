@@ -12,7 +12,7 @@ What the app promises about accounts, access and personal data. It covers user-v
 4. A signed-in user who has not verified their email cannot open the ledger screens, uploads, settings or export. They can still open Profile, change their password, delete the account and log out.
 5. A failed login says "These credentials do not match our records." After too many tries it says to wait, with the number of seconds.
 6. The forgot-password form gives the same answer for known and unknown addresses. A reset link sets a new password and returns the user to the login page.
-7. Changing or resetting the password signs out every other session and remember-me cookie of the account. A change made from Profile keeps the current session signed in.
+7. Changing or resetting the password signs out every other session and remember-me cookie of the account. A change made from Profile keeps the current session signed in. Either way every connected PC (desktop app) is disconnected.
 8. Changing the email on Profile requires the current password; changing only the name does not. A new email is unverified until verified again, and the user sends the verification email from the resend link.
 
 ### Settings
@@ -37,7 +37,7 @@ What the app promises about accounts, access and personal data. It covers user-v
 ### Export and deletion
 
 1. Settings, "Download my data" returns `wow-flip-ledger-export-<date>.zip` of CSV files plus `README.txt`, holding only that user's rows.
-2. The files are `trades.csv`, `corrections.csv`, `crafts.csv`, `recipes.csv`, `sales.csv`, `expired.csv`, `cancelled.csv`, `deposits.csv`, `price_scans.csv`, `gold.csv`, `item_names.csv`, `buy_suggestions.csv`, `watchlist.csv`, `alert_states.csv`, `uploads.csv`, `account.csv`, `scoreboard.csv` and `activity_days.csv`. `account.csv` holds every stored setting (including enabled games, game view, default game, home markets and alert settings); `scoreboard.csv` holds the user's computed scoreboard rows; `alert_states.csv` holds each price alert's last state and when it was last sent.
+2. The files are `trades.csv`, `corrections.csv`, `crafts.csv`, `recipes.csv`, `sales.csv`, `expired.csv`, `cancelled.csv`, `deposits.csv`, `price_scans.csv`, `gold.csv`, `item_names.csv`, `buy_suggestions.csv`, `watchlist.csv`, `alert_states.csv`, `uploads.csv`, `connected_pcs.csv`, `account.csv`, `scoreboard.csv` and `activity_days.csv`. `account.csv` holds every stored setting (including enabled games, game view, default game, home markets and alert settings); `scoreboard.csv` holds the user's computed scoreboard rows; `alert_states.csv` holds each price alert's last state and when it was last sent.
 The trades, sales, expired, cancelled, deposit and buy suggestion files carry the auction house, and `price_scans.csv` carries realm and auction house for every market.
 3. `trades.csv` loads back through trade import. The password and the shared price data are never exported.
 4. Times in the export are ISO 8601 in the user's timezone (plain UTC days in `gold.csv` and `activity_days.csv`). Text starting with a spreadsheet formula character gets a leading apostrophe.
@@ -87,6 +87,7 @@ The trades, sales, expired, cancelled, deposit and buy suggestion files carry th
 | Scoreboard setting | 10 per hour |
 | Admin "Fetch now" | 6 per hour |
 | Manual upload, trade import | 20 per hour per user each (configurable) |
+| Connecting a PC (desktop app) | 20 codes per hour per IP, each valid 10 minutes; 20 page requests per minute per user; 10 PCs per account |
 
 - New passwords (sign-up, change, reset): at least 10 characters with upper and lower case letters and a number. They are not checked against a third-party breach list.
 - Settings ranges: target margin 0–500 %, market share 0.1–100 %, stale warning 5–1440 minutes. The only region is US.

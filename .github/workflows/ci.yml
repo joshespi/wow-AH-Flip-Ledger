@@ -72,6 +72,14 @@ jobs:
       - uses: actions/checkout@v7
       - run: sh addon/tests/run.sh
 
+  # Not needed by deploy: the app is not part of the site.
+  desktop:
+    name: Desktop app tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: sh scripts/test-desktop.sh
+
   gate:
     name: Should this deploy?
     if: github.event_name == 'push'

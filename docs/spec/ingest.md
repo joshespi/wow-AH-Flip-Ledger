@@ -6,9 +6,9 @@ How a user's game data gets into the site: the upload page (`/uploads`), what is
 
 ### Uploading
 
-1. Only a signed-in, verified user can reach `/uploads`. Manual upload there is the only way to send game data.
+1. Only a signed-in, verified user can reach `/uploads`. Manual upload there is the only way to send game data, unless the desktop app is switched on for the site (`LEDGER_DESKTOP`): then a connected PC can upload the same files, with the same checks except the realm-based game check.
 2. A user can upload `WowFlipLedger.lua` (our addon) or `TradeSkillMaster.lua`, plain or gzipped. A file that starts with `WowFlipLedgerDB = {` is read as an addon file; anything else is read as a TSM file.
-3. A user with several games enabled picks the game the file came from; with one enabled game it is not asked. An unknown game value is refused, and a request with no game counts as Retail.
+3. A user with several games enabled picks the game the file came from; with one enabled game it is not asked. An unknown game value is refused, and a form request with no game counts as Retail. The desktop app must name the game: without a known one its upload is refused.
 4. A successful upload shows "Upload processed." and switches that game on for the user if it was off.
 5. A file is required. A file over 50 MB fails validation.
 6. The page lists the user's 20 newest uploads, failed ones included: time received, file saved time, game (if several), source, result with any error, and counts of new sales, expired and cancelled rows.
@@ -87,6 +87,7 @@ Every refusal below is shown to the user and recorded in the history as a failed
 | Price scan rows per addon file | 200,000 (extra rows dropped) |
 | Gold rows / item names per addon file | 1,000 / 50,000 (extra dropped) |
 | Uploads per user | 20 per hour (`LEDGER_MANUAL_UPLOAD_PER_HOUR`) |
+| Uploads per connected PC (desktop app) | 60 per hour |
 | Upload POSTs per client address (nginx) | 30 per minute, burst 10 |
 | Row time | 2004-01-01 to 2 days ahead |
 | Gold and scan sample time | at most 1 hour ahead |
@@ -101,7 +102,7 @@ Going over a rate limit answers 429 ("Slow down a little").
 ## Out of scope
 
 - **Multiple WoW accounts per game**, for now. The TSM span covers every account, so one account's addon rows can be dropped because another account's TSM file covers that time. A day's gold total is the sample recorded latest that day, whichever account it came from, and inventory from one account's TSM file replaces the other's.
-- Automatic or companion-app uploads. The former uploader and its API were removed; old history rows still show `uploader`.
+- The desktop app's own behaviour (when it uploads, what it shows). The former companion uploader and its API were removed; old history rows still show `uploader`.
 - Undoing an upload older than the newest one for its game.
 - Pooled price scans shared between users.
 

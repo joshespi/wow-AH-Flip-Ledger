@@ -668,6 +668,38 @@ check(imp["Since import"] == nil, "nothing since the import yet")
 eq(ns.rows()[1].cells[1], "Wyrmfish", "names come from the client")
 eq(ns.rows()[2].cells[1], "Item #238365", "unknown names fall back to the id")
 
+-- The Windows app's file (WowFlipLedger_Sync) at login --------------------------------------
+
+do
+    -- The golden text with another generated_at, signed again.
+    local function text(at)
+        local body = golden:match("^(.*):%x+$"):gsub("^(WFL1:%a+:)%d+", "%1" .. at)
+        return body .. ":" .. ns.adler32(body)
+    end
+    local function login(data)
+        WowFlipLedger_SyncData = data
+        ns.importSync()
+        check(WowFlipLedger_SyncData == nil, "the text is not kept twice")
+        return ns.feed()
+    end
+    local pasted = ns.feed()
+    local at = pasted.generated_at
+
+    eq(login(nil), pasted, "no sync file: the import stays")
+    eq(login(text(at - 1)), pasted, "an older file does not replace a newer paste")
+    eq(login(text(at)), pasted, "nor does the same one")
+    eq(login(text(at + 9):gsub("%d$", "x")), pasted, "nor a damaged one")
+    eq(login(text(at + 9):sub(1, 40)), pasted, "nor a cut-off one")
+    eq(login((text(at + 9):gsub("retail", "forever"))), pasted, "nor another game's")
+    eq(login({}), pasted, "nor something that is not text")
+    eq(login(text(at + 9)).generated_at, at + 9, "a newer file is used")
+    WowFlipLedgerDB.feed = nil
+    ns._index = nil
+    eq(login(text(at)).generated_at, at, "and so is the first one ever")
+    WowFlipLedgerDB.feed = pasted
+    ns._index = nil
+end
+
 -- Records after the import are added on top ------------------------------------------------
 
 local through = 1764290000

@@ -15,12 +15,15 @@ class SettingsTest extends TestCase
         $this->actingAs(User::factory()->create())->get('/settings')->assertOk()->assertSee('Download my data')->assertDontSee('API tokens');
     }
 
-    public function test_the_removed_uploader_endpoints_are_gone(): void
+    public function test_the_desktop_api_is_off_by_default(): void
     {
         $this->postJson('/api/v1/ingest')->assertNotFound();
-        $this->getJson('/api/v1/feed')->assertNotFound();
         $this->getJson('/api/v1/ping')->assertNotFound();
-        $this->actingAs(User::factory()->create())->post('/settings/tokens')->assertNotFound();
+        $this->postJson('/api/v1/link')->assertNotFound();
+        $this->postJson('/api/v1/link/token')->assertNotFound();
+        $this->actingAs(User::factory()->create())->get('/link/AAAA-AAAA')->assertNotFound()->assertDontSee('This code no longer works');
+        $this->get('/settings')->assertDontSee('Connected PCs');
+        $this->get('/privacy')->assertDontSee('Connected PCs');
     }
 
     public function test_timezone_and_region_can_be_updated(): void

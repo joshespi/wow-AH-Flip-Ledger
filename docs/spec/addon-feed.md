@@ -36,7 +36,7 @@ What the in-game addon records for the site, how the site's ledger gets back int
     - "The text is damaged. Copy it again from the site."
     - "This text names an unknown game."
     - "This text is for <Game> and this is <Game>. Switch game on the site and copy again."
-22. Imported numbers change only with a new paste. The addon says how old the data is, and past one day asks the player to upload and import again; stale prices are flagged too.
+22. Imported numbers change only with a new paste, or at login when the desktop app has put newer text into the game (1.8.0; a bad, older or other game's text there is ignored without a message). The addon says how old the data is, and past one day asks the player to upload and import again; stale prices are flagged too.
 23. Older addon versions (1.2.0 on) still accept the text. Those before 1.5.0 may report more imported positions than they show: 1.3.0 and later versions count one extra, 1.2.0 also counts each per-item entry.
 
 ### Since-import merge

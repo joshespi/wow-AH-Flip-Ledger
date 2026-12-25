@@ -23,7 +23,7 @@ use Throwable;
  * Turns an uploaded TradeSkillMaster.lua (or the companion addon's WowFlipLedger.lua, detected by
  * its first line) into rows for one user. The raw file is parsed in
  * memory and dropped; only normalized rows, an upload record and gap-filling item names are
- * kept. The manual upload page calls this.
+ * kept. The manual upload page and the desktop app's API call this.
  *
  * The file is cumulative, so every upload re-sends history. Inserts are INSERT IGNORE on a
  * unique (user_id, dedupe_key), which makes re-uploads add nothing. A parse failure writes
@@ -55,6 +55,7 @@ class IngestService
     /**
      * @param  string  $payload  the file as received: plain, or gzipped (detected by magic bytes)
      * @param  bool  $checkRealms  refuse a file whose realms point at another game (manual uploads; see UploadGameCheck)
+     * @param  ?string  $clientVersion  the desktop app's, stored when it looks like a version
      */
     public function ingest(
         User $user,
@@ -62,6 +63,8 @@ class IngestService
         ?int $fileMtime,
         string $game,
         bool $checkRealms = false,
+        string $source = Upload::SOURCE_MANUAL,
+        ?string $clientVersion = null,
     ): Upload {
         $received = time();
         $mtime = $this->plausibleMtime($fileMtime, $received);
@@ -69,7 +72,8 @@ class IngestService
         $base = [
             'user_id' => $user->id,
             'game' => $game,
-            'source' => Upload::SOURCE_MANUAL,
+            'source' => $source,
+            'client_version' => preg_match('/^\d{1,5}(\.\d{1,5}){0,2}$/D', (string) $clientVersion) ? $clientVersion : null,
             'file_mtime' => $mtime === null ? null : Utc::sql($mtime),
             'received_at' => Utc::sql($received),
             'bytes' => strlen($payload),

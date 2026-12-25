@@ -19,3 +19,8 @@ addon/dist/
 # scripts/deploy.sh rollback state and pre-deploy dumps
 .deploy-previous
 deploy-dumps/
+
+# scripts/build-desktop.sh
+desktop/.cache/
+desktop/dist/
+desktop/*.syso

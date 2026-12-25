@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>WoW Flip Ledger</title>
+    <link rel="stylesheet" href="/app.css">
+    <script src="/app.js" type="module"></script>
+</head>
+<body hidden>
+    <header>
+        <h1>WoW Flip Ledger</h1>
+        <p id="user" hidden><span>Connected as <strong id="name"></strong></span> <button id="disconnect" class="link">Disconnect</button></p>
+    </header>
+    <p id="site" class="note" hidden></p>
+
+    <main>
+        <p id="message" role="status" hidden></p>
+        <p id="code" hidden></p>
+        <p id="error" role="alert" hidden></p>
+        <div class="buttons" id="connecting" hidden>
+            <button id="reopen">Open the page again</button>
+            <button id="cancel">Cancel</button>
+        </div>
+        <button id="connect" class="primary" hidden>Connect</button>
+        <button id="download" class="primary" hidden>Get the new version</button>
+
+        <dl id="games"></dl>
+
+        <div class="buttons" id="actions" hidden>
+            <button id="upload" class="primary">Upload now</button>
+            <button id="ledger">Open my ledger</button>
+        </div>
+    </main>
+
+    <section aria-label="Settings">
+        <label><input type="checkbox" id="autostart"> Start with Windows</label>
+        <label><input type="checkbox" id="reload"> Also upload after /reload or logout</label>
+        <label><input type="checkbox" id="sync"> Send positions and prices to the game</label>
+        <p class="folder">WoW folder: <span id="wow"></span> <button id="choose" class="link">Change</button></p>
+    </section>
+
+    <footer class="note">
+        <span>Closing this window keeps the app running near the clock.</span>
+        <span>Version <span id="version"></span> · <button id="log" class="link">Something wrong?</button></span>
+    </footer>
+</body>
+</html>

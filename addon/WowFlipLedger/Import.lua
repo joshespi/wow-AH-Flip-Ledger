@@ -1,5 +1,26 @@
--- The /wfl import window: paste the text from the site's "Send to addon" page.
+-- The ways the site's ledger text gets in: the Windows app's file at login, or pasted into the
+-- /wfl import window (from the site's "Send to addon" page).
 local ADDON, ns = ...
+
+-- The app writes the text to its own addon, WowFlipLedger_Sync, while the game is closed. It loads
+-- before this one (OptionalDeps) and sets WowFlipLedger_SyncData. Kept only when it is newer than
+-- what is here: the player may have pasted since. Registered before Alerts.lua, so the login notice
+-- sees it.
+function ns.importSync()
+    local text = WowFlipLedger_SyncData
+    WowFlipLedger_SyncData = nil
+    if type(text) ~= "string" then
+        return
+    end
+    local feed = ns.parseImport(text, ns.db().interface)
+    local have = ns.feed()
+    -- parseImport refuses text for another game or a damaged one.
+    if feed and feed.generated_at and not (have and (have.generated_at or 0) >= feed.generated_at) then
+        ns.importText(text)
+    end
+end
+
+ns.on("PLAYER_LOGIN", ns.importSync)
 
 local frame, box, status
 
