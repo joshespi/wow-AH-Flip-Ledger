@@ -30,7 +30,7 @@
                 <span>({{ $f->ago($f->pricesAt) }})</span>
             @endif
             @if ($f->pricesStale())
-                <x-chip :type="$f->lastFetchFailed ? __('Price fetch failing') : __('Prices stale')" tone="amber" class="ms-1 !text-[11px]" title="{{ __('Prices refresh hourly from the Blizzard auction house. Until Blizzard publishes a new snapshot, the numbers shown are the last good ones.') }}" />
+                <x-chip :type="$f->lastFetchFailed ? __('Price fetch failing') : __('Prices stale')" tone="amber" class="ms-1 !text-[11px]" title="{{ __('Blizzard updates auction house prices about once an hour. Until Blizzard publishes a new snapshot, the numbers shown are the last good ones.') }}" />
             @endif
         </span>
 

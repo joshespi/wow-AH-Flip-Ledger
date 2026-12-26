@@ -50,7 +50,7 @@ return [
         // this many days of history; below it the UI says "collecting data".
         'min_days' => 14,
 
-        // Fetches run hourly; the header flags prices stale after this long without a good one.
+        // Blizzard updates about hourly; the header flags prices stale after this long without a good one.
         'stale_hours' => 3,
         'sold_window_days' => 7,
 

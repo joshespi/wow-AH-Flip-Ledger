@@ -82,7 +82,7 @@ class PricesProbe extends PricesCommand
                 if ($again->notModified) {
                     $this->info('   OK: Blizzard answered 304 Not Modified. Fetching more often than hourly is cheap.');
                 } else {
-                    $problems[] = 'Blizzard ignored If-Modified-Since (sent the full file again). Keep fetching hourly; the Last-Modified dedupe still prevents duplicate snapshots.';
+                    $problems[] = 'Blizzard ignored If-Modified-Since (sent the full file again). Every 10-minute prices:fetch is then a full download: schedule it less often in bootstrap/app.php. The Last-Modified dedupe still prevents duplicate snapshots.';
                     $this->warn('   Blizzard returned the full file again: If-Modified-Since is NOT honored.');
                 }
             }

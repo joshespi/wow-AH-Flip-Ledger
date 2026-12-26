@@ -30,11 +30,11 @@ return Application::configure(basePath: dirname(__DIR__))
         // can't block the next one for the default 24 h.
         $configured = fn () => app(BlizzardClient::class)->configured();
 
-        // Cheap when nothing changed (If-Modified-Since / Last-Modified dedupe). Every 30 minutes;
-        // if `prices:probe` shows Blizzard ignores If-Modified-Since, each poll is a full download.
-        $schedule->command('prices:fetch')->cron('5,35 * * * *')->when($configured)->onOneServer()->withoutOverlapping(30);
+        // Every 10 minutes: Blizzard answers 304 when nothing changed (checked with `prices:probe`),
+        // so a poll without a new snapshot costs one small request.
+        $schedule->command('prices:fetch')->cron('5-59/10 * * * *')->when($configured)->onOneServer()->withoutOverlapping(30);
         $schedule->command('prices:names')->everyFifteenMinutes()->when($configured)->onOneServer()->withoutOverlapping(10);
-        // Fifteen minutes after each fetch; it does nothing unless that fetch brought new prices.
+        // Five minutes after a fetch; it does nothing unless there are new prices.
         $schedule->command('alerts:send')->cron('20,50 * * * *')->onOneServer()->withoutOverlapping(30);
         // Tells the admins when fetching or backups go wrong (idle for what is not set up).
         $schedule->command('health:check')->everyThirtyMinutes()->onOneServer()->withoutOverlapping(20);

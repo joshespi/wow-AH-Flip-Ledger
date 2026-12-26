@@ -147,6 +147,8 @@ class PriceCommandsTest extends TestCase
             $this->assertTrue($event->withoutOverlapping, "{$name} must be withoutOverlapping()");
         }
 
+        $this->assertSame('5-59/10 * * * *', $find('prices:fetch')->expression);
+
         $this->blizzardUnconfigured();
         $this->assertFalse($find('prices:fetch')->filtersPass($this->app));
         $this->assertFalse($find('prices:names')->filtersPass($this->app));
