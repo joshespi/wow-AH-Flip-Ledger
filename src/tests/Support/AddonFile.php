@@ -81,6 +81,11 @@ final class AddonFile
             array_push($out, "{$i}[\"ahSeen\"] = {", "{$i}{$i}[238371] = \"".(self::T0 + 60).'|412000",', "{$i}},");
         }
 
+        if ($extras) {
+            // The minimap button's place and visibility (1.9.0+): never read.
+            array_push($out, "{$i}[\"minimapAngle\"] = 210,", "{$i}[\"minimapHidden\"] = true,");
+        }
+
         array_push($out, ...$list('events', $events));
 
         if ($unresolved !== []) {
