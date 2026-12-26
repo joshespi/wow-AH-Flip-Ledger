@@ -85,7 +85,7 @@ final class MarketHome
             return $last[0];
         }
 
-        $times = array_map(fn (AuctionMarket $m): string => (string) MarketStats::scans($user, $game, $m)->where('taken_at', $hour)->max('scanned_at'), $last);
+        $times = array_map(fn (AuctionMarket $m): string => MarketStats::scannedAt($user, $game, $m, $hour), $last);
 
         return $last[array_search(max($times), $times, true)];
     }

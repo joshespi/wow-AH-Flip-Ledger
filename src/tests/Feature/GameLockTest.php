@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Livewire\CorrectHoldings;
 use App\Livewire\Crafts;
+use App\Livewire\Market;
 use App\Livewire\Recipes;
 use App\Livewire\Reconcile;
 use App\Livewire\Scan;
@@ -87,6 +88,28 @@ class GameLockTest extends TestCase
         $this->inGame('retail');
         $fill($page)->call('saveCraft')->assertHasErrors('craft')->assertSee(self::STALE);
         $this->assertSame(1, Trade::where('side', Trade::SIDE_CRAFTIN)->count());
+    }
+
+    public function test_a_watchlist_write_lands_in_the_page_game_and_is_refused_after_a_switch(): void
+    {
+        $this->inGame('forever');
+        $page = Livewire::actingAs($this->user)->test(Market::class)->assertSet('game', 'forever')
+            ->set('item', 'i:100')->call('add')->assertHasNoErrors();
+        $row = WatchlistItem::sole();
+        $this->assertSame('forever', $row->game);
+
+        $this->inGame('retail');
+        $page->set('item', 'i:400')->call('add')->assertHasErrors('add')->assertSee(self::STALE)
+            ->call('remove', $row->id)->assertHasErrors('list');
+
+        // A Retail page never touches Forever's row.
+        Livewire::actingAs($this->user)->test(Market::class)
+            ->call('edit', $row->id)->assertSet('editing', null)
+            ->call('move', $row->id, 1)->assertHasErrors('list')->assertSee(self::OTHER_GAME)
+            ->call('remove', $row->id)->assertHasErrors('list')
+            ->set('editing', $row->id)->set('buy', '1g')->call('save')->assertHasErrors('edit');
+        $this->assertSame(1, WatchlistItem::count());
+        $this->assertNull($row->fresh()->target_buy_copper);
     }
 
     public function test_a_recipe_lands_in_the_page_game_and_is_refused_after_a_switch(): void

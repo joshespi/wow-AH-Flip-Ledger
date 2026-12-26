@@ -84,11 +84,6 @@ final readonly class ScanMarket implements MarketSource
         return false;
     }
 
-    public function supportsWatchlist(): bool
-    {
-        return false;
-    }
-
     public function hasVolume(): bool
     {
         return false;

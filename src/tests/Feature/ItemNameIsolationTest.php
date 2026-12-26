@@ -87,8 +87,8 @@ class ItemNameIsolationTest extends TestCase
             $watchlist->add($this->mallory, $id, null, game: Game::RETAIL);
         }
 
-        $this->assertSame(['Arcane Wyrmfish', 'Item #200', 'Item #300'], array_column($watchlist->rows($this->alice), 'name'));
-        $this->assertSame(['Arcane Wyrmfish', 'Item #200', 'Item #300'], array_column($watchlist->rows($this->mallory), 'name'), 'not even the uploader\'s own');
+        $this->assertSame(['Arcane Wyrmfish', 'Item #200', 'Item #300'], array_column($watchlist->rows($this->alice, Game::RETAIL), 'name'));
+        $this->assertSame(['Arcane Wyrmfish', 'Item #200', 'Item #300'], array_column($watchlist->rows($this->mallory, Game::RETAIL), 'name'), 'not even the uploader\'s own');
 
         $this->actingAs($this->alice)->get('/market')->assertOk()
             ->assertSee('Item #200')->assertDontSee('Planted Before The Fix')->assertDontSee('Junk');

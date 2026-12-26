@@ -99,7 +99,7 @@
 
             <fieldset class="space-y-3">
                 <legend class="text-sm font-medium text-ink">{{ __('Price alert emails') }}</legend>
-                <p class="note">{{ __('Off by default. When on, you get one email after a price refresh listing what changed, and never more than one email per item and rule in :h hours.', ['h' => config('ledger.alerts.cooldown_hours')]) }}</p>
+                <p class="note">{{ __('Off by default. When on, you get one email after a price refresh (Retail) or after you upload a fresh scan (Forever, Classic) listing what changed, and never more than one email per item and rule in :h hours.', ['h' => config('ledger.alerts.cooldown_hours')]) }}</p>
                 @foreach ([
                     'alerts_enabled' => [__('Send me price alerts'), null],
                     'alert_buy_target' => [__('A watchlist item reaches its buy target'), __('Floor at or under the target you set on the Market page.')],

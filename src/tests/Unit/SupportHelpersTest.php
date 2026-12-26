@@ -30,14 +30,12 @@ class SupportHelpersTest extends TestCase
         $retail = Game::market(Game::RETAIL);
         $this->assertInstanceOf(BlizzardMarket::class, $retail);
         $this->assertTrue($retail->sharedCatalog());
-        $this->assertTrue($retail->supportsWatchlist());
         $this->assertTrue($retail->hasVolume());
 
         foreach ([Game::FOREVER, Game::CLASSIC] as $game) {
             $market = Game::market($game);
             $this->assertInstanceOf(ScanMarket::class, $market, $game);
             $this->assertFalse($market->sharedCatalog(), $game);
-            $this->assertFalse($market->supportsWatchlist(), $game);
             $this->assertFalse($market->hasVolume(), $game);
         }
     }

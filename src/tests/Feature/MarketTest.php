@@ -86,11 +86,11 @@ class MarketTest extends TestCase
         $other = $svc->add($user, 400, null, game: Game::RETAIL);
 
         $svc->move($user, $c->id, -1);
-        $this->assertSame([100, 300, 200, 400], array_column($svc->rows($user), 'item_id'));
+        $this->assertSame([100, 300, 200, 400], array_column($svc->rows($user, Game::RETAIL), 'item_id'));
 
         $svc->move($user, $a->id, -1);   // already first: no-op
         $svc->move($user, $other->id, 1); // alone in its group: no-op
-        $this->assertSame([100, 300, 200, 400], array_column($svc->rows($user), 'item_id'));
+        $this->assertSame([100, 300, 200, 400], array_column($svc->rows($user, Game::RETAIL), 'item_id'));
         $this->assertNotNull($b);
     }
 
@@ -105,7 +105,7 @@ class MarketTest extends TestCase
 
         $svc->update($user, WatchlistItem::where('item_id', 100)->value('id'), '70c', '', null, null);   // floor 70 <= 70
         $svc->update($user, WatchlistItem::where('item_id', 300)->value('id'), '', '1c', null, null);
-        $rows = collect($svc->rows($user))->keyBy('item_id');
+        $rows = collect($svc->rows($user, Game::RETAIL))->keyBy('item_id');
 
         $this->assertTrue($rows[100]['at_buy']);
         $this->assertFalse($rows[100]['at_sell']);

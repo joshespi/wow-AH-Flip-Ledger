@@ -2,17 +2,21 @@
 
 namespace App\Livewire;
 
+use App\Livewire\Concerns\LocksGame;
 use App\Livewire\Concerns\ReportsErrors;
 use App\Models\WatchlistItem;
 use App\Services\TradesService;
 use App\Services\WatchlistService;
 use App\Support\Game;
+use App\Support\ItemName;
 use App\Support\Money;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\View\View;
 use Livewire\Component;
 
 class Market extends Component
 {
+    use LocksGame;
     use ReportsErrors;
 
     public string $item = '';
@@ -30,9 +34,20 @@ class Market extends Component
 
     public string $notes = '';
 
+    public function mount(): void
+    {
+        $this->lockGame();
+    }
+
     public function add(TradesService $items, WatchlistService $watchlist): void
     {
-        if ($this->attempt('add', fn () => $watchlist->add(auth()->user(), $items->resolveItem($this->item, null, Game::RETAIL), $this->group, Game::RETAIL))) {
+        $add = function () use ($items, $watchlist): void {
+            $user = auth()->user();
+            $game = $this->writeGame();
+            $watchlist->add($user, $items->resolveItem($this->item, ItemName::watchlistNamer($user, $game), $game), $this->group, $game);
+        };
+
+        if ($this->attempt('add', $add)) {
             $this->reset('item');
             $this->message = __('Added to your watchlist.');
         }
@@ -40,7 +55,7 @@ class Market extends Component
 
     public function edit(int $id): void
     {
-        $row = WatchlistItem::ownedBy(auth()->id())->find($id);
+        $row = $this->row($id)->inGame($this->game)->first();
 
         if ($row === null) {
             return;
@@ -62,25 +77,47 @@ class Market extends Component
 
     public function save(WatchlistService $watchlist): void
     {
-        if ($this->attempt('edit', fn () => $watchlist->update(auth()->user(), (int) $this->editing, $this->buy, $this->sell, $this->editGroup, $this->notes))) {
+        $save = function () use ($watchlist): void {
+            $this->writeRowGame($this->row((int) $this->editing));
+            $watchlist->update(auth()->user(), (int) $this->editing, $this->buy, $this->sell, $this->editGroup, $this->notes);
+        };
+
+        if ($this->attempt('edit', $save)) {
             $this->cancel();
         }
     }
 
     public function remove(int $id, WatchlistService $watchlist): void
     {
-        if ($this->attempt('list', fn () => $watchlist->remove(auth()->user(), $id)) && $this->editing === $id) {
+        $remove = function () use ($id, $watchlist): void {
+            $this->writeRowGame($this->row($id));
+            $watchlist->remove(auth()->user(), $id);
+        };
+
+        if ($this->attempt('list', $remove) && $this->editing === $id) {
             $this->cancel();
         }
     }
 
     public function move(int $id, int $direction, WatchlistService $watchlist): void
     {
-        $this->attempt('list', fn () => $watchlist->move(auth()->user(), $id, $direction));
+        $this->attempt('list', function () use ($id, $direction, $watchlist): void {
+            $this->writeRowGame($this->row($id));
+            $watchlist->move(auth()->user(), $id, $direction);
+        });
     }
 
     public function render(WatchlistService $watchlist): View
     {
-        return view('livewire.market', ['rows' => $watchlist->rows(auth()->user())]);
+        return view('livewire.market', [
+            'rows' => $watchlist->rows(auth()->user(), $this->game),
+            'game' => $this->game,
+            'volume' => Game::market($this->game)->hasVolume(),
+        ]);
+    }
+
+    private function row(int $id): Builder
+    {
+        return WatchlistItem::ownedBy(auth()->id())->whereKey($id);
     }
 }

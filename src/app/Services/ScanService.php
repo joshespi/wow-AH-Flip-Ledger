@@ -31,7 +31,6 @@ class ScanService
     {
         $top = max(1, min($top ?? (int) config('ledger.market.scan_default_top'), (int) config('ledger.market.scan_max_top')));
         $net = Money::NET;
-        $watchable = WatchlistService::supports($game);
 
         $market = MarketHome::for($user, $game);
 
@@ -42,8 +41,8 @@ class ScanService
             ->where('s.item_id', '>=', max(0, $minItemId))
             ->when($minSoldPerDay > 0 && Game::market($game)->hasVolume(), fn ($q) => $q->where('s.sold_per_day_est', '>=', $minSoldPerDay))
             ->when($maxRatio !== null, fn ($q) => $q->whereRaw('s.floor * 1.0 <= s.typical * ?', [$maxRatio]))
-            ->when($watchable, fn ($q) => $q->leftJoin('watchlist_items as w', fn ($j) => $j->on('w.item_id', '=', 's.item_id')->ownedBy($user, 'w.user_id'))
-                ->addSelect('w.id as watched'));
+            ->leftJoin('watchlist_items as w', fn ($j) => $j->on('w.item_id', '=', 's.item_id')->ownedBy($user, 'w.user_id')->inGame($game, 'w.game'))
+            ->addSelect('w.id as watched');
         ItemName::joinUser($query, $user, $game, 's.item_id');
 
         match ($mode) {
@@ -57,7 +56,7 @@ class ScanService
         };
 
         $rows = $query->orderBy('s.item_id')->limit($top)->get()
-            ->map(function ($r) use ($net, $watchable) {
+            ->map(function ($r) use ($net) {
                 ['recent' => $recent, 'sold' => $sold] = MarketStats::numbers($r);
 
                 return [
@@ -72,7 +71,7 @@ class ScanService
                     'margin' => $margin = Money::round($r->typical * $net) - (int) $r->floor,
                     'roi' => $margin / $r->floor,
                     'knife' => FallingKnife::is((int) $r->floor, $recent, (int) $r->typical),
-                    'watched' => $watchable && $r->watched !== null,
+                    'watched' => $r->watched !== null,
                 ];
             })->all();
 
