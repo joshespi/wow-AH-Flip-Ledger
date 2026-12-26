@@ -43,6 +43,15 @@ else
     php artisan optimize:clear
 fi
 
+# Production code only changes with a deploy, which restarts this container, so php-fpm need not
+# check files for changes. After a hand edit or an .env change: docker compose restart app.
+opcache_ini=/usr/local/etc/php/conf.d/zzz-opcache-production.ini
+if [ "${APP_ENV}" = "production" ]; then
+    printf 'opcache.validate_timestamps=0\nopcache.max_accelerated_files=20000\n' > "$opcache_ini"
+else
+    rm -f "$opcache_ini"
+fi
+
 # After every root-run artisan step: migrate can create laravel.log and optimize writes compiled
 # views, and php-fpm workers (www-data) must still be able to write both.
 chown -R www-data:www-data storage bootstrap/cache 2>/dev/null || true
