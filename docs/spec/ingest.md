@@ -47,7 +47,7 @@ Every refusal below is shown to the user and recorded in the history as a failed
 25. A TSM file replaces the whole inventory of its game. An addon file updates only the items it lists and removes items an earlier addon file counted that it no longer lists.
 26. The addon's snapshot is dated by its last save. A TSM file is dated by the file's modified time; if that is missing or more than a day in the future, it cannot replace an existing snapshot.
 27. Addon price scans (Forever, Classic) keep one price per market (realm and auction house), item and hour, the newest scan winning. Scans with no known realm or house are kept in one unknown market. Retail files store no scans.
-28. Gold is kept as one total per UTC day per game, the newest sample winning, so an older file cannot overwrite a newer total.
+28. Gold is kept as one total per UTC day per game, the newest sample winning, so an older file cannot overwrite a newer total. A total of 0 is neither stored nor charted (addons up to 1.8.0 wrote false zeros).
 
 ### Undoing an upload
 

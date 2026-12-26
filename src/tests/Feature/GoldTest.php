@@ -112,6 +112,24 @@ class GoldTest extends TestCase
         $this->assertSame([Utc::day($now - Utc::DAY) => 7], $this->stored());
     }
 
+    public function test_a_total_of_zero_is_not_a_reading(): void
+    {
+        $this->addon([], gold: [$this->sample(0, 100, 60), $this->sample(0, 0, 7200), $this->sample(1, 0)]);
+
+        $this->assertSame([Utc::day(self::T) => 100 * self::G], $this->stored());
+
+        // One stored before zeros were skipped stays off the chart.
+        DB::table('gold_days')->insert([
+            'user_id' => $this->user->id, 'game' => Game::RETAIL, 'day' => Utc::day(self::T + 2 * self::DAY),
+            'copper' => 0, 'at' => Utc::sql(self::T + 2 * self::DAY),
+        ]);
+        $card = app(GoldService::class)->chart($this->user, [Game::RETAIL]);
+
+        $this->assertSame([100 * self::G], $card['chart']['total']);
+        $this->assertSame(100 * self::G, $card['latest']['copper']);
+        $this->assertSame([100 * self::G], GoldService::readings($this->user)->pluck('copper')->map(intval(...))->all(), 'nor in the export');
+    }
+
     public function test_games_are_kept_apart_and_undo_leaves_gold(): void
     {
         $this->addon([$this->sale()], gold: [$this->sample(0, 10)]);

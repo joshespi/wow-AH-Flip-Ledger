@@ -8,6 +8,7 @@ use App\Support\Bulk;
 use App\Support\Game;
 use App\Support\Samples;
 use App\Support\Utc;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -24,9 +25,16 @@ class GoldService
         'all' => [null, true, 'All time'],
     ];
 
+    /** The user's stored days. Zeros stored before store() skipped them are no readings, so they stay out. */
+    public static function readings(User $user): Builder
+    {
+        return DB::table('gold_days')->ownedBy($user)->where('copper', '>', 0);
+    }
+
     /**
      * Stores an upload's daily totals. The newest sample of a day wins, here and against what an
-     * earlier upload stored, so an older file cannot overwrite a newer total.
+     * earlier upload stored, so an older file cannot overwrite a newer total. A total of 0 is
+     * skipped: addons up to 1.8.0 wrote it when the client no longer answered at logout.
      *
      * @param  list<array<string, string>>  $rows  the parser's rows: time, copper
      * @return int valid days in the file, written or not
@@ -37,7 +45,7 @@ class GoldService
             $time = Bounds::count($r['time'] ?? null);
             $copper = Bounds::count($r['copper'] ?? null, Bounds::MAX_GOLD);
 
-            if ($time === null || $copper === null || ! Bounds::plausibleTime($time, Bounds::SAMPLE_CLOCK_SLACK, $now)) {
+            if ($time === null || ! $copper || ! Bounds::plausibleTime($time, Bounds::SAMPLE_CLOCK_SLACK, $now)) {
                 return null;
             }
 
@@ -72,7 +80,7 @@ class GoldService
         $days = [];
         $newestAt = [];
 
-        $rows = DB::table('gold_days')->ownedBy($user)->inGame($games)->orderBy('day')->get(['game', 'day', 'copper', 'at']);
+        $rows = self::readings($user)->inGame($games)->orderBy('day')->get(['game', 'day', 'copper', 'at']);
 
         foreach ($rows as $r) {
             $day = Utc::dayOf((string) $r->day);

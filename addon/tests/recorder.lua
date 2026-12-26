@@ -638,6 +638,64 @@ do
     T.now = NOW
 end
 
+-- Logging out: the client answers gold and bags as 0 and empty before the save ------------------
+
+do
+    local db = ns.db()
+    local container, getMoney, gold = C_Container, GetMoney, db.gold
+    db.gold = nil
+    playerMoney = 4200
+    fire("PLAYER_ENTERING_WORLD")
+    fire("BAG_UPDATE_DELAYED")
+    local c = db.chars[ns.charKey()]
+    local held = 0
+    for _, qty in pairs(c.bags) do held = held + qty end
+    check(held > 0, "bags are read while playing")
+
+    Enum.BankType = { Account = 2 }
+    C_Bank = { FetchDepositedMoney = function() return 0 end }
+    db.warbandMoney = 900
+    fire("PLAYER_ENTERING_WORLD")
+    eq(db.warbandMoney, 900, "a warband 0 at login is not trusted")
+
+    local function empty(info)
+        GetMoney = function() return 0 end
+        C_Container = { GetContainerNumSlots = function() return info and 16 or 0 end, GetContainerItemInfo = function() end }
+    end
+    for _, slots in ipairs({ true, false }) do
+        empty(slots)
+        fire("PLAYER_LEAVING_WORLD")
+        fire("PLAYER_MONEY")
+        fire("ACCOUNT_MONEY")
+        fire("BAG_UPDATE_DELAYED")
+        fire("PLAYER_LOGOUT")
+        eq(c.money, 4200, "logging out keeps the gold seen in play")
+        eq(db.warbandMoney, 900, "and the warband bank's")
+        local now = 0
+        for _, qty in pairs(c.bags) do now = now + qty end
+        eq(now, held, "and the bags")
+    end
+
+    GetMoney, C_Container = getMoney, container
+    playerMoney = 4300
+    fire("PLAYER_ENTERING_WORLD")
+    eq(c.money, 4300, "after zoning gold is read again")
+    fire("ACCOUNT_MONEY")
+    eq(db.warbandMoney, 0, "an emptied warband bank is believed in play")
+
+    local moneys = {}
+    for k, ch in pairs(db.chars) do moneys[k], ch.money = ch.money, 0 end
+    db.gold = nil
+    fire("PLAYER_LOGOUT")
+    eq(db.gold, nil, "a total of 0 is not written")
+    for k, m in pairs(moneys) do db.chars[k].money = m end
+
+    db.gold, db.warbandMoney = gold, nil
+    C_Bank, Enum.BankType = nil, nil
+    playerMoney = 7
+    fire("PLAYER_MONEY")
+end
+
 -- Copper past 2^31 -----------------------------------------------------------------------------
 -- A client whose %d is 32-bit would wrap these negative; emulate one by refusing them.
 
@@ -671,6 +729,7 @@ do
     check(ok, "no %d of a large number: " .. tostring(err))
     table.remove(db.events)
     playerMoney = 7
+    fire("PLAYER_MONEY")
 end
 
 -- Characters not seen for CHAR_DAYS are dropped --------------------------------------------------
