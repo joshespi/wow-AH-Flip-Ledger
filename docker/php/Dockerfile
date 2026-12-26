@@ -12,7 +12,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libonig-dev \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 
-# pdo_sqlite is built in; phpunit uses it. OPcache config is a Phase 10 job.
+# pdo_sqlite is built in; phpunit uses it. OPcache is built in; entrypoint.sh sets it for production.
 RUN docker-php-ext-install pdo_mysql mbstring pcntl bcmath intl zip
 
 COPY docker/php/zz-app.ini /usr/local/etc/php/conf.d/zz-app.ini

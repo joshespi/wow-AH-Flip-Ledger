@@ -6,7 +6,7 @@ What the app promises about item prices, the numbers derived from them, and the 
 
 ### Where prices come from
 
-1. Retail prices come from Blizzard's region-wide commodity listings (only the US region is selectable) and are shared by every user. A new snapshot is stored about once per Blizzard update; the app checks twice an hour.
+1. Retail prices come from Blizzard's region-wide commodity listings (only the US region is selectable) and are shared by every user. A new snapshot is stored about once per Blizzard update; the app checks every 10 minutes.
 2. A fetch is all or nothing: a failed or partial download changes no prices, and the last good ones stay on screen.
 3. Without Blizzard credentials the price jobs do not run. Run by hand, they answer "Blizzard credentials are not set (BLIZZARD_CLIENT_ID and BLIZZARD_CLIENT_SECRET in .env)." and make no request.
 4. Forever and Classic prices come only from the signed-in user's own addon auction house scans, uploaded with their file. A Retail upload stores no scans.
@@ -46,9 +46,9 @@ What the app promises about item prices, the numbers derived from them, and the 
 
 ### Market page (watchlist)
 
-25. The watchlist is Retail only. When the active game is another one, the page shows Retail and says "<game> has no price feed yet, so market numbers here are Retail only."
-26. A user adds an item by a known Blizzard name or `i:ID` (or bare id), with an optional group. The list and alert emails show Blizzard names only ("Item #id" until one is known), never a name from the user's own uploads. Success says "Added to your watchlist."
-27. Add is refused with: `No item named "X" is known yet. Use its item id.`, `"X" matches several items. Use its item id.`, "That item id is out of range.", "That item is already on your watchlist." or "Your watchlist is full (500 items)."
+25. Each game has its own watchlist, and the page shows the active game's. Forever and Classic prices are the home market's, which the page names and lets the user switch; they have no sold / day column. The Calculator does not depend on a game.
+26. A user adds an item by a known name or `i:ID` (or bare id), with an optional group. In Retail, names there and in alert emails are Blizzard's only, never one from the user's own uploads; in Forever and Classic they are the user's own for that game. Until a name is known it is "Item #id". Success says "Added to your watchlist."
+27. Add is refused with: `No item named "X" is known yet. Use its item id.`, `"X" matches several items. Use its item id.`, "That item id is out of range.", "That item is already on your watchlist." or "Your watchlist is full (500 items)." (per game).
 28. Each row has optional per-unit buy and sell targets (gold text; blank clears), a group, a note, and up/down ordering within its group. Bad targets are refused with `"X" is not a gold amount.` or a message giving the allowed range.
 29. A row is marked "At buy target" when the floor is at or under the buy target, and "At sell target" when at or over the sell target.
 30. "Falling knife" ("Cheap versus typical, and still dropping.") appears when the floor is at most 0.8 × typical and below recent, and recent is below typical. It never appears while collecting data.
@@ -59,23 +59,23 @@ What the app promises about item prices, the numbers derived from them, and the 
 32. Filters are minimum percent under typical, minimum sold per day (Retail only), minimum item id and number of rows (default 50, at most 200). Columns are sortable, with missing values last.
 33. Each row shows floor, recent, typical, floor / typical, margin per unit, ROI, a 14-day trend line (needs two days) and the falling-knife flag.
 34. While no item has enough history, an empty result says "Still collecting price history." with the days collected out of those needed; otherwise "Nothing matches. Try clearing the filters above, or pick a different ranking."
-35. Retail rows can be added with "Watch" (then shown as "Watching"). Forever and Classic scans rank the user's own data and offer no watchlist.
-36. A write after the game was switched in another tab is refused: "The game changed in another tab. Reload this page."
+35. Rows can be added to that game's watchlist with "Watch" (then shown as "Watching"). Forever and Classic scans rank the user's own data.
+36. On the Market and Scan pages, a write after the game was switched in another tab is refused: "The game changed in another tab. Reload this page." On Market, changing a row of another game is refused with "That entry belongs to another game."
 
-### Price alert emails (Retail only)
+### Price alert emails
 
 37. Alerts are off by default. In Settings the user turns them on and picks rules: a watchlist item reaches its buy target, reaches its sell target, or a held position's floor clears break-even after the cut.
 38. Alerts need only the exact floor, not 14 days of history.
-39. An email is sent when a rule turns on, not while it stays on. The same item and rule is not mailed again within 24 hours, even if the price leaves and returns.
-40. A user gets at most one email per refresh, listing up to 50 alerts; the rest follow after a later refresh. A failed send is retried.
-41. Alerts go out only after a refresh that brought new prices, never on stale ones, and only to verified, non-demo accounts.
+39. An email is sent when a rule turns on, not while it stays on. The same item and rule is not mailed again within 24 hours, even if the price leaves and returns, the item has no listings for a while, or the home market changes.
+40. A user gets at most one email per run, listing up to 50 alerts from every game that had new prices; the rest follow after a later refresh. A failed send is retried.
+41. Alerts go out only after new prices, never on stale ones, and only to verified, non-demo accounts. For Retail that is a Blizzard refresh. For Forever and Classic it is a new scan of the home market under 3 hours old, checked every 30 minutes; an item whose own last price is older than that (counted in whole hours) or that has none in that market keeps its state and waits for a newer price. The rules and the on/off switch are shared by all games; a game the user has turned off in Settings sends none.
 42. Each email links to the items and Settings and offers one-click unsubscribe. The signed link works without signing in: opening it only asks for confirmation, and confirming turns all price alerts off.
 
 ### Auction houses (Forever, Classic)
 
 43. Each realm has an Alliance, a Horde and a neutral auction house. A **market** is a realm and one of them, and each has its own prices, history and 14-day gate. Scans with no known realm or house, including all those from before houses were tracked, form an "Unknown (older scans)" market and stay there. Retail has one market.
-44. Screens that show one price per item (Positions, the dashboard, Scan, the item page's tiles, the header and the addon text) use the home market: the one the user chose, else the one scanned most recently.
-45. The home market is chosen per game in Settings, or with the switch on Positions and Scan when there is more than one. "Automatic" goes back to the newest scan. A market that was never scanned is refused with "Pick one of the auction houses you have scanned."
+44. Screens that show one price per item (Positions, the dashboard, Market, Scan, the item page's tiles, the header and the addon text) use the home market: the one the user chose, else the one scanned most recently.
+45. The home market is chosen per game in Settings, or with the switch on Positions, Market and Scan when there is more than one. "Automatic" goes back to the newest scan. A market that was never scanned is refused with "Pick one of the auction houses you have scanned."
 46. The item page compares every market that has prices for the item in a "By auction house" table (home first) once one of them is a known market, and charts a line for each.
 47. Realm spellings that differ only in case or accents are one market.
 
@@ -101,7 +101,7 @@ What the app promises about item prices, the numbers derived from them, and the 
 | Scans kept | 90 days |
 | Scan rows read per upload | 200,000 |
 | Item name lookups | 300 per run, every 15 minutes |
-| Watchlist | 500 items; group 64 characters, note 255 |
+| Watchlist | 500 items per game; group 64 characters, note 255 |
 | Scan rows | default 50, max 200 |
 | Alerts | 24-hour cooldown (`LEDGER_ALERT_COOLDOWN_HOURS`), 50 per email |
 | Unsubscribe submissions | 20 per hour |
@@ -112,7 +112,7 @@ The falling-knife and estimate thresholds are not yet calibrated against real da
 ## Out of scope
 
 - Pooled or shared scans for Forever and Classic.
-- Watchlist, alerts and the sold / day estimate outside Retail (watchlist and alerts: for now).
+- The sold / day estimate outside Retail.
 - Assigning scans from before houses were tracked to a market.
 - Regions other than US, for now.
 - Non-commodity (per-realm) Retail auctions.
@@ -138,4 +138,4 @@ The falling-knife and estimate thresholds are not yet calibrated against real da
 - Market and Scan pages: `../../src/app/Services/WatchlistService.php`, `ScanService.php`, `FallingKnife.php`; `../../src/app/Livewire/Market.php`, `Scan.php`.
   - Tests: `MarketTest`, `../../src/tests/Unit/FallingKnifeTest.php`.
 - Alerts: `../../src/app/Services/AlertService.php`, `../../src/app/Console/Commands/AlertsSend.php`, `../../src/app/Http/Controllers/AlertUnsubscribeController.php`.
-  - Tests: `AlertTest`.
+  - Tests: `AlertTest`, `GameWatchlistTest`.

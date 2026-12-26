@@ -43,9 +43,6 @@ interface MarketSource
     /** Whether the shared item catalog (Blizzard's names) names this game's items, next to the user's own. */
     public function sharedCatalog(): bool;
 
-    /** Watchlist, alerts and the addon feed's watch rows. */
-    public function supportsWatchlist(): bool;
-
     /** Whether stats carry a sold-per-day estimate. */
     public function hasVolume(): bool;
 

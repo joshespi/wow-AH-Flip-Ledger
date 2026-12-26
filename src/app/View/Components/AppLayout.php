@@ -10,9 +10,6 @@ class AppLayout extends Component
     /** Works on one game at a time (the default): in All it shows the first enabled game. */
     public const GAMES_ONE = 'one';
 
-    /** Also needs the price feed, which only Retail has. */
-    public const GAMES_MARKET = 'market';
-
     /** Shows every enabled game, or does not depend on one. */
     public const GAMES_ANY = 'any';
 

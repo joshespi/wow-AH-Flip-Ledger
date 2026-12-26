@@ -79,11 +79,6 @@ final class BlizzardMarket implements MarketSource
         return true;
     }
 
-    public function supportsWatchlist(): bool
-    {
-        return true;
-    }
-
     public function hasVolume(): bool
     {
         return true;

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.0
+
+- New: a minimap button opens your positions, the same as /wfl. Drag it around the edge to move it; /wfl minimap hides or shows it. On Retail the addon menu by the minimap opens them too.
+
+- Fixed: logging out saved every character's gold as 0 and their bags as empty, so the gold chart fell to 0 and items in bags were missing from your stock. Both are now read while you play. Log in once on each character to bring its gold and bags back.
+
 ## 1.8.0
 
 - Works with the new WoW Flip Ledger app for Windows: it uploads your file when you close WoW and brings your positions and prices back into the game, so there is nothing to paste. /wfl import still works, and the newer of the two is used.

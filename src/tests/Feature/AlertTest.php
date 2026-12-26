@@ -58,7 +58,7 @@ class AlertTest extends TestCase
 
     private function alert(User $user, int $offset = 0): int
     {
-        return app(AlertService::class)->run($user->fresh(), $this->t + $offset);
+        return app(AlertService::class)->run($user->fresh(), [Game::RETAIL => null], $this->t + $offset);
     }
 
     private function sentCount(): int
@@ -101,6 +101,26 @@ class AlertTest extends TestCase
         $this->floor(100, 700);
         $this->assertSame(1, $this->alert($user, 25 * 3600), 'a new transition after the cooldown fires');
         $this->assertSame(2, $this->sentCount());
+    }
+
+    public function test_an_item_without_listings_is_off_but_keeps_its_cooldown(): void
+    {
+        $user = $this->user();
+        $this->watch($user, 100, '10s');
+        $this->floor(100, 900);
+        $this->assertSame(1, $this->alert($user));
+
+        DB::table('item_stats')->where('item_id', 100)->delete();
+        $this->assertSame(0, $this->alert($user, 3600));
+        $this->assertSame(0, (int) DB::table('alert_states')->where('user_id', $user->id)->sole()->is_on);
+
+        $this->floor(100, 900);
+        $this->assertSame(0, $this->alert($user, 7200), 'listed again inside the cooldown');
+
+        DB::table('item_stats')->where('item_id', 100)->delete();
+        $this->alert($user, 10800);
+        $this->floor(100, 900);
+        $this->assertSame(1, $this->alert($user, 25 * 3600), 'listed again after the cooldown');
     }
 
     public function test_sell_target_and_per_rule_opt_in(): void
@@ -151,8 +171,8 @@ class AlertTest extends TestCase
         $this->floor(100, 500);
         $this->floor(400, 500);
 
-        $this->assertSame(['Practically Pork', 'Item #400'], array_column(app(WatchlistService::class)->rows($user), 'name'));
-        $names = array_column(app(AlertService::class)->current($user->fresh()), 'name', null);
+        $this->assertSame(['Practically Pork', 'Item #400'], array_column(app(WatchlistService::class)->rows($user, Game::RETAIL), 'name'));
+        $names = array_column(app(AlertService::class)->current($user->fresh(), Game::RETAIL), 'name', null);
         sort($names);
         $this->assertSame(['Item #400', 'Practically Pork', 'Practically Pork'], $names);
     }
@@ -297,7 +317,7 @@ class AlertTest extends TestCase
     public function test_mail_has_links_and_one_click_unsubscribe(): void
     {
         $user = $this->user(['name' => 'Al']);
-        $alerts = [['kind' => 'buy_target', 'item_id' => 100, 'name' => 'Practically Pork', 'on' => true, 'floor' => 1234, 'target' => 2000]];
+        $alerts = [['game' => Game::RETAIL, 'kind' => 'buy_target', 'item_id' => 100, 'name' => 'Practically Pork', 'on' => true, 'floor' => 1234, 'target' => 2000]];
         $mail = new PriceAlertsMail($user, $alerts);
 
         $html = $mail->render();

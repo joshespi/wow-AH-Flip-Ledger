@@ -35,6 +35,8 @@ SlashCmdList["WOWFLIPLEDGER"] = function(msg)
         ns.showImport()
     elseif msg == "support" then
         ns.showSupport()
+    elseif msg == "minimap" then
+        ns.toggleMinimap()
     elseif msg == "status" then
         ns.print((ns.freshness()))
     elseif msg == "scan" then
@@ -44,7 +46,7 @@ SlashCmdList["WOWFLIPLEDGER"] = function(msg)
         ns.print(ns.priceStatus())
     else
         ns.print("/wfl opens the panel, /wfl import pastes your ledger from the site, /wfl status shows how old the data is, /wfl recorder shows what is being recorded.")
-        ns.print("/wfl scan scans the whole auction house (Forever, while it is open). /wfl support shows Discord and donation links.")
+        ns.print("/wfl scan scans the whole auction house (Forever, while it is open). /wfl minimap hides or shows the minimap button. /wfl support shows Discord and donation links.")
         ns.print("Your buys and sales are saved at logout or /reload; upload that file on the site, then /wfl import. Records made since are added on top.")
     end
 end

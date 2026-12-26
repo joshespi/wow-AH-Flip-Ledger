@@ -108,4 +108,4 @@ Deleted accounts can linger in backups until retention expires.
 
 `health:check` (every 30 min) emails verified admins when the price fetch fails or goes stale, or backups stop (36 h). It repeats every 12 h (`LEDGER_HEALTH_REMINDER_HOURS`), reports recovery, and ignores things not set up. The same state is on the admin pages.
 
-Scheduled work lives in `bootstrap/app.php`: `prices:fetch` (:05, :35), `prices:names`, `alerts:send`, `prices:prune`, `scoreboard:build`, `stats:prune`.
+Scheduled work lives in `bootstrap/app.php`: `prices:fetch` (every 10 min from :05), `prices:names`, `alerts:send`, `prices:prune`, `scoreboard:build`, `stats:prune`.

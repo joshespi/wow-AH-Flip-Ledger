@@ -53,7 +53,7 @@ class TradesService
     /**
      * "i:242639", "242639" or an exact item name that matches exactly one item. With a user, by
      * the names that user's item boxes show in $game (ItemName::resolve()); without one
-     * (watchlist), by $game's catalog alone.
+     * (the Retail watchlist), by $game's catalog alone.
      *
      * @throws InvalidArgumentException
      */

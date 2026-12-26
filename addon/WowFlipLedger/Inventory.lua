@@ -1,5 +1,5 @@
 -- What you hold, summed over your characters, written to WowFlipLedgerDB.inv as "item:qty" strings
--- when you log out or /reload. Per character: bags (rescanned each time), bank (only while the bank
+-- when you log out or /reload. Per character: bags (rescanned as they change), bank (only while the bank
 -- is open, since closed-bank slots read as empty), auctions and mail (as last seen). The warband
 -- bank is shared, so it is kept once. Characters are keyed by a salted hash, never by name.
 -- Gold is summed the same way into WowFlipLedgerDB.gold, one total per day.
@@ -62,6 +62,10 @@ end
 
 local bankOpen = false
 
+-- Between leaving the world and entering it again (zoning, logging out) the client answers gold and
+-- bags as 0 and empty, so nothing is read then: the last values seen in play are what gets saved.
+local leaving = false
+
 local function scan(kinds)
     local out = {}
 
@@ -118,12 +122,17 @@ local function pruneChars(d)
 end
 
 local function scanBags()
+    if leaving then
+        return
+    end
+
     local c = mine()
-    c.bags = scan({ bags = true }).bags or {}
+    -- nil: no bag answered, not even the backpack. Keep what was seen before.
+    c.bags = scan({ bags = true }).bags or c.bags
 end
 
 local function scanBank()
-    if not bankOpen then
+    if not bankOpen or leaving then
         return
     end
 
@@ -193,6 +202,7 @@ local function coalesced(delay, fn)
     end
 end
 
+local queueBags = coalesced(0.5, scanBags)
 local queueBank = coalesced(1, scanBank)
 local queueMail = coalesced(0.5, scanMail)
 
@@ -202,16 +212,21 @@ ns.MAX_GOLD_DAYS = 400
 local DAY = ns.DAY
 
 local function noteMoney()
-    if GetMoney then
+    if GetMoney and not leaving then
         mine().money = GetMoney()
     end
 end
 
-local function noteWarbandMoney()
+-- atLogin: a 0 may only mean the client has not loaded it yet, so it is not kept.
+local function noteWarbandMoney(atLogin)
+    if leaving then
+        return
+    end
+
     local account = Enum and Enum.BankType and Enum.BankType.Account
     if account and C_Bank and C_Bank.FetchDepositedMoney then
         local m = C_Bank.FetchDepositedMoney(account)
-        if m then
+        if m and not (atLogin and m == 0) then
             ns.db().warbandMoney = m
         end
     end
@@ -224,7 +239,8 @@ local function flushGold(d)
             total = (total or 0) + c.money
         end
     end
-    if total == nil then
+    -- 0 is no reading yet (or one saved by 1.8.0 and older, which read gold at logout).
+    if (total or 0) == 0 then
         return
     end
 
@@ -272,10 +288,20 @@ end)
 ns.on("PLAYER_LOGIN", scanBags)
 ns.on("PLAYER_LOGIN", noteMoney)
 ns.on("PLAYER_MONEY", noteMoney)
-ns.on("ACCOUNT_MONEY", noteWarbandMoney)
+ns.on("ACCOUNT_MONEY", function() noteWarbandMoney() end)
 
--- Bags are rescanned at logout; only the bank needs catching while it is open.
+ns.on("PLAYER_LEAVING_WORLD", function()
+    leaving = true
+end)
+ns.on("PLAYER_ENTERING_WORLD", function()
+    leaving = false
+    noteMoney()
+    noteWarbandMoney(true)
+    queueBags()
+end)
+
 ns.on("BAG_UPDATE_DELAYED", function()
+    queueBags()
     if bankOpen then
         queueBank()
     end
@@ -295,9 +321,8 @@ ns.on("OWNED_AUCTIONS_UPDATED", scanAuctions)
 ns.on("MAIL_INBOX_UPDATE", queueMail)
 
 ns.on("PLAYER_LOGOUT", function()
-    scanBags()
-    noteMoney()
-    noteWarbandMoney()
+    -- Gold and bags are not read here: see `leaving`.
+    mine()
     -- Names learned this session may release sales that were waiting.
     ns.resolveWaiting()
     pruneChars(ns.db())

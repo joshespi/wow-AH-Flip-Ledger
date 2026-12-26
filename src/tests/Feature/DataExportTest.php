@@ -121,9 +121,27 @@ class DataExportTest extends TestCase
 
         $this->assertSame([[
             'item' => 'i:500', 'item_name' => 'Retail Name', 'kind' => 'sell_target', 'is_on' => '1',
-            'last_sent_at' => '2026-12-01T12:00:00+00:00', 'updated_at' => '2026-12-02T12:00:00+00:00',
+            'last_sent_at' => '2026-12-01T12:00:00+00:00', 'updated_at' => '2026-12-02T12:00:00+00:00', 'game' => 'retail',
         ]], $this->rows($files['alert_states.csv']));
         $this->assertStringContainsString('alert_states.csv', $files['README.txt']);
+    }
+
+    public function test_the_watchlist_and_alert_states_carry_their_game(): void
+    {
+        $this->seedItem(500, 'Retail Name');
+        $user = User::factory()->create(['timezone' => 'UTC']);
+        DB::table('user_item_names')->insert(['user_id' => $user->id, 'game' => 'forever', 'item_id' => 500, 'name' => 'Forever Name']);
+
+        foreach (['retail', 'forever'] as $game) {
+            WatchlistItem::create(['user_id' => $user->id, 'game' => $game, 'item_id' => 500]);
+            DB::table('alert_states')->insert(['user_id' => $user->id, 'game' => $game, 'item_id' => 500, 'kind' => 'profit', 'is_on' => true]);
+        }
+
+        $files = $this->unzip(app(DataExportService::class)->build($user));
+
+        foreach (['watchlist.csv', 'alert_states.csv'] as $file) {
+            $this->assertEqualsCanonicalizing(['retail' => 'Retail Name', 'forever' => 'Forever Name'], array_column($this->rows($files[$file]), 'item_name', 'game'), $file);
+        }
     }
 
     public function test_rows_carry_their_game(): void

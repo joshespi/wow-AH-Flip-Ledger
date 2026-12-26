@@ -18,7 +18,9 @@ It saves this in a file in your WoW folder when you log out or `/reload`. Addons
 
 **Under-vendor warning:** a large red banner appears over the auction house window when your price, after the 5% cut, pays less than a vendor would, and a post like that gets a mid-screen warning with a sound, plus a line in chat.
 
-**Commands:** `/wfl` panel, `/wfl import`, `/wfl status`, `/wfl recorder` (what has been recorded), `/wfl support` (copy Discord and donation links).
+**Minimap button:** click it to open your positions, drag it to move it, `/wfl minimap` to hide or show it.
+
+**Commands:** `/wfl` panel, `/wfl import`, `/wfl status`, `/wfl recorder` (what has been recorded), `/wfl minimap` (hide or show the button), `/wfl support` (copy Discord and donation links).
 
 **Privacy:** the file holds item ids, quantities, prices, times, your realm and which of its auction houses you used. It has no character names (characters are an anonymous hash), and the site never stores the raw file.
 

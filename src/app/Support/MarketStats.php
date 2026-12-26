@@ -53,6 +53,12 @@ final class MarketStats
         return $market instanceof AuctionMarket ? $market->scope($query) : $query;
     }
 
+    /** When in $hour (a `taken_at`) $market was last scanned. Reads every row of that hour. */
+    public static function scannedAt(User $user, string $game, AuctionMarket $market, string $hour): string
+    {
+        return (string) self::scans($user, $game, $market)->where('taken_at', $hour)->max('scanned_at');
+    }
+
     /**
      * The markets with scans and the newest scan hour of each, in display order. Steps from realm to
      * realm through the primary key: a group by would read every scan the user has.

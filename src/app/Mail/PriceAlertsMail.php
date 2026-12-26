@@ -3,6 +3,7 @@
 namespace App\Mail;
 
 use App\Models\User;
+use App\Support\Game;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
@@ -15,7 +16,7 @@ use Illuminate\Support\Facades\URL;
  */
 class PriceAlertsMail extends Mailable
 {
-    /** @param  list<array{kind: string, item_id: int, name: string, on: bool, floor: ?int, target: ?int}>  $alerts */
+    /** @param  list<array{game: string, kind: string, item_id: int, name: string, on: bool, floor: ?int, target: ?int}>  $alerts */
     public function __construct(public User $user, public array $alerts) {}
 
     public function unsubscribeUrl(): string
@@ -37,13 +38,14 @@ class PriceAlertsMail extends Mailable
         $groups = [];
 
         foreach ($this->alerts as $a) {
-            $groups[$a['kind']][] = $a;
+            $groups[$a['game']][$a['kind']][] = $a;
         }
 
         return new Content(
             view: 'mail.price-alerts',
             text: 'mail.price-alerts-text',
-            with: ['groups' => $groups, 'unsubscribe' => $this->unsubscribeUrl(), 'settings' => route('settings.edit')],
+            // Retail alone needs no game in its headings.
+            with: ['groups' => $groups, 'named' => array_keys($groups) !== [Game::RETAIL], 'unsubscribe' => $this->unsubscribeUrl(), 'settings' => route('settings.edit')],
         );
     }
 

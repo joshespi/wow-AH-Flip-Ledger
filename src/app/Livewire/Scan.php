@@ -100,7 +100,6 @@ class Scan extends Component
             'modes' => $modes,
             'activeMode' => $mode,
             'volume' => $volume,
-            'watchable' => WatchlistService::supports($game),
             'game' => $game,
         ]);
     }

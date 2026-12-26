@@ -102,7 +102,16 @@ final class ItemName
     }
 
     /**
-     * The catalog's names alone (watchlist, alert mails). Ids without a name are absent.
+     * Whose names the watchlist (list and add box) and alert mails use: null for the shared catalog
+     * alone (Retail), never the user's own; the user's own in a game without a catalog.
+     */
+    public static function watchlistNamer(User $user, string $game): ?User
+    {
+        return Game::market($game)->sharedCatalog() ? null : $user;
+    }
+
+    /**
+     * The catalog's names alone (Retail watchlist and alert mails). Ids without a name are absent.
      *
      * @param  list<int>  $ids
      * @return array<int, string>

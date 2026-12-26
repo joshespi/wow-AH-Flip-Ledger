@@ -291,7 +291,7 @@ class ScanPricesTest extends TestCase
         $this->assertSame([400, 350], $scan->scan($this->user->fresh(), Game::CLASSIC)[0]['spark']);
     }
 
-    public function test_forever_scan_has_no_watchlist_and_ranks_its_own_winners(): void
+    public function test_forever_scan_ranks_its_own_winners_and_adds_to_its_own_watchlist(): void
     {
         config(['ledger.prices.min_days' => 2]);
         $this->user->forceFill(['enabled_games' => 'retail,forever', 'game_view' => Game::FOREVER])->save();
@@ -309,9 +309,9 @@ class ScanPricesTest extends TestCase
         $this->assertSame([self::ITEM], array_column($scan->scan($this->user, Game::FOREVER, mode: 'winners'), 'item_id'));
 
         Livewire::actingAs($this->user)->test(Scan::class)
-            ->assertSee('Item #2770')->assertDontSeeHtml('wire:click="add(')->assertDontSee('Sold / day')->assertDontSee('Min sold / day')
-            ->call('add', self::ITEM)->assertHasErrors('add');
-        $this->assertSame(0, WatchlistItem::count());
+            ->assertSee('Item #2770')->assertSeeHtml('wire:click="add(')->assertDontSee('Sold / day')->assertDontSee('Min sold / day')
+            ->call('add', self::ITEM)->assertHasNoErrors()->assertSee('Watching');
+        $this->assertSame([Game::FOREVER], WatchlistItem::pluck('game')->all());
     }
 
     public function test_one_users_scans_never_price_another_users_items(): void

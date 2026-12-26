@@ -6,7 +6,7 @@
     <x-market-switch :game="$game" />
 
     <x-section :title="__('Scan the market')" width="max-w-none"
-               :description="\App\Support\Game::market($game)->sharedCatalog() ? __('Finds items that look cheap right now compared with their own recent prices, so you can decide what to buy and relist. Pick a ranking, narrow it with the filters if you like, then click an item to see its price history, or Watch it to keep an eye on it.') : __('Compare prices from your :game addon scans of one auction house. Click an item to see its price history.', ['game' => \App\Support\Game::label($game)])">
+               :description="\App\Support\Game::market($game)->sharedCatalog() ? __('Finds items that look cheap right now compared with their own recent prices, so you can decide what to buy and relist. Pick a ranking, narrow it with the filters if you like, then click an item to see its price history, or Watch it to keep an eye on it.') : __('Compare prices from your :game addon scans of one auction house. Click an item to see its price history, or Watch it to keep an eye on it.', ['game' => \App\Support\Game::label($game)])">
         <div class="mt-4 flex flex-wrap gap-1" role="group" aria-label="{{ __('Ranking') }}">
             @foreach ($modes as $key => $label)
                 <button type="button" wire:click="$set('mode', '{{ $key }}')" aria-pressed="{{ $activeMode === $key ? 'true' : 'false' }}"
@@ -59,7 +59,7 @@
                         @endforeach
                         <th scope="col">{{ __(':n days', ['n' => \App\Services\ScanService::SPARK_DAYS]) }}</th>
                         <th scope="col">{{ __('Signal') }}</th>
-                        @if ($watchable)<th scope="col"><span class="sr-only">{{ __('Actions') }}</span></th>@endif
+                        <th scope="col"><span class="sr-only">{{ __('Actions') }}</span></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -75,7 +75,6 @@
                             @if ($volume)<td class="num"><x-num :value="$r['sold']" /></td>@endif
                             <td><x-sparkline :values="$r['spark']" /></td>
                             <td>@if ($r['knife'])<x-chip type="Falling knife" title="{{ __('Cheap versus typical, and still dropping.') }}" tone="red" />@endif</td>
-                            @if ($watchable)
                             <td class="text-end text-sm whitespace-nowrap">
                                 @if ($r['watched'])
                                     <span class="text-ink-secondary">{{ __('Watching') }}</span>
@@ -83,7 +82,6 @@
                                     <button type="button" wire:click="add({{ $r['item_id'] }})" class="link">{{ __('Watch') }}</button>
                                 @endif
                             </td>
-                            @endif
                         </tr>
                     @endforeach
                 </tbody>

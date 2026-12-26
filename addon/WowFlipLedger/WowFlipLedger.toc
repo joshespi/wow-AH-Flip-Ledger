@@ -7,6 +7,8 @@
 ## SavedVariables: WowFlipLedgerDB
 ## OptionalDeps: WowFlipLedger_Sync
 ## Category: Auction & Economy
+## IconTexture: Interface\Icons\INV_Misc_Coin_01
+## AddonCompartmentFunc: WowFlipLedger_OnAddonCompartmentClick
 ## X-Website: https://wowledger.joshespi.com
 
 Core.lua
@@ -20,3 +22,4 @@ Panel.lua
 Import.lua
 Support.lua
 Alerts.lua
+Minimap.lua

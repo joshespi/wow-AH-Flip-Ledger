@@ -105,8 +105,8 @@ scan_stats(user_id, region, game, realm, house, item_id, <item_stats columns>)
 gold_days(user_id, game, day, copper, at)
 recipes(user_id, game, item_id, name, cost_copper, bought_at, note)
 user_item_names(user_id, game, item_id, name)
-watchlist_items(user_id, item_id, group_name, target_buy_copper, target_sell_copper, notes, sort)  -- retail only
-alert_states(user_id, item_id, kind, last_state, last_sent_at)                                   -- retail only
+watchlist_items(user_id, game, item_id, group_name, target_buy_copper, target_sell_copper, notes, sort)
+alert_states(user_id, game, item_id, kind, is_on, last_sent_at)
 user_activity_days(user_id, day)                                  -- 90 days
 scoreboard_entries(user_id, game, period, pnl_copper, sales_copper, units, flips, computed_at)
 admin_audit_logs
@@ -132,7 +132,7 @@ Every derived field is gated on `days_of_data >= ledger.prices.min_days` (14); b
 
 ## Screens
 
-Dashboard (per game, or the combined All view), Positions, Item detail, Trades (add, paste, crafts, CSV import/export, corrections), Reconcile, Recipes, Market (watchlist) and Scan (Retail), Calculator, Uploads (with undo and the wrong-game check), Send to addon (`/addon/import`), Setup, Settings, Profile (scoreboard opt-in), Admin, public Stats and Scoreboard, demo, About/Privacy/Terms. Dark-first, table-first, readable at phone width.
+Dashboard (per game, or the combined All view), Positions, Item detail, Trades (add, paste, crafts, CSV import/export, corrections), Reconcile, Recipes, Market (watchlist) and Scan (per game), Calculator, Uploads (with undo and the wrong-game check), Send to addon (`/addon/import`), Setup, Settings, Profile (scoreboard opt-in), Admin, public Stats and Scoreboard, demo, About/Privacy/Terms. Dark-first, table-first, readable at phone width.
 
 ## Phase 23: CI and deploy runner
 
@@ -203,7 +203,8 @@ Not proven: a start after a reboot, uninstalling on real Windows, installing Web
 Built 2026-12-24 behind `LEDGER_DESKTOP` (default off: the API and `/link` answer 404). `DeviceLinkService` connects a PC (10-minute codes in the cache, token made when the app claims it); Sanctum tokens, `routes/api.php` with link, ping and ingest; Connected PCs in Settings; export, privacy page and isolation tests. The whole flow ran on MariaDB through nginx with a 4.9 MB file. Differences from the plan: codes are 8 characters (`K7QM-42XB`), at most 10 PCs per account, and a browser session never opens the API.
 
 Left for release (chunk 4):
-- [ ] Set `LEDGER_DESKTOP=true` in production, and move the privacy page's "Last updated" date then.
+- [x] Set `LEDGER_DESKTOP=true` in production (2026-12-25).
+- [ ] Deploy the privacy page's new "Last updated" date (25 December 2026).
 
 #### 2. App engine (done)
 Built 2026-12-24 in `desktop/internal/`: `wow` (finds games and files), `winsys` (registry, drives, running programs, DPAPI), `client`, `state`, `engine` (connect, the upload rule, status texts). `scripts/test-desktop.sh` runs its tests against a fake WoW folder and site, with the race detector; they also passed as Windows programs under Wine. Choices: `_classic_` and `_classic_era_` both count as Classic, and the account played last is sent unless one is picked; not knowing what runs counts as running; Disconnect also tells the site (`DELETE /api/v1/link`).
@@ -212,14 +213,15 @@ Built 2026-12-24 in `desktop/internal/`: `wow` (finds games and files), `winsys`
 The window and tray menu above, in the site's look; the tray icon gets a red dot when something needs me. The whole app ran headless against my local site on 2026-12-24: connect, upload, wait for the game, a refused file, picking an account, data back into the game, quit.
 
 Left:
-- [ ] Try 0.1.0 on my PC: connect, tray menu and red dot, Change folder, "Something wrong?" opening the log, start after a reboot.
+- [x] 0.1.0 on my PC against production (2026-12-25): connect, upload of Retail and Forever, "Upload now" again added no rows.
+- [ ] Rest of 0.1.0 on my PC: tray menu and red dot, Change folder, start after a reboot. ("Something wrong?" opens the log.)
 - [ ] Pop-up notifications: left out. Wails' own leave registry keys and a temp file behind that the uninstaller can't name. The red dot covers it for now.
 
 #### 4. Installer and release (built, not released)
 Uninstall takes the data out of the game, disconnects the PC, and removes autostart and the saved connection (checked under Wine; nothing left). `publish-desktop.yml` makes the GitHub Release on a `desktop-v*` tag; `ci.yml` runs the Go tests. `/setup` leads with the app once it is switched on. The ping names the newest version (`LEDGER_DESKTOP_VERSION`) and the app then offers it. Steps: `docs/desktop-release.md`.
 
 Left:
-- [ ] Decide on signing before anyone else gets the installer (options in Later): Windows' big red warning on my PC would stop a stranger. Find out what raised it (SmartScreen or Defender) and whether a signature clears it.
+- [ ] Decide on signing before anyone else gets the installer (options in Later): Windows' big red warning on my PC would stop a stranger. It is SmartScreen ("unrecognized app"); whether a signature clears it is open.
 - [ ] Installing WebView2 where it is missing (my PC has it), and uninstalling on real Windows.
 - [ ] First release: the "once" list in `docs/desktop-release.md`.
 
@@ -229,6 +231,8 @@ Left:
 Limit: every WoW account on the PC shares the folder.
 
 - [ ] In game: the client loads `WowFlipLedger_Sync` before the addon, tooltips are current without a paste, and `/wfl import` still works.
+
+- [ ] Check addon 1.8.1 or newer in game (Retail and Forever still ran 1.8.0 on 2026-12-25, and still save zeros): after a full logout, `money` and `bags` in the saved file are not 0 and empty. 1.8.0 and older re-read both at `PLAYER_LOGOUT`, and all 14 characters in my files were saved that way (seen 2026-12-25).
 
 #### 6. Later
 - [ ] One-click self-update with a checked download.
@@ -258,17 +262,15 @@ Limit: every WoW account on the PC shares the folder.
 - [ ] Have the Privacy and Terms draft reviewed before opening signup (Phase 9).
 - [ ] Public name: keep "WoW" with the disclaimer, or drop it before opening signup.
 - [ ] Soft launch to a few friends (checklist in the README).
-- [ ] Revisit the Tailwind v3 `npm audit` advisories (build-time only; the fix is the v4 migration) (Phase 0).
-- [ ] Configure OPcache on the production host (`opcache.validate_timestamps=0`, not set in `zz-app.ini` yet) and re-measure ingest (Phase 2).
+- [ ] After the next deploy, re-measure ingest in production: the entrypoint now turns off OPcache's file checks there (Phase 2).
 
-**Needs Blizzard credentials**
-- [ ] Verify against the real API: set `BLIZZARD_CLIENT_ID` / `_SECRET`, run `prices:probe`, then `prices:fetch` once. If `If-Modified-Since` returns 304, fetch every 10 minutes instead of `hourlyAt(5)` (Phase 4).
-- [ ] Calibrate after a few weeks of snapshots: `prices:calibrate` against a fresh `legacy/dump_appdata.py` dump; tune `min_days`, the sold window, falling-knife and days-to-sell cut-offs; record findings under Phase 4.
+**Prices**
+- [ ] Calibrate: 57 days of prices are stored locally (2026-12-26), but TSM is no longer installed on my PC, so there is no `AppData.lua`. Install TSM and its desktop app once for a dump, or decide to calibrate without TSM. Then: `prices:calibrate` against a fresh `legacy/dump_appdata.py` dump; tune `min_days`, the sold window, falling-knife and days-to-sell cut-offs; record findings under Phase 4.
 - [ ] Then remove `legacy/` (and `prices:calibrate`'s dependency on it) (Phase 1).
 
 **In-game checks** (need a client; the Lua harness can't prove these)
-- [ ] Retail: expired and cancelled mail, bank and warband bank scanning (Phase 12).
-- [ ] Forever: buys, sales, mail and banks (Phases 12, 17). Its AH is per realm, with separate faction and neutral houses (Phase 24).
+- [ ] Retail: cancelled mail (expired mail is recorded: 85 records in my file on 2026-12-25), bank and warband bank scanning (Phase 12).
+- [ ] Forever: check the recorded values and the banks (Phases 12, 17). Buys, sales, expired, cancelled and deposits all appear in my file (2026-12-25), and scans or records name a Horde and a neutral market. Its AH is per realm, with separate faction and neutral houses (Phase 24).
 - [ ] Auction houses (Phase 24): what `UnitFactionGroup("npc")` returns at a goblin auctioneer and at a faction one; `C_Map.GetBestMapForUnit("player")` in Booty Bay, Gadgetzan and Everlook (the addon's zone ids are unverified); the sender names on sale, expired and cancelled mail from each house; a full scan at Booty Bay and one at a capital land in separate markets.
 - [ ] Lost deposits: which event confirms a post, `CalculateCommodityDeposit` vs gold taken, `GetCancelCost`, the refund on a partial sale (Phase 16).
 - [ ] Forever scans: `COMMODITY_SEARCH_RESULTS_UPDATED`/`_ADDED`, `HasFullCommoditySearchResults`, browse results (Phase 17).
@@ -278,17 +280,15 @@ Limit: every WoW account on the PC shares the folder.
 - [ ] Import string: paste a real one, compare tooltip and panel with Positions, buy one item and see "since import" move (Phase 20).
 - [ ] Tooltip history: browse the AH, collect a sale mail, hover the item, Retail and Forever (Phase 20).
 - [ ] Under-vendor warning: the sell banner on Retail (`CommoditiesSellFrame` / `ItemSellFrame`, `GetItem`, `GetUnitPrice`, above `AuctionHouseFrame`) and Classic/Forever (`AuctionFrameAuctions.priceType`, `BuyoutPrice`, `AuctionsStackSizeEntry`, `GetAuctionSellItemInfo` itemID); whether `PostItem` buyout is per unit; that the banner sits above the window without covering it, and the raid-warning text and sound fire on a post (Under-vendor warning).
+- [ ] Minimap button (1.9.0): look, place and dragging on Retail, Forever and Classic, and the entry in Retail's addon menu.
 - [ ] Gold: `PLAYER_MONEY` / `ACCOUNT_MONEY` timing, `C_Bank.FetchDepositedMoney(Enum.BankType.Account)`, Forever and Classic (Phase 21).
-
-**Code work**
-- [ ] Per-game watchlist and alerts, so Market, Scan and Calculator work beyond Retail (Phases 13, 17).
 
 ## Phase history
 
 Condensed. Unverified-in-game notes and known limits are kept; the detail lives in the code, CLAUDE.md and git.
 
 ### Phase 0: Scaffold and conventions
-Docker stack (nginx, php-fpm, MariaDB 11.8, scheduler), Laravel 13 with Breeze, Livewire 4, Tailwind v3, Vite, Chart.js, PHPUnit on SQLite with the `tests/bootstrap.php` env-forcing trick. `tsm_ledger.py` moved to `legacy/`. Folder rename to `wow-flip-ledger` dropped.
+Docker stack (nginx, php-fpm, MariaDB 11.8, scheduler), Laravel 13 with Breeze, Livewire 4, Tailwind v3, Vite, Chart.js, PHPUnit on SQLite with the `tests/bootstrap.php` env-forcing trick. `tsm_ledger.py` moved to `legacy/`. Folder rename to `wow-flip-ledger` dropped. `npm audit` is clean on Tailwind v3 since 2026-12-25 (in-range updates, no v4 migration needed).
 
 ### Phase 1: Domain core in PHP
 `Money`, `LuaString`, `ItemName`, `TsmParser` (line scanner, size/line/row caps, adversarial tests), `LedgerService` (weighted average, own-stock split, Python's integer math). Parity with `tsm_ledger.py` via `legacy/dump_golden.py` goldens and known-answer tests (Arcane Wyrmfish realized 7,203g 07s; Practically Pork 15,402 held at 50s 79c).
@@ -300,7 +300,7 @@ Signup with verification, per-user timezone and region, `IngestService` with ide
 Superseded: the Go uploader, the token API (`/api/v1/*`), Sanctum and the 426 version gate were removed on 2026-11-28 (it never worked in practice). Old `uploads` rows keep `source = 'uploader'`.
 
 ### Phase 4: Blizzard prices
-`BlizzardClient` (cached OAuth token), `prices:fetch` (stream-parsed, all-or-nothing, deduped on `Last-Modified`, every attempt in `fetch_runs`), `prices:names`, `prices:rollup`, `prices:prune`, `PriceStatsService` (windows anchored at the latest snapshot), `prices:probe`, dev-only `prices:calibrate`. Verified on MariaDB against a local mock server; **not yet against the real API** (Open work).
+`BlizzardClient` (cached OAuth token), `prices:fetch` (stream-parsed, all-or-nothing, deduped on `Last-Modified`, every attempt in `fetch_runs`), `prices:names`, `prices:rollup`, `prices:prune`, `PriceStatsService` (windows anchored at the latest snapshot), `prices:probe`, dev-only `prices:calibrate`. Verified on MariaDB against a local mock server. Running against the real API locally since at least 2026-11-25 (hundreds of fetches, none failed in the kept log); `prices:probe` passed on 2026-12-25, 304 is honored, so fetches run every 10 minutes.
 
 ### Phase 5: Dashboard and Positions
 Light/system/dark theme, `<x-money>`, freshness strip (newest good `fetch_runs` row, stale after `ledger.prices.stale_hours`), trades table and CSV import pulled forward, dashboard and positions on `PositionsService`, "collecting data" gating, landing page, logo, themed error pages.
@@ -327,7 +327,7 @@ Superseded by Phase 20: the uploader-written `Data.lua` feed and `/api/v1/addon-
 The addon records commodity buys (purchase hooks and events), sales, expiries and cancels from collected mail, and inventory, as one string per record. Sale mail has names only: resolved from a learned name→id map, ambiguous names held back, resolved on the server only when one commodity has that name. TSM wins inside `tsm_spans`. Packaged for CurseForge. Seen in game on Retail (2026-11-04): buys and sale invoices correct, the real file layout (CRLF, no indentation). Forever interface `16001` (2026-11-05). Not yet seen: see Open work.
 
 ### Phase 13: Retail / Forever / Classic views
-`game` on every per-game table, `inGame()`, `users.enabled_games` and the sidebar switch (`game_view`; All needs two or more games), per-game tone (Forever teal dashed, Classic violet dotted; the one exception to the single accent), combined All dashboard (`CombinedService`). Upload undo of the newest upload per game (`UploadService::undo()`). Wrong-game check (`UploadGameCheck`, addon `interface` stamp from 0.2.1) after a Forever file was misfiled as Retail on prod on 2026-11-07; prod cleanup done. Watchlist and alerts stay retail-only.
+`game` on every per-game table, `inGame()`, `users.enabled_games` and the sidebar switch (`game_view`; All needs two or more games), per-game tone (Forever teal dashed, Classic violet dotted; the one exception to the single accent), combined All dashboard (`CombinedService`). Upload undo of the newest upload per game (`UploadService::undo()`). Wrong-game check (`UploadGameCheck`, addon `interface` stamp from 0.2.1) after a Forever file was misfiled as Retail on prod on 2026-11-07; prod cleanup done. Watchlist and alerts are per game since 2026-12-25: Forever and Classic alert on a fresh scan of the home market, with the user's own item names in the email.
 
 ### Phase 14: Public stats and opt-in scoreboard
 `/stats` (anonymous counts only, cached, `User::counted()`), `user_activity_days` recorded in `RecordActivity::terminate()`, opt-in scoreboard by nickname (`scoreboard:build` hourly, filtered at read time), privacy page sections, export files.
@@ -365,12 +365,15 @@ Forever and Classic have three houses per realm with different prices, so Phase 
 - Records are **tagged with the house** where known, never guessed. Positions stay per item (stock is in bags); realized P/L gets a by-house breakdown.
 - Dedupe keys **exclude** house, so re-uploading an old record can't duplicate (nor correct its house).
 - Scans from before houses were tracked **stay unknown**; each market collects its own `min_days`. Realm spellings that differ only in case or accents are one market.
-- `ExpiryStats` counts all houses. No market switch on Market (Retail only).
+- `ExpiryStats` counts all houses.
 
 Addon 1.7.0; the migration, the new keys and `Bulk::upsertNewer` were smoke-tested on MariaDB. Details: CLAUDE.md "Auction houses" and `docs/spec/`. What needs a client is in Open work.
 
 ### Under-vendor warning
 Addon 1.6.0 (`Vendor.lua`), banner, large text and sound in 1.7.2: warns when unit price x 0.95 is below the vendor sell price. A large pulsing red banner over the auction window (Retail and legacy) while the price is too low, and a chat line plus raid-warning text and sound after `PostCommodity`, `PostItem` or `PostAuction` (TSM posts included; once per item per 30 s). Read-only hooks: it cannot stop a post. Frame names unverified in game: see Open work.
+
+### Minimap button
+Addon 1.9.0 (`Minimap.lua`): click toggles the positions panel, drag moves it, `/wfl minimap` hides or shows it; Retail's addon menu has an entry too. No LibDBIcon: the addon bundles no libraries, so on a square minimap the button can sit off the edge. Unverified in game: see Open work.
 
 ### Tip jar
 `/donate` page (404 unless a method is set) with Venmo (`LEDGER_VENMO` and `public/venmo-qr.png`), GitHub Sponsors (`LEDGER_GITHUB_SPONSORS`) and Bitcoin (`LEDGER_BITCOIN_ADDRESS`). The shared footer links to the tip jar when any donation method is set, and to Discord when `LEDGER_DISCORD_URL` is set. The addon Support panel (`/wfl support`) offers copyable links and the Bitcoin address.
